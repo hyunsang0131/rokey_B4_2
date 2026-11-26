@@ -149,26 +149,32 @@ class Executor:
     def run(self, seats, target_xy=None, radius=120.0, max_actions=None, max_steps=30):
         tm, planner = self.tm, self.tm.planner
         recheck = 0
+        set_dets = None                                # 세팅: 시작할 때 한 번 본 식탁 (이미 놓인 것·막힌 자리)
         for _ in range(max_steps):
             tm.check()
             if tm.holding:                             # 6.4 들고 있으면 복구 먼저
                 tm.recover_holding()
             dets = None
-            if self.mode == 'clear':
+            if self.mode == 'clear' or set_dets is None:
                 tm.observe_table()
                 try:
                     dets = tm.detect_all(planner.clear_classes)
                 except TaskFailed:
                     dets = None
+                if self.mode == 'set_table':
+                    set_dets = dets
+            else:
+                dets = set_dets
+            if self.mode == 'clear':
                 if dets is not None and target_xy is not None:      # 콕: 가리킨 물체만
                     p = np.array(target_xy[:2], float)
                     near = [d for d in dets if np.linalg.norm(np.array(d['xyz'][:2]) - p) <= radius]
                     dets = sorted(near, key=lambda d: np.linalg.norm(np.array(d['xyz'][:2]) - p))[:1]
                     if not dets and self.n_ok == 0:
                         return self._finish(BLOCKED, 'point:no_object', '가리킨 곳 근처에 그릇이 없어요')
-            res = planner.next_action(dets if self.mode == 'clear' else [], tm.db.inventory(), seats=seats,
+            res = planner.next_action(dets, tm.db.inventory(), seats=seats,
                                       holding=tm.holding, mode=self.mode, history=self.history)
-            if dets is not None:
+            if dets is not None and self.mode == 'clear':
                 self.history.prev_dets = [dict(d) for d in dets]
             if res.status == ACT:
                 recheck = 0

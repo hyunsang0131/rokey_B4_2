@@ -83,7 +83,8 @@ def test_blocked_when_out_of_workspace(planner):
 
 
 def test_blocked_when_storage_full(planner):
-    full = {'stack_B': ['rice_bowl'] * 4, 'temp_1': ['x'], 'temp_2': ['x'], 'temp_3': ['x'], 'temp_4': ['x']}
+    full = {'stack_A': ['plate'], 'stack_B': ['rice_bowl'] * 4, 'stack_C': ['plate'],
+            'temp_1': ['x'], 'temp_2': ['x'], 'temp_3': ['x'], 'temp_4': ['x']}
     r = planner.next_action([det('rice_bowl', 500, 0)], full)
     assert r.status == BLOCKED and 'no_space' in r.reason
 
@@ -150,8 +151,9 @@ def test_clear_exposes_same_compatible_and_temp_candidates(planner):
     planner.policy = lambda obs, candidates: captured.extend(candidates) or 0
     planner.next_action([det('rice_bowl', 550, 0)],
                         {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl']})
-    assert {a.dst for a in captured} == {'stack_A', 'stack_B', 'temp_1', 'temp_2', 'temp_3', 'temp_4'}
+    assert {a.dst for a in captured} == {'stack_A', 'stack_B', 'stack_C', 'temp_1', 'temp_2', 'temp_3', 'temp_4'}
     assert captured[0].dst == 'stack_B'
+    assert captured[-1].dst == 'stack_C'                 # 다른 종류의 빈 더미는 마지막 후보
 
 
 @pytest.mark.parametrize(('item', 'below', 'expected'), [
@@ -167,7 +169,7 @@ def test_stack_compatibility_uses_actual_top(planner, item, below, expected):
 
 
 def test_full_stacks_and_unreachable_destinations_are_excluded(planner):
-    inv = {'stack_A': ['soup_bowl'] * 4, 'stack_B': ['rice_bowl'] * 4}
+    inv = {'stack_A': ['soup_bowl'] * 4, 'stack_B': ['rice_bowl'] * 4, 'stack_C': ['plate']}
     assert {dst[1] for dst in planner.destinations('rice_bowl', inv)} == {'temp'}
     planner.workspace = {'min': [400, -450], 'max': [800, 450]}
     assert planner.destinations('rice_bowl', inv) == []
@@ -196,6 +198,65 @@ def test_set_table_cannot_relocate_without_free_compatible_place():
     layout = deepcopy(LAYOUT)
     layout['seat_layout'] = [{'item': 'soup_bowl'}]
     p = TablePlanner(layout, WORKSPACE)
-    inv = {'stack_A': ['soup_bowl', 'cup'], **{name: ['cup'] for name in p._places('temp_slots')}}
+    inv = {'stack_A': ['soup_bowl', 'cup'], 'stack_B': ['rice_bowl'], 'stack_C': ['plate'],
+           **{name: ['cup'] for name in p._places('temp_slots')}}
     result = p.next_action([], inv, seats={1: {'xy': SEAT1}}, mode='set_table')
     assert result.status == BLOCKED and 'no_space' in result.reason
+
+
+def test_empty_other_type_stack_is_last_resort(planner):
+    """임시 자리가 모두 차면 다른 종류의 빈 더미를 임시로 쓴다 (검토 4번)"""
+    temps = {name: ['cup'] for name in planner._places('temp_slots')}
+    r = planner.next_action([det('cup', 500, 0)], {**temps, 'stack_A': ['soup_bowl']})
+    assert r.status == ACT and r.action.dst_site == 'stack' and r.action.dst in ('stack_B', 'stack_C')
+    r = planner.next_action([det('cup', 500, 0)], {'stack_A': ['soup_bowl']})
+    assert r.action.dst_site == 'temp'                    # 임시 자리가 있으면 빌리지 않음
+
+
+def test_set_table_dead_end_uses_empty_other_stack():
+    layout = deepcopy(LAYOUT)
+    layout['seat_layout'] = [{'item': 'plate'}]
+    p = TablePlanner(layout, WORKSPACE)
+    inv = {'stack_A': ['plate', 'cup'], **{name: ['soup_bowl'] for name in p._places('temp_slots')}}
+    r = p.next_action([], inv, seats={1: {'xy': SEAT1}}, mode='set_table')
+    assert r.status == ACT and r.action.kind == 'relocate' and r.action.item == 'cup'
+    assert r.action.dst in ('stack_B', 'stack_C')
+
+
+def _slot(item, seat=SEAT1):
+    return next(xy for it, xy in seat_slots(LAYOUT, seat, rack_only=False) if it == item)
+
+
+def test_set_table_skips_dishes_already_on_table(planner):
+    """이미 놓인 식기는 다시 놓지 않는다 (검토 3번)"""
+    inv = {'stack_B': ['rice_bowl'], 'stack_C': ['plate'], 'holder_spoon': ['spoon'], 'holder_fork': ['fork']}
+    xy = _slot('rice_bowl')
+    dets = [det('bowl', xy[0], xy[1])]                   # 종류 모르는 그릇도 자리 위치로 판정
+    seats = {1: {'xy': SEAT1}}
+    h = History()
+    items = []
+    while True:
+        r = planner.next_action(dets, inv, seats=seats, mode='set_table', history=h)
+        if r.status != ACT:
+            break
+        a = r.action
+        inv[a.src].pop()
+        h.placed.add((1, a.item))
+        items.append(a.item)
+    assert r.status == DONE and 'rice_bowl' not in items and sorted(items) == ['fork', 'plate', 'spoon']
+
+
+def test_set_table_does_not_place_on_occupied_slot(planner):
+    xy = _slot('plate')
+    inv = {'stack_C': ['plate']}
+    layout_seats = {1: {'xy': SEAT1}}
+    p = TablePlanner({**LAYOUT, 'seat_layout': [{'item': 'plate', 'offset': [80.0, 70.0]}]}, WORKSPACE)
+    r = p.next_action([det('cup', xy[0] + 20, xy[1])], inv, seats=layout_seats, mode='set_table')
+    assert r.status == BLOCKED and 'seat1:plate:occupied_by_cup' in r.reason
+    far = [det('cup', xy[0] + 200, xy[1])]                # 자리에서 먼 물체는 상관없음
+    assert p.next_action(far, inv, seats=layout_seats, mode='set_table').status == ACT
+
+
+def test_set_table_without_observation_is_perception_fail(planner):
+    r = planner.next_action(None, {'stack_B': ['rice_bowl']}, seats={1: {'xy': SEAT1}}, mode='set_table')
+    assert r.status == PERCEPTION_FAIL

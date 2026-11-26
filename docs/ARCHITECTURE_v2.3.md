@@ -462,6 +462,7 @@ CREATE TABLE user_pref (user TEXT, key TEXT, value TEXT, PRIMARY KEY (user, key)
 | 보관 재고 도구: `tools/inventory.py show / seed / set / clear / episodes` (시작 재고는 `table_layout.yaml`의 `initial_inventory`) | `tools/inventory.py` | **완료** |
 | 설정: 임시 자리 4곳, 정리 대상에 컵 추가(임시 자리로), 세팅 템플릿에 포크 추가. 젓가락은 보관 자리가 없어 실행기 세팅에서 건너뜀 | `config/table_layout.yaml` | 완료 (좌표는 자리표시) |
 | 작업 2 혼합 식기 정리·세팅, 호환 목적지 후보, 맨 위 식기 임시 이동, 혼합 높이·재고 반영 | `table_planner.py`, `executor.py`, `robot_io.py`, `skills.py`, `table_layout.yaml` | 완료, [단위 66개·dry_run·에뮬레이터 10사이클](VERIFY_TASK2_2026-11-26.md) |
+| 인수인계 검토 수정: 집기·놓기 중단 시 재고 정합성, 세팅 전 식탁 관찰(이미 놓인 것 건너뜀·점유 자리 BLOCKED), 다른 종류 빈 더미를 마지막 후보로, 안내 중복 제거, 정지 해제 뒤 IDLE | `executor.py`, `table_planner.py`, `robot_io.py`, `skills.py`, `task_manager.py` | 완료, [단위 80개·dry_run·에뮬레이터 2자리·정지 복구](VERIFY_REVIEW_FIX_2026-11-26.md) |
 | 단위 실측 검증, 시각화 변환(`viz_bridge`) | — | 다음 단계 |
 | **v2.3 F**: 실행 프로그램(진입점)을 담당별로 분리 — `hand_perception`(rs_hand_node + webcam_publisher + pose_node, 호연), `object_perception`(spill_node, 은상). 두 런치 파일(`bringup_all`, `perception`)은 그대로 두고 실행 이름만 교체. 예전 이름 `rs_perception`, `webcam_watch`도 남겨 둠. 노드·토픽·서비스 이름은 그대로 | `perception/hand_perception.py`, `perception/object_perception.py`, `setup.py`, `launch/*.launch.py`, README·COMMANDS | **완료**, 빌드·런치 파싱·두 프로그램 단독 실행 확인 |
 | **v2.3 G**: `hand_cam` 메시지 필드, 특징 v3, RealSense 재학습 | — | **미구현** (담당 호연) |

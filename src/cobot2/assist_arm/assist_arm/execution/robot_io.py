@@ -181,6 +181,8 @@ class RobotIO:
                 self.gripper.move_gripper(int(width))
             else:
                 (self.gripper.close_gripper if close else self.gripper.open_gripper)()
+            if not close:
+                self.holding = None               # 여는 명령이 나갔으면 기다리는 중 정지해도 이미 놓은 것
             t0 = time.monotonic()
             while self.gripper.get_status()[0] and time.monotonic() - t0 < 5.0:
                 self.check()
@@ -213,7 +215,11 @@ class RobotIO:
             self.grip(False, width=c['open_width'])
         self.movel(pre, vf)
         self.movel(grasp, vf * 0.4)
-        self.grip(True)
+        try:
+            self.grip(True)
+        except (SafetyAbort, TaskCancelled):
+            self.holding = item                   # 닫는 명령이 나간 뒤 정지 → 쥔 것으로 보고 복구 대상으로
+            raise
         self.holding = item
         self.movel(pre, vf * 0.6)
 

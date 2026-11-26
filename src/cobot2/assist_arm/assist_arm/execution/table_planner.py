@@ -85,6 +85,7 @@ class TablePlanner:
         self.layout = layout
         self.storage = layout.get('storage', {})
         self.radius = float(layout.get('type_match_radius_mm', 60.0))
+        self.seat_check_radius = float(layout.get('seat_check_radius_mm', 80.0))   # 세팅 자리 점유 판정
         default_classes = list(BOWL_TYPES) + [UNKNOWN_BOWL, 'plate', 'spoon', 'fork']
         self.clear_classes = list(layout.get('clear_classes', default_classes))
         self.workspace = workspace
@@ -152,16 +153,17 @@ class TablePlanner:
                     stack_types = {c.get('type') for c in self._places('stacks').values()}
                     fits = item in stack_types and top in stack_on.get(item, [item])
                 else:
-                    fits = cfg.get('type') == item
+                    fits = True              # 빈 더미: 제 종류면 우선, 다른 종류면 임시 자리가 없을 때만 (순위 3)
                 if fits and len(inv) < int(cfg.get('max', 1 if site == 'temp' else 4)):
                     out.append((name, site, list(cfg['pos'][:2]), len(inv), top))
-        return sorted(out, key=lambda dst: self.destination_rank(item, dst[1], dst[4]))
+        return sorted(out, key=lambda dst: self.destination_rank(item, dst[1], dst[4], dst[0]))
 
-    @staticmethod
-    def destination_rank(item, site, top):
-        """같은 종류 더미·수저통, 호환 더미, 임시 자리 순서."""
+    def destination_rank(self, item, site, top, dst=None):
+        """같은 종류 더미·수저통(0), 호환 더미(1), 임시 자리(2), 다른 종류의 빈 더미(3) 순서."""
         if site == 'temp':
             return 2
+        if site == 'stack' and not top and dst is not None and self.location(dst).get('type') != item:
+            return 3
         return int(bool(top) and top != item)
 
     def clear_destination(self, item, storage):
@@ -222,7 +224,7 @@ class TablePlanner:
                 return cands[i]
         if obs['mode'] == 'set_table':
             return cands[0]
-        return min(cands, key=lambda a: (self.destination_rank(a.item, a.dst_site, a.dst_top_type),
+        return min(cands, key=lambda a: (self.destination_rank(a.item, a.dst_site, a.dst_top_type, a.dst),
                                          float(np.linalg.norm(a.src_xy))))
 
     # ------------------------------------------------------------------ 결정
@@ -241,7 +243,7 @@ class TablePlanner:
         if mode == 'clear':
             return self._next_clear(dets, storage, seats, history)
         if mode == 'set_table':
-            return self._next_set(storage, seats, history)
+            return self._next_set(dets, storage, seats, history)
         raise ValueError(f'모르는 mode: {mode}')
 
     def _next_clear(self, dets, storage, seats, history):
@@ -275,15 +277,44 @@ class TablePlanner:
             return PlanResult(BLOCKED, reason=';'.join(why) or 'no_action')
         return PlanResult(ACT, self._choose(cands, {'mode': 'clear', 'dets': dets, 'storage': storage}))
 
-    def _next_set(self, storage, seats, history):
+    def seat_occupancy(self, dets, seats):
+        """식탁 검출 → {(자리 번호, 템플릿 종류): 그 위치에 있는 종류}. 검출마다 가장 가까운 템플릿 위치 하나에만
+        배정한다 (seat_check_radius_mm 안). 'bowl' 은 그 위치가 그릇 자리면 그 종류로 본다."""
+        slots = [(k, item, np.array(xy, float)) for k in seats
+                 for item, xy in seat_slots(self.layout, seats[k]['xy'], rack_only=False)]
+        out = {}
+        for d in dets or []:
+            if not slots:
+                break
+            p = _xy(d)
+            k, item, xy = min(slots, key=lambda s: float(np.linalg.norm(s[2] - p)))
+            if float(np.linalg.norm(xy - p)) > self.seat_check_radius:
+                continue
+            cls = item if d['cls'] == UNKNOWN_BOWL and item in BOWL_TYPES else d['cls']
+            if out.get((k, item)) != item:          # 맞는 종류가 하나라도 있으면 그것을 우선
+                out[(k, item)] = cls
+        return out
+
+    def _next_set(self, dets, storage, seats, history):
         # 먼 자리부터 놓는다 (놓인 그릇 위로 팔이 지나가지 않게, docs 7장)
         order = sorted(seats, key=lambda k: -float(np.linalg.norm(np.array(seats[k]['xy'][:2], float))))
         ok = self.storable()
-        need = [(k, item, xy) for k in order for item, xy in seat_slots(self.layout, seats[k]['xy'])
-                if item in ok and (k, item) not in history.placed]
+        occupied = self.seat_occupancy(dets, seats)
+        need, why = [], []
+        for k in order:
+            for item, xy in seat_slots(self.layout, seats[k]['xy']):
+                if item not in ok or (k, item) in history.placed:
+                    continue
+                there = occupied.get((k, item))
+                if there == item:                    # 이미 놓여 있음 (이전 세팅·사람이 놓음) → 건너뜀
+                    continue
+                if there is not None:                # 다른 물체가 그 자리에 있음 → 위에 놓지 않음
+                    why.append(f'seat{k}:{item}:occupied_by_{there}')
+                    continue
+                need.append((k, item, xy))
         if not need:
-            return PlanResult(DONE)
-        ranked, why = {}, []
+            return PlanResult(BLOCKED, reason=';'.join(why)) if why else PlanResult(DONE)
+        ranked = {}
         for rank, (k, item, xy) in enumerate(need):
             if not self.reachable(xy):
                 why.append(f'seat{k}:{item}:out_of_workspace')
@@ -308,7 +339,8 @@ class TablePlanner:
                 for action in actions:
                     # 같은 자리에서는 파내기 횟수가 적은 것부터, 동률이면 템플릿 순서를 따른다.
                     key = (order.index(k), depth, rank,
-                           self.destination_rank(action.item, action.dst_site, action.dst_top_type),
+                           self.destination_rank(action.item, action.dst_site, action.dst_top_type,
+                                                 action.dst),
                            float(np.linalg.norm(np.array(action.src_xy) - action.dst_xy)))
                     pair = (action.src, action.dst)
                     if pair not in ranked or key < ranked[pair][0]:

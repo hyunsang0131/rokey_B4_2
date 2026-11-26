@@ -327,6 +327,7 @@ def test_mixed_stack_relocates_to_temp_and_uses_it_later(db):
     assert db.inventory() == {'temp_1': ['cup'], 'temp_3': ['cup']}
     assert db.query('SELECT n_actions FROM episodes')[0]['n_actions'] == 3
     db.inventory_set('temp_2', ['soup_bowl'])
+    tm.dry_placed.clear()                                # 사람이 식탁을 비운 뒤 다시 세팅
     assert run_plan(tm, 'set_table', seats={1: {'xy': SEAT1}}) == 'DONE'
     assert not db.inventory('temp_2')
 
@@ -420,3 +421,90 @@ def test_abort_while_holding_on_place_keeps_holding_for_recovery(db):
     tm.abort_at = None
     assert RobotIO.recover_holding(tm)
     assert db.inventory('temp_1') == ['rice_bowl']
+
+
+def test_rerun_after_partial_setting_does_not_duplicate(db):
+    """BLOCKED 로 일부만 세팅한 뒤 다시 요청해도 이미 놓인 식기는 다시 놓지 않는다 (검토 3번)"""
+    tm = FakeTM(db, [])
+    db.inventory_set('stack_B', ['rice_bowl'])            # 접시·수저·포크 재고 없음 → 밥그릇만 놓고 BLOCKED
+    seats = {1: {'xy': SEAT1}}
+    assert run_plan(tm, 'set_table', seats=seats) == 'BLOCKED'
+    places = [m for m in tm.moves if m[0] == 'place']
+    assert [m[1] for m in places] == ['rice_bowl']
+    for name, items in {'stack_B': ['rice_bowl'], 'stack_C': ['plate'], 'holder_spoon': ['spoon'],
+                        'holder_fork': ['fork']}.items():
+        db.inventory_set(name, items)
+    assert run_plan(tm, 'set_table', seats=seats) == 'DONE'
+    placed = [m[1] for m in tm.moves if m[0] == 'place']
+    assert placed.count('rice_bowl') == 1 and sorted(placed[1:]) == ['fork', 'plate', 'spoon']
+    assert db.inventory('stack_B') == ['rice_bowl']       # 두 번째 밥그릇은 꺼내지 않음
+
+
+def test_setting_blocked_raises_without_second_announcement(db, monkeypatch, tmp_path):
+    tm = FakeTM(db, [])
+    tm.params.update({'use_planner': True, 'seats_file': str(tmp_path / 'seats.yaml')})
+    tm.get_logger = lambda: SimpleNamespace(info=lambda *_: None)
+    with pytest.raises(TaskFailed) as e:
+        TASKS['seat_setting'](tm, {'seats': [SEAT1]})
+    assert getattr(e.value, 'spoken', False)
+    assert tm.said[-1] != '잘 안 됐어요'
+
+
+def test_move_dish_counts_released_place_on_abort(db):
+    tm = AbortAfterReleaseTM(db, [det(1, 'plate', [550, 0])])
+    tm.params['seats_file'] = '/nonexistent/seats.yaml'
+    with pytest.raises(SafetyAbort):
+        TASKS['move_dish'](tm, {'point': [550, 0, 0], 'to_point': [650, 100, 0]})
+    e = db.query('SELECT status, n_actions FROM episodes')[0]
+    assert e == {'status': 'ABORTED', 'n_actions': 1}
+
+
+class _BusyGripper:
+    """동작 중 상태를 한 번 돌려주는 실물형 그리퍼 흉내"""
+
+    def __init__(self):
+        self.busy = True
+
+    def open_gripper(self):
+        pass
+
+    def close_gripper(self):
+        pass
+
+    def get_status(self):
+        busy, self.busy = self.busy, False
+        return (busy,)
+
+
+def _io_stopping_during_gripper_wait():
+    io = RobotIO()
+    io.dr, io.gripper, io.holding = object(), _BusyGripper(), None
+    io.get_logger = lambda: SimpleNamespace(info=lambda *_: None)
+    calls = []
+
+    def check():
+        calls.append(1)
+        if len(calls) > 1:                                # 명령 전 확인은 통과, 기다리는 중 정지
+            raise SafetyAbort()
+    io.check = check
+    return io
+
+
+def test_grip_open_interrupted_while_waiting_counts_as_released():
+    io = _io_stopping_during_gripper_wait()
+    io.holding = 'plate'
+    with pytest.raises(SafetyAbort):
+        io.grip(False)
+    assert io.holding is None
+
+
+def test_grip_close_interrupted_while_waiting_counts_as_holding():
+    io = _io_stopping_during_gripper_wait()
+    io.item_cfg = lambda item: {}
+    io.orient = lambda item: [0, 180, 0]
+    io.table_z = 0.0
+    io.speed = lambda name: 100.0
+    io.movel = lambda *args, **kwargs: None
+    with pytest.raises(SafetyAbort):
+        io.pick('plate', [500.0, 0.0, 0.0])
+    assert io.holding == 'plate'

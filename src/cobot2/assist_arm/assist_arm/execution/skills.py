@@ -107,6 +107,13 @@ def _move_xy(args, key):
     raise TaskFailed(f'{key}에 [x, y, z] 좌표가 필요해요')
 
 
+def _placed_count(tm, ep):
+    """이 작업에서 목적지에 놓은 횟수 (놓은 뒤 물러나다 끊긴 것 포함)"""
+    rows = tm.db.query("SELECT COUNT(*) AS n FROM task_log WHERE episode_id=? AND skill LIKE 'place%' "
+                       "AND success=1", (ep,))
+    return int(rows[0]['n']) if rows else 0
+
+
 def move_dish(tm, args):
     """지정한 그릇을 빈 식탁 위치·자리 또는 선반으로 옮긴다."""
     seats = load_seats(tm)
@@ -140,10 +147,10 @@ def move_dish(tm, args):
             raise TaskFailed(MOVE_DISH_FAILURES[res.reason])
         Executor(tm, 'move_dish', ep).execute(res.action)
     except TaskFailed as e:
-        tm.db.finish_episode(ep, BLOCKED, reason=str(e), n_actions=0)
+        tm.db.finish_episode(ep, BLOCKED, reason=str(e), n_actions=_placed_count(tm, ep))
         raise
     except (SafetyAbort, TaskCancelled) as e:
-        tm.db.finish_episode(ep, 'ABORTED', reason=type(e).__name__, n_actions=0)
+        tm.db.finish_episode(ep, 'ABORTED', reason=type(e).__name__, n_actions=_placed_count(tm, ep))
         raise
     tm.db.finish_episode(ep, DONE, n_actions=1)
     tm.say('그릇을 옮겼어요')
@@ -226,8 +233,10 @@ def seat_setting(tm, args):
     if tm.g('use_planner'):                          # v2.2: 보관 자리(DB 재고)에서 먼 자리부터, 음식 그릇은 아래 예전 방식
         status = run_plan(tm, 'set_table', seats={i + 1: {'xy': [float(v) for v in s[:2]], 'state': 'EMPTY'}
                                                  for i, s in enumerate(seats)})
-        if status != DONE:
-            raise TaskFailed('식기 세팅을 완료하지 못했어요. 보관 재고와 놓을 자리를 확인해 주세요')
+        if status != DONE:                           # 실행기가 이유를 이미 말함 → 음식 배치만 중단
+            e = TaskFailed(f'식기 세팅 미완료 ({status})')
+            e.spoken = True
+            raise e
         for seat in seats:
             s, u, v = seat_frame(seat)
             for it in tm.layout['seat_layout']:

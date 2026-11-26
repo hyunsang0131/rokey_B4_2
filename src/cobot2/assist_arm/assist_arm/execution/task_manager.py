@@ -321,12 +321,15 @@ class TaskManager(Node, RobotIO):
                 self.state_note('SAFETY_STOP', '— /safety/reset 후 IDLE (로봇은 자동으로 움직이지 않음)')
                 while rclpy.ok() and self.stop_flag:
                     time.sleep(0.1)
+                # 정지 중 사람이 식탁을 바꿨을 수 있음 → 다음 작업은 관찰 자세부터 다시. reset 뒤 IDLE 을 알린다
+                self.at_observe = False
             except (TaskCancelled, TaskFailed) as e:
                 if isinstance(e, TaskCancelled):
                     self.say('그만할게요')
                 else:
                     self.get_logger().error(f'작업 실패: {e}')
-                    self.say(str(e) if req.task == 'move_dish' else '잘 안 됐어요')
+                    if not getattr(e, 'spoken', False):     # 실행기가 이미 이유를 말했으면 반복하지 않음
+                        self.say(str(e) if req.task == 'move_dish' else '잘 안 됐어요')
                 self.cancel_flag = False
                 try:
                     if self.gripper is not None and self.g('open_on_fail'):
