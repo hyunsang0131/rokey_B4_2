@@ -9,7 +9,7 @@ from assist_arm.execution.planner_features import (
     CANDIDATE_WIDTH, FEATURE_VERSION, GLOBAL_WIDTH, encode,
 )
 from assist_arm.execution.planner_policy import HIDDEN, NumpyPolicy
-from assist_arm.execution.table_planner import Action, TablePlanner
+from assist_arm.execution.table_planner import BLOCKED, Action, TablePlanner
 from test_executor import FakeTM, LAYOUT, SEAT1
 from assist_arm.common.datadb import DataDB
 from assist_arm.execution.executor import Executor
@@ -48,6 +48,20 @@ def test_encoding_truncates_without_reordering_and_masks_padding():
     assert large[GLOBAL_WIDTH - 1] == 1
     np.testing.assert_allclose(large[-CANDIDATE_WIDTH - 6:-CANDIDATE_WIDTH], [2 / 3, 1, 0.5, 0.3, 0, 1])
     assert not large[-CANDIDATE_WIDTH:].any()
+
+    obs['reachable'] = lambda xy: xy[1] < -200
+    clipped, _ = encode(obs, candidates, 2)
+    assert clipped[GLOBAL_WIDTH + CANDIDATE_WIDTH - 1] == 0
+    assert clipped[-1] == 1
+
+
+def test_uncovering_move_cannot_place_on_unreachable_slot():
+    workspace = dict(min=[100.0, -640.0], max=[800.0, 0.0])
+    planner = TablePlanner(LAYOUT, workspace=workspace)
+    seats = {1: {'xy': [600.0, 0.0]}}
+    result = planner.next_action([], {'stack_A': ['soup_bowl', 'rice_bowl']}, seats, mode='set_table')
+    assert result.status == BLOCKED
+    assert 'rice_bowl:out_of_workspace' in result.reason
 
 
 def test_numpy_policy_ignores_masked_logits_and_records_truncation(tmp_path):

@@ -245,7 +245,7 @@ class TablePlanner:
 
     def _policy_obs(self, mode, dets, storage, seats, history, slots=None, occupied=None):
         obs = dict(mode=mode, dets=dets, storage=storage, seats=seats, history=history, holding=None,
-                   storage_config=self.storage)
+                   storage_config=self.storage, reachable=self.reachable)
         if self.policy is not None:
             slots = self.table_slots(seats) if slots is None else slots
             occupied = self.seat_occupancy(dets, seats) if occupied is None else occupied
@@ -394,8 +394,10 @@ class TablePlanner:
                     other = next(((k2, it2, xy2) for k2, it2, xy2 in need if it2 == inv[-1]), None)
                     if other is not None:
                         k2, it2, xy2 = other
-                        actions = [Action(it2, name, list(cfg['pos'][:2]), f'{_slot_name(k2)}:{it2}', list(xy2),
-                                          'table')]
+                        actions = []
+                        if self.reachable(xy2):
+                            actions.append(Action(it2, name, list(cfg['pos'][:2]), f'{_slot_name(k2)}:{it2}',
+                                                  list(xy2), 'table'))
                     else:
                         # 필요한 종류를 다른 더미에 다시 묻지 않는다. 같은 더미 내 이동은 후보에서 제외한다.
                         actions = [Action(inv[-1], name, list(cfg['pos'][:2]), dst, pos, site, n, top,

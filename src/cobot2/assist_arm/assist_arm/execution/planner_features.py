@@ -88,6 +88,7 @@ def encode(obs, cands, K=DEFAULT_K):
     mask[:min(K, len(cands))] = True
     candidates = vector[GLOBAL_WIDTH:].reshape(K, CANDIDATE_WIDTH)
     heights = config.get('stack_height_mm', {})
+    reachable = obs.get('reachable')
     for row, action in zip(candidates, cands[:K]):
         row[_item_index(action.item)] = 1.0
         source = site_index.get(action.src)
@@ -103,7 +104,8 @@ def encode(obs, cands, K=DEFAULT_K):
             height = sum(float(heights.get(item, 15.0)) for item in storage.get(action.dst, ()))
         stack_type = (config.get('stacks') or {}).get(action.dst, {}).get('type')
         rank = _destination_rank(action.item, action.dst_site, action.dst_top_type, stack_type)
+        in_reach = reachable is None or (reachable(action.src_xy) and reachable(action.dst_xy))
         row[-6:] = (rank / RANK_SCALE, action.kind == 'relocate',
                     action.source_depth / COUNT_SCALE, action_distance(action) / DISTANCE_MM,
-                    height / HEIGHT_MM, 1.0)  # planner candidates already passed reachability checks
+                    height / HEIGHT_MM, in_reach)
     return vector, mask
