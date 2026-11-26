@@ -38,6 +38,7 @@ class Action:
     dst_count: int = 0         # 놓기 전 목적지에 있는 개수 (포개기 높이 계산용)
     dst_top_type: str = ''     # 놓기 전 목적지 맨 위 종류 ('' = 비어 있음)
     det: Optional[dict] = None  # 정리 때 원래 검출 결과
+    kind: str = 'move'          # move = 목적지로 이동, relocate = 필요한 식기를 꺼내기 위한 임시 이동
 
 
 @dataclass
@@ -132,19 +133,40 @@ class TablePlanner:
         """보관 자리(더미·수저통)가 설정된 종류. 세팅은 이 종류만 맡는다 (예: 젓가락은 범위 밖 → 건너뜀)"""
         return {c.get('type') for kind in ('stacks', 'holders') for c in self._places(kind).values()}
 
-    def clear_destination(self, item, storage):
-        """정리할 종류 → (자리 이름, 사이트, 위치, 개수, 맨 위 종류) 또는 None (넣을 곳 없음)"""
-        for site, kind in (('stack', 'stacks'), ('holder', 'holders')):
+    def destinations(self, item, storage, exclude=None):
+        """도달 가능한 보관 후보. 더미는 실제 맨 위 종류와 stack_on 규칙으로 검사한다."""
+        stack_on = self.storage.get('stack_on', {'rice_bowl': ['rice_bowl', 'soup_bowl'],
+                                                  'soup_bowl': ['soup_bowl'], 'plate': ['plate']})
+        out = []
+        for site, kind in (('stack', 'stacks'), ('holder', 'holders'), ('temp', 'temp_slots')):
             for name, cfg in self._places(kind).items():
-                if cfg.get('type') != item:
+                if name == exclude or not self.reachable(cfg['pos']):
                     continue
                 inv = storage.get(name, [])
-                if len(inv) < int(cfg.get('max', 4)):
-                    return name, site, list(cfg['pos'][:2]), len(inv), (inv[-1] if inv else '')
-        for name, cfg in self._places('temp_slots').items():       # 종류 모름·가득 참 → 비어 있는 임시 자리
-            if not storage.get(name):
-                return name, 'temp', list(cfg['pos'][:2]), 0, ''
-        return None
+                top = inv[-1] if inv else ''
+                if site == 'temp':
+                    fits = not inv
+                elif site == 'holder':
+                    fits = cfg.get('type') == item and all(it == item for it in inv)
+                elif inv:
+                    stack_types = {c.get('type') for c in self._places('stacks').values()}
+                    fits = item in stack_types and top in stack_on.get(item, [item])
+                else:
+                    fits = cfg.get('type') == item
+                if fits and len(inv) < int(cfg.get('max', 1 if site == 'temp' else 4)):
+                    out.append((name, site, list(cfg['pos'][:2]), len(inv), top))
+        return sorted(out, key=lambda dst: self.destination_rank(item, dst[1], dst[4]))
+
+    @staticmethod
+    def destination_rank(item, site, top):
+        """같은 종류 더미·수저통, 호환 더미, 임시 자리 순서."""
+        if site == 'temp':
+            return 2
+        return int(bool(top) and top != item)
+
+    def clear_destination(self, item, storage):
+        """기존 단일 목적지 호출자는 규칙상 첫 후보를 사용한다."""
+        return next(iter(self.destinations(item, storage)), None)
 
     def plan_move_dish(self, det, dets, seats, storage, destination, to_xy=None):
         """사람이 지정한 그릇 하나의 이동 가능 여부를 확인한다."""
@@ -198,7 +220,10 @@ class TablePlanner:
             i = int(self.policy(obs, cands))
             if 0 <= i < len(cands):
                 return cands[i]
-        return min(cands, key=lambda a: float(np.linalg.norm(np.array(a.src_xy[:2]))))
+        if obs['mode'] == 'set_table':
+            return cands[0]
+        return min(cands, key=lambda a: (self.destination_rank(a.item, a.dst_site, a.dst_top_type),
+                                         float(np.linalg.norm(a.src_xy))))
 
     # ------------------------------------------------------------------ 결정
     def next_action(self, dets, storage, seats=None, holding=None, mode='clear', history=None) -> PlanResult:
@@ -239,13 +264,13 @@ class TablePlanner:
             if not self.reachable(_xy(d)):
                 why.append(f'{item}:out_of_workspace')
                 continue
-            dst = self.clear_destination(item, storage)
-            if dst is None:
+            destinations = self.destinations(item, storage)
+            if not destinations:
                 why.append(f'{item}:no_space')
                 continue
-            name, site, xy, n, top = dst
-            cands.append(Action(item=item, src=f'seat{k}' if k is not None else 'table', src_xy=list(_xy(d)),
-                                dst=name, dst_xy=xy, dst_site=site, dst_count=n, dst_top_type=top, det=d))
+            for name, site, xy, n, top in destinations:
+                cands.append(Action(item=item, src=f'seat{k}' if k is not None else 'table', src_xy=list(_xy(d)),
+                                    dst=name, dst_xy=xy, dst_site=site, dst_count=n, dst_top_type=top, det=d))
         if not cands:
             return PlanResult(BLOCKED, reason=';'.join(why) or 'no_action')
         return PlanResult(ACT, self._choose(cands, {'mode': 'clear', 'dets': dets, 'storage': storage}))
@@ -258,21 +283,39 @@ class TablePlanner:
                 if item in ok and (k, item) not in history.placed]
         if not need:
             return PlanResult(DONE)
-        cands, why = [], []
-        for k, item, xy in need:
-            src = next(((n, c) for kind in ('stacks', 'holders') for n, c in self._places(kind).items()
-                        if c.get('type') == item and storage.get(n)), None)
-            if src is None:
-                why.append(f'seat{k}:{item}:out_of_stock')
-                continue
+        ranked, why = {}, []
+        for rank, (k, item, xy) in enumerate(need):
             if not self.reachable(xy):
                 why.append(f'seat{k}:{item}:out_of_workspace')
                 continue
-            name, cfg = src
-            cands.append(Action(item=item, src=name, src_xy=list(cfg['pos'][:2]), dst=f'seat{k}:{item}',
-                                dst_xy=list(xy), dst_site='table'))
-        if not cands:
+            found = False
+            for name, inv in storage.items():
+                cfg = self.location(name)
+                if not cfg or item not in inv or not self.reachable(cfg['pos']):
+                    continue
+                found = True
+                depth = inv[::-1].index(item)
+                if depth == 0:
+                    actions = [Action(item, name, list(cfg['pos'][:2]), f'seat{k}:{item}', list(xy), 'table')]
+                else:
+                    # 필요한 종류를 다른 더미에 다시 묻지 않는다. 같은 더미 내 이동은 후보에서 제외한다.
+                    actions = [Action(inv[-1], name, list(cfg['pos'][:2]), dst, pos, site, n, top,
+                                      kind='relocate')
+                               for dst, site, pos, n, top in self.destinations(inv[-1], storage, exclude=name)
+                               if item not in storage.get(dst, [])]
+                    if not actions:
+                        why.append(f'seat{k}:{item}:no_space')
+                for action in actions:
+                    # 같은 자리에서는 파내기 횟수가 적은 것부터, 동률이면 템플릿 순서를 따른다.
+                    key = (order.index(k), depth, rank,
+                           self.destination_rank(action.item, action.dst_site, action.dst_top_type),
+                           float(np.linalg.norm(np.array(action.src_xy) - action.dst_xy)))
+                    pair = (action.src, action.dst)
+                    if pair not in ranked or key < ranked[pair][0]:
+                        ranked[pair] = (key, action)
+            if not found:
+                why.append(f'seat{k}:{item}:out_of_stock')
+        if not ranked:
             return PlanResult(BLOCKED, reason=';'.join(why))
-        if self.policy is None:          # 규칙: 먼 자리 순서를 지킨다 (need 순서의 첫 가능한 것)
-            return PlanResult(ACT, cands[0])
+        cands = [action for _, action in sorted(ranked.values(), key=lambda pair: pair[0])]
         return PlanResult(ACT, self._choose(cands, {'mode': 'set_table', 'storage': storage}))

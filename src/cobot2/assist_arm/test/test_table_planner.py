@@ -1,6 +1,7 @@
 """table_planner 단위 시험 (ROS·로봇 없이): python3 -m pytest test/ -q   (assist_arm 패키지 폴더에서)"""
 import os
 import sys
+from copy import deepcopy
 
 import pytest
 import yaml
@@ -142,3 +143,59 @@ def test_set_table_out_of_stock_blocks(planner):
 def test_unknown_mode_raises(planner):
     with pytest.raises(ValueError):
         planner.next_action([], {}, mode='dance')
+
+
+def test_clear_exposes_same_compatible_and_temp_candidates(planner):
+    captured = []
+    planner.policy = lambda obs, candidates: captured.extend(candidates) or 0
+    planner.next_action([det('rice_bowl', 550, 0)],
+                        {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl']})
+    assert {a.dst for a in captured} == {'stack_A', 'stack_B', 'temp_1', 'temp_2', 'temp_3', 'temp_4'}
+    assert captured[0].dst == 'stack_B'
+
+
+@pytest.mark.parametrize(('item', 'below', 'expected'), [
+    ('rice_bowl', 'soup_bowl', True),
+    ('soup_bowl', 'rice_bowl', False),
+    ('plate', 'rice_bowl', False),
+    ('rice_bowl', 'plate', False),
+    ('spoon', 'spoon', False),
+])
+def test_stack_compatibility_uses_actual_top(planner, item, below, expected):
+    destinations = planner.destinations(item, {'stack_A': [below]})
+    assert any(dst[0] == 'stack_A' for dst in destinations) == expected
+
+
+def test_full_stacks_and_unreachable_destinations_are_excluded(planner):
+    inv = {'stack_A': ['soup_bowl'] * 4, 'stack_B': ['rice_bowl'] * 4}
+    assert {dst[1] for dst in planner.destinations('rice_bowl', inv)} == {'temp'}
+    planner.workspace = {'min': [400, -450], 'max': [800, 450]}
+    assert planner.destinations('rice_bowl', inv) == []
+
+
+def test_custom_stack_on_and_legacy_default():
+    layout = deepcopy(LAYOUT)
+    del layout['storage']['stack_on']
+    assert TablePlanner(layout).destinations('rice_bowl', {'stack_A': ['soup_bowl']})[1][0] == 'stack_A'
+    layout['storage']['stack_on'] = {'rice_bowl': ['rice_bowl']}
+    assert all(dst[0] != 'stack_A' for dst in TablePlanner(layout).destinations(
+        'rice_bowl', {'stack_A': ['soup_bowl']}))
+
+
+def test_set_table_offers_top_blocker_directly_to_needed_seat():
+    layout = deepcopy(LAYOUT)
+    layout['seat_layout'] = [{'item': 'soup_bowl'}, {'item': 'rice_bowl', 'offset': [0, 120]}]
+    p = TablePlanner(layout, WORKSPACE)
+    result = p.next_action([], {'stack_A': ['soup_bowl', 'rice_bowl']},
+                           seats={1: {'xy': SEAT1}}, mode='set_table')
+    assert result.action.item == 'rice_bowl'
+    assert result.action.dst == 'seat1:rice_bowl' and result.action.kind == 'move'
+
+
+def test_set_table_cannot_relocate_without_free_compatible_place():
+    layout = deepcopy(LAYOUT)
+    layout['seat_layout'] = [{'item': 'soup_bowl'}]
+    p = TablePlanner(layout, WORKSPACE)
+    inv = {'stack_A': ['soup_bowl', 'cup'], **{name: ['cup'] for name in p._places('temp_slots')}}
+    result = p.next_action([], inv, seats={1: {'xy': SEAT1}}, mode='set_table')
+    assert result.status == BLOCKED and 'no_space' in result.reason

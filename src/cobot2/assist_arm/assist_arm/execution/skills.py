@@ -224,8 +224,10 @@ def seat_setting(tm, args):
     tm.get_logger().info(f'자리 {len(seats)}곳 저장: {path}')
     tm.say(f'{len(seats)}명 자리 세팅할게요')
     if tm.g('use_planner'):                          # v2.2: 보관 자리(DB 재고)에서 먼 자리부터, 음식 그릇은 아래 예전 방식
-        run_plan(tm, 'set_table', seats={i + 1: {'xy': [float(v) for v in s[:2]], 'state': 'EMPTY'}
-                                         for i, s in enumerate(seats)})
+        status = run_plan(tm, 'set_table', seats={i + 1: {'xy': [float(v) for v in s[:2]], 'state': 'EMPTY'}
+                                                 for i, s in enumerate(seats)})
+        if status != DONE:
+            raise TaskFailed('식기 세팅을 완료하지 못했어요. 보관 재고와 놓을 자리를 확인해 주세요')
         for seat in seats:
             s, u, v = seat_frame(seat)
             for it in tm.layout['seat_layout']:

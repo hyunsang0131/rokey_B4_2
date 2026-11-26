@@ -87,8 +87,11 @@ class Executor:
             xyz = np.array(a.det['xyz'], float)
             z_off = 0.0
         else:                                          # 보관 자리 맨 위 (세팅)
+            inventory = tm.db.inventory(a.src)
+            if not inventory or inventory[-1] != a.item:
+                raise TaskFailed('보관 더미 맨 위의 식기가 계획과 달라요')
             xyz = np.array(list(a.src_xy) + [0.0], float)
-            z_off = _loc_z(tm, a.src) + max(0, len(tm.db.inventory(a.src)) - 1) * _stack_height(tm, a.item)
+            z_off = _loc_z(tm, a.src) + sum(_stack_height(tm, item) for item in inventory[:-1])
         try:
             tm.pick(a.item, xyz, z_offset=z_off)
         except TaskFailed as e:
@@ -103,7 +106,9 @@ class Executor:
         # 놓기
         t1 = time.monotonic()
         skill = {'stack': 'place_stack', 'holder': 'place_holder'}.get(a.dst_site, 'place')
-        z_off = _loc_z(tm, a.dst) + (a.dst_count * _stack_height(tm, a.item) if a.dst_site == 'stack' else 0.0)
+        z_off = _loc_z(tm, a.dst)
+        if a.dst_site == 'stack':
+            z_off += sum(_stack_height(tm, item) for item in tm.db.inventory(a.dst))
         try:
             tm.place(a.item, list(a.dst_xy), z_offset=z_off)
         except TaskFailed as e:
@@ -112,10 +117,12 @@ class Executor:
         self._log(skill, a, a.dst, t0=t1)
         if a.dst_site in ('stack', 'holder', 'temp'):
             tm.db.inventory_push(a.dst, a.item)
-        elif a.det is None:                            # 세팅: '자리번호:종류'
+        elif a.det is None and a.kind == 'move':        # 최종 세팅만 완료로 기록
             seat = int(a.dst.split(':')[0].replace('seat', ''))
             self.history.placed.add((seat, a.item))
-        elif a.det.get('id') is not None:              # dry_run에서 옮긴 물체를 새 위치에 표시
+            det_id = f'placed:{self.ep}:{len(tm.dry_placed)}'
+            tm.dry_placed[det_id] = {'id': det_id, 'cls': a.item, 'xyz': [*a.dst_xy, 0.0], 'fill': 0.0}
+        elif a.det is not None and a.det.get('id') is not None:  # 가짜 검출의 이동 위치
             det_id = a.det['id']
             tm.dry_relocations[det_id] = [*a.dst_xy, a.det['xyz'][2]]
             tm.dry_removed.discard(det_id)
@@ -150,6 +157,7 @@ class Executor:
                 try:
                     self.execute(res.action)
                     self.n_ok += 1
+                    self.n_fail = 0
                 except TaskFailed as e:
                     self.n_fail += 1
                     tm.say('잘 안 됐어요. 다시 볼게요')
@@ -186,4 +194,7 @@ def run_plan(tm, mode, seats=None, target_xy=None, max_actions=None):
         return ex.run(seats, target_xy=target_xy, radius=float(tm.g('poke_radius_mm')), max_actions=max_actions)
     except (SafetyAbort, TaskCancelled) as e:
         tm.db.finish_episode(ep, 'ABORTED', reason=type(e).__name__, n_actions=ex.n_ok)
+        raise
+    except TaskFailed as e:
+        tm.db.finish_episode(ep, BLOCKED, reason=str(e), n_actions=ex.n_ok)
         raise

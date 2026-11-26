@@ -114,6 +114,7 @@ class TaskManager(Node, RobotIO):
         self.now_playing = None
         self.rack_used, self.clear_count, self.dry_removed = {}, 0, set()
         self.dry_relocations = {}
+        self.dry_placed = {}
 
         cbg = ReentrantCallbackGroup()
         self.create_subscription(TaskRequest, '/assist/request', self.on_request, 10, callback_group=cbg)

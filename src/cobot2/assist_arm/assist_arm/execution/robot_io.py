@@ -246,10 +246,15 @@ class RobotIO:
         slots = (self.layout.get('storage', {}) or {}).get('temp_slots', {}) or {}
         if not slots:
             raise TaskFailed(f'{item} 을(를) 들고 있지만 임시 자리 설정이 없음 — 사람이 직접 빼 주세요')
-        name, cfg = next(iter(slots.items()))
+        free = [(name, cfg) for name, cfg in slots.items()
+                if not self.db.inventory(name) and self.planner.reachable(cfg['pos'])]
+        if not free:
+            raise TaskFailed('들고 있는 식기를 복구할 빈 임시 자리가 없어요')
+        name, cfg = free[0]
         self.state_note('RECOVER', f'{item} → {name}')
         self.say('들고 있던 것을 먼저 내려놓을게요')
         self.place(item, list(cfg['pos'][:2]), slow=True, z_offset=float(cfg.get('z_mm', 0.0)))
+        self.db.inventory_push(name, item)
         return True
 
     def clear_slot(self):
@@ -303,7 +308,7 @@ class RobotIO:
     def _fake_detections(self, classes):
         """dry_run 테스트용: 옮긴 위치를 반영하고 치운 물체는 제외한다."""
         out = []
-        for d in self.wp.get('dry_detections', []):
+        for d in list(self.wp.get('dry_detections', [])) + list(self.dry_placed.values()):
             if d['cls'] in classes and d.get('id') not in self.dry_removed:
                 xyz = self.dry_relocations.get(d.get('id'), d['xyz'])
                 out.append({'cls': d['cls'], 'xyz': np.array(xyz, float), 'score': 0.9,

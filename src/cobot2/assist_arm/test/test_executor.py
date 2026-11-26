@@ -6,13 +6,14 @@ robot_io 가 geometry_msgs·od_msg 를 import 하므로 ROS 환경을 불러온 
 import os
 import sys
 from types import SimpleNamespace
+from copy import deepcopy
 
 import pytest
 import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from assist_arm.common.datadb import DataDB  # noqa: E402
-from assist_arm.execution.executor import run_plan  # noqa: E402
+from assist_arm.execution.executor import Executor, run_plan  # noqa: E402
 from assist_arm.execution.robot_io import RobotIO, SafetyAbort, ServiceGripper, TaskFailed  # noqa: E402
 from assist_arm.execution.skills import TASKS  # noqa: E402
 from assist_arm.execution.table_planner import TablePlanner, seat_slots  # noqa: E402
@@ -32,6 +33,7 @@ class FakeTM:
         self.dets = dets
         self.dry_removed, self.holding, self.at_observe = set(), None, False
         self.dry_relocations = {}
+        self.dry_placed = {}
         self.fail_pick, self.abort_at = fail_pick, abort_at
         self.said, self.moves = [], []
         self.params = {'seats_file': '/nonexistent/seats.yaml', 'poke_radius_mm': 120.0}
@@ -49,7 +51,8 @@ class FakeTM:
     def detect_all(self, classes):
         assert self.at_observe
         return [dict(d, xyz=self.dry_relocations.get(d['id'], d['xyz']))
-                for d in self.dets if d['cls'] in classes and d['id'] not in self.dry_removed]
+                for d in self.dets + list(self.dry_placed.values())
+                if d['cls'] in classes and d['id'] not in self.dry_removed]
 
     def pick(self, item, xyz, z_offset=0.0):
         self.check()
@@ -65,8 +68,7 @@ class FakeTM:
         self.holding = None
 
     def recover_holding(self):
-        self.holding = None
-        return True
+        return RobotIO.recover_holding(self)
 
     def say(self, t):
         self.said.append(t)
@@ -246,6 +248,7 @@ def test_robot_io_always_fake_missing_object_fails_before_service_call():
     io = RobotIO()
     io.g = {'fake_detections': 'always'}.__getitem__
     io.wp = {'dry_detections': []}
+    io.dry_placed = {}
     with pytest.raises(TaskFailed, match='가짜 검출에 없음'):
         io.detect_one('plate')
 
@@ -292,3 +295,70 @@ def test_robot_io_initializes_dsr_library_globals(monkeypatch):
     io.connect_robot()
     assert vars(init_module) == {'__dsr__id': 'dsr01', '__dsr__model': 'm0609', '__dsr__node': dsr_node}
     assert io.dr is driver_module and io.gripper is None
+
+
+def test_mixed_stack_relocation_then_setting_preserves_inventory(db):
+    tm = FakeTM(db, [])
+    tm.layout = deepcopy(LAYOUT)
+    tm.layout['seat_layout'] = [{'item': 'soup_bowl'}]
+    tm.layout['storage']['stack_height_mm']['rice_bowl'] = 22.0
+    tm.planner = TablePlanner(tm.layout, LAYOUT['planner_workspace'])
+    db.inventory_set('stack_A', ['soup_bowl', 'rice_bowl'])
+    seats = {1: {'xy': SEAT1}}
+    ex = Executor(tm, 'set_table', db.start_episode('set_table'))
+    action = tm.planner.next_action([], db.inventory(), seats=seats, mode='set_table').action
+    assert action.item == 'rice_bowl' and action.kind == 'relocate'
+    ex.execute(action)
+    assert ex.history.placed == set()
+    assert db.inventory() == {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl']}
+    assert tm.moves[0] == ('pick', 'rice_bowl', 13.0)  # 아래 국그릇 높이 15 - 선반 2
+    assert ex.run(seats) == 'DONE'
+    assert ex.history.placed == {(1, 'soup_bowl')}
+    assert db.inventory() == {'stack_B': ['rice_bowl']}
+
+
+def test_mixed_stack_relocates_to_temp_and_uses_it_later(db):
+    tm = FakeTM(db, [])
+    tm.layout = deepcopy(LAYOUT)
+    tm.layout['seat_layout'] = [{'item': 'soup_bowl'}]
+    tm.planner = TablePlanner(tm.layout, LAYOUT['planner_workspace'])
+    db.inventory_set('stack_A', ['soup_bowl', 'cup', 'cup'])
+    assert run_plan(tm, 'set_table', seats={1: {'xy': SEAT1}}) == 'DONE'
+    assert db.inventory() == {'temp_1': ['cup'], 'temp_3': ['cup']}
+    assert db.query('SELECT n_actions FROM episodes')[0]['n_actions'] == 3
+    db.inventory_set('temp_2', ['soup_bowl'])
+    assert run_plan(tm, 'set_table', seats={1: {'xy': SEAT1}}) == 'DONE'
+    assert not db.inventory('temp_2')
+
+
+def test_setting_then_clearing_fake_scene_conserves_stock(db):
+    tm = FakeTM(db, [])
+    initial = LAYOUT['initial_inventory']
+    for name, items in initial.items():
+        db.inventory_set(name, items)
+    for _ in range(3):
+        assert run_plan(tm, 'set_table', seats={1: {'xy': SEAT1}}) == 'DONE'
+        assert run_plan(tm, 'clear', seats={1: {'xy': SEAT1}}) == 'DONE'
+        assert db.inventory() == initial
+
+
+def test_failed_relocation_recovers_into_empty_temp(db, monkeypatch):
+    tm = FakeTM(db, [])
+    tm.layout = deepcopy(LAYOUT)
+    tm.layout['seat_layout'] = [{'item': 'soup_bowl'}]
+    tm.planner = TablePlanner(tm.layout, LAYOUT['planner_workspace'])
+    db.inventory_set('stack_A', ['soup_bowl', 'rice_bowl'])
+    db.inventory_set('temp_1', ['cup'])
+    original = tm.place
+    attempts = []
+
+    def place(*args, **kwargs):
+        attempts.append(True)
+        if len(attempts) == 1:
+            raise TaskFailed('놓기 실패')
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(tm, 'place', place)
+    assert run_plan(tm, 'set_table', seats={1: {'xy': SEAT1}}) == 'DONE'
+    assert db.inventory() == {'temp_1': ['cup'], 'temp_2': ['rice_bowl']}
+    assert db.query('SELECT COUNT(*) AS n FROM task_log WHERE success=0')[0]['n'] == 1

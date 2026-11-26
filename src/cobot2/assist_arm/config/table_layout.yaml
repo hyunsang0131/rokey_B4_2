@@ -56,6 +56,10 @@ clear_station:                       # 정리 위치 (설거지 트레이). 차�
 #   y=-400 줄은 x 693 mm 까지, y=-550 줄은 x 581 mm 까지 닿음. z_mm = 식탁(table_z_mm) 기준 높이.
 # 내용(무엇이 몇 개)은 DB storage_inventory 가 기준.
 storage:
+  stack_on:                          # 올릴 식기 → 바로 아래에 올 수 있는 식기
+    rice_bowl: [rice_bowl, soup_bowl]
+    soup_bowl: [soup_bowl]
+    plate: [plate]
   stacks:                            # 그릇을 포개 두는 보관 더미 (선반 안쪽 줄 y=-400). 칸마다 종류 고정 (1.2)
     stack_A: {type: soup_bowl, pos: [300.0, -400.0], z_mm: -2.0, max: 4}   # 베이스에서 500 mm
     stack_B: {type: rice_bowl, pos: [450.0, -400.0], z_mm: -2.0, max: 4}   # 602 mm
