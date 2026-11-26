@@ -28,6 +28,35 @@ class TaskFailed(Exception):
     pass
 
 
+class ServiceGripper:
+    """동작 완료 뒤 응답하는 /onrobot/sendCommand 그리퍼."""
+
+    def __init__(self, tm):
+        from onrobot_rg_msgs.srv import SetCommand
+
+        self.tm = tm
+        self.request_type = SetCommand.Request
+        self.client = tm.create_client(SetCommand, '/onrobot/sendCommand')
+
+    def _command(self, command):
+        result = self.tm.call(self.client, self.request_type(command=command), timeout=5.0)
+        if result is None or not result.success:
+            raise TaskFailed(f'그리퍼 명령 {command} 실패: {getattr(result, "message", "응답 없음")}')
+        self.tm.get_logger().info(f'가상 그리퍼 명령 완료: {command}')
+
+    def open_gripper(self):
+        self._command('o')
+
+    def close_gripper(self):
+        self._command('c')
+
+    def move_gripper(self, width):
+        self._command(str(width))
+
+    def get_status(self):
+        return (False,)
+
+
 class RobotIO:
     """TaskManager(Node) 가 상속. self.g(name) 파라미터, self.wp/self.layout 설정을 쓴다."""
 
@@ -39,16 +68,22 @@ class RobotIO:
         if self.g('dry_run'):
             self.get_logger().warn('dry_run=True: 로봇 명령을 보내지 않습니다')
             return
+        backend = self.g('gripper_backend')
         import rclpy
         import DR_init
-        DR_init.__dsr__id = self.g('robot_id')
-        DR_init.__dsr__model = self.g('robot_model')
-        self.dsr_node = rclpy.create_node('assist_task_dsr', namespace=self.g('robot_id'))
-        DR_init.__dsr__node = self.dsr_node
+        robot_id = self.g('robot_id')
+        self.dsr_node = rclpy.create_node('assist_task_dsr', namespace=robot_id)
+        # 클래스 메서드에서 __dsr__* 속성에 직접 대입하면 파이썬이 이름을 바꾼다.
+        setattr(DR_init, '__dsr__id', robot_id)
+        setattr(DR_init, '__dsr__model', self.g('robot_model'))
+        setattr(DR_init, '__dsr__node', self.dsr_node)
         import DSR_ROBOT2 as dr  # noqa: N813  (DR_init 설정 후에만 import 가능)
         self.dr = dr
-        from robot_control.onrobot import RG
-        self.gripper = RG(self.g('gripper_name'), self.g('toolcharger_ip'), self.g('toolcharger_port'))
+        if backend == 'service':
+            self.gripper = ServiceGripper(self)
+        elif backend == 'modbus':
+            from robot_control.onrobot import RG
+            self.gripper = RG(self.g('gripper_name'), self.g('toolcharger_ip'), self.g('toolcharger_port'))
 
     # ------------------------------------------------------------------ 상태 확인
     def check(self):
@@ -71,8 +106,12 @@ class RobotIO:
         time.sleep(0.1)
         while True:
             self.check()
-            if not self.pause_flag and self.dr.check_motion() == self.dr.DR_STATE_IDLE:
-                return
+            if not self.pause_flag:
+                status = self.dr.check_motion()
+                if status < 0:
+                    raise TaskFailed('두산 모션 상태 조회 실패')
+                if status == self.dr.DR_STATE_IDLE:
+                    return
             time.sleep(0.05)
 
     def publish_work_point(self, xyz):
@@ -103,7 +142,8 @@ class RobotIO:
             kw['mod'] = mod
         if t is not None:
             kw['time'] = float(t)
-        self.dr.amovel([float(v) for v in pos], vel=[vel, 30.0], acc=[2 * vel, 60.0], **kw)
+        if self.dr.amovel([float(v) for v in pos], vel=[vel, 30.0], acc=[2 * vel, 60.0], **kw) != 0:
+            raise TaskFailed('두산 직선 이동 명령 실패')
         self.wait_motion()
 
     def movej(self, q, vel=None):
@@ -115,7 +155,8 @@ class RobotIO:
             self.get_logger().info(f'(dry) movej {q}')
             time.sleep(float(self.g('dry_move_sec')))
             return
-        self.dr.amovej([float(v) for v in q], vel=vel, acc=vel)
+        if self.dr.amovej([float(v) for v in q], vel=vel, acc=vel) != 0:
+            raise TaskFailed('두산 관절 이동 명령 실패')
         self.wait_motion()
 
     def posx(self):
@@ -131,20 +172,21 @@ class RobotIO:
 
     def grip(self, close, width=None):
         self.check()
-        if not close:
-            self.holding = None                   # 열면 빈손 (v2.2: 들고 있을 때 복구 판단용)
         if self.gripper is None:
-            self.get_logger().info(f'(dry) gripper {"close" if close else "open"}'
+            mode = 'dry' if self.dr is None else 'disabled'
+            self.get_logger().info(f'({mode}) gripper {"close" if close else "open"}'
                                    + (f' width={width}' if width else ''))
-            return
-        if width is not None and not close:
-            self.gripper.move_gripper(int(width))
         else:
-            (self.gripper.close_gripper if close else self.gripper.open_gripper)()
-        t0 = time.monotonic()
-        while self.gripper.get_status()[0] and time.monotonic() - t0 < 5.0:
-            self.check()
-            time.sleep(0.2)
+            if width is not None and not close:
+                self.gripper.move_gripper(int(width))
+            else:
+                (self.gripper.close_gripper if close else self.gripper.open_gripper)()
+            t0 = time.monotonic()
+            while self.gripper.get_status()[0] and time.monotonic() - t0 < 5.0:
+                self.check()
+                time.sleep(0.2)
+        if not close:
+            self.holding = None
 
     def home(self):
         self.publish_work_point(None)
@@ -224,11 +266,17 @@ class RobotIO:
         res = self.call(self.det_cli, req, timeout=20.0)
         return list(res.depth_position) if res else []
 
+    def use_fake_detections(self):
+        mode = self.g('fake_detections')
+        return mode == 'always' or (mode == 'auto' and self.dr is None and self.g('dry_fake_detections'))
+
     def detect_one(self, target):
-        if self.dr is None and self.g('dry_fake_detections'):
+        if self.use_fake_detections():
             dets = self._fake_detections([target])
             if dets:
                 return dets[0]['xyz']
+            if self.g('fake_detections') == 'always':
+                raise TaskFailed(f"'{target}' 가짜 검출에 없음")
         for i in range(int(self.g('detect_retries'))):
             cam = self._call_detect(target)
             if len(cam) >= 3 and sum(cam[:3]) != 0:
@@ -241,7 +289,7 @@ class RobotIO:
 
     def detect_all(self, classes):
         """→ [{'cls', 'xyz'(base), 'score', 'fill'}]. 관찰 자세(table_view)에서 멈춘 상태로 호출."""
-        if self.dr is None and self.g('dry_fake_detections'):
+        if self.use_fake_detections():
             return self._fake_detections(classes)
         flat = self._call_detect('all:' + ','.join(classes))
         cur = self.posx()

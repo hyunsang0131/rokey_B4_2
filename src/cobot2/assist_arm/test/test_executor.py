@@ -5,6 +5,7 @@ robot_io 가 geometry_msgs·od_msg 를 import 하므로 ROS 환경을 불러온 
 """
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -12,7 +13,7 @@ import yaml
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from assist_arm.common.datadb import DataDB  # noqa: E402
 from assist_arm.execution.executor import run_plan  # noqa: E402
-from assist_arm.execution.robot_io import SafetyAbort, TaskFailed  # noqa: E402
+from assist_arm.execution.robot_io import RobotIO, SafetyAbort, ServiceGripper, TaskFailed  # noqa: E402
 from assist_arm.execution.skills import TASKS  # noqa: E402
 from assist_arm.execution.table_planner import TablePlanner, seat_slots  # noqa: E402
 
@@ -225,3 +226,69 @@ def test_move_dish_failed_pick_logs_failure_without_placing(db):
     assert tm.moves == [] and db.inventory() == {}
     assert db.query('SELECT status FROM episodes') == [{'status': 'BLOCKED'}]
     assert db.query('SELECT skill, success FROM task_log') == [{'skill': 'pick', 'success': 0}]
+
+
+@pytest.mark.parametrize(('mode', 'connected', 'dry_fake', 'expected'), [
+    ('auto', False, True, True),
+    ('auto', False, False, False),
+    ('auto', True, True, False),
+    ('always', True, False, True),
+    ('never', False, True, False),
+])
+def test_robot_io_fake_detection_mode(mode, connected, dry_fake, expected):
+    io = RobotIO()
+    io.dr = object() if connected else None
+    io.g = {'fake_detections': mode, 'dry_fake_detections': dry_fake}.__getitem__
+    assert io.use_fake_detections() == expected
+
+
+def test_robot_io_always_fake_missing_object_fails_before_service_call():
+    io = RobotIO()
+    io.g = {'fake_detections': 'always'}.__getitem__
+    io.wp = {'dry_detections': []}
+    with pytest.raises(TaskFailed, match='가짜 검출에 없음'):
+        io.detect_one('plate')
+
+
+def test_service_gripper_uses_blocking_commands_and_reports_failure():
+    requests = []
+    tm = SimpleNamespace(create_client=lambda _, name: name,
+                         get_logger=lambda: SimpleNamespace(info=lambda _: None))
+
+    def call(client, request, timeout):
+        assert client == '/onrobot/sendCommand' and timeout > 0
+        requests.append(request.command)
+        return SimpleNamespace(success=True)
+
+    tm.call = call
+    gripper = ServiceGripper(tm)
+    gripper.open_gripper()
+    gripper.close_gripper()
+    gripper.move_gripper(600)
+    assert requests == ['o', 'c', '600'] and not gripper.get_status()[0]
+    tm.call = lambda *args, **kwargs: SimpleNamespace(success=False, message='거절됨')
+    with pytest.raises(TaskFailed, match='거절됨'):
+        gripper.open_gripper()
+
+
+def test_robot_io_rejected_motion_does_not_wait_or_complete():
+    io = RobotIO()
+    io.dr = SimpleNamespace(amovel=lambda *args, **kwargs: -1)
+    io.check = io.wait_unpaused = lambda: None
+    io.publish_work_point = lambda _: None
+    with pytest.raises(TaskFailed, match='직선 이동 명령 실패'):
+        io.movel([1.0] * 6, 100.0)
+
+
+def test_robot_io_initializes_dsr_library_globals(monkeypatch):
+    init_module, driver_module, dsr_node = SimpleNamespace(), SimpleNamespace(), object()
+    monkeypatch.setitem(sys.modules, 'DR_init', init_module)
+    monkeypatch.setitem(sys.modules, 'DSR_ROBOT2', driver_module)
+    monkeypatch.setattr('rclpy.create_node', lambda name, namespace: dsr_node)
+    io = RobotIO()
+    io.create_publisher = lambda *args: None
+    io.g = {'dry_run': False, 'gripper_backend': 'none',
+            'robot_id': 'dsr01', 'robot_model': 'm0609'}.__getitem__
+    io.connect_robot()
+    assert vars(init_module) == {'__dsr__id': 'dsr01', '__dsr__model': 'm0609', '__dsr__node': dsr_node}
+    assert io.dr is driver_module and io.gripper is None

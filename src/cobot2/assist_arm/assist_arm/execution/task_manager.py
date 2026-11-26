@@ -48,12 +48,14 @@ class TaskManager(Node, RobotIO):
         p('robot_id', 'dsr01')
         p('robot_model', 'm0609')
         p('gripper_name', 'rg2')
+        p('gripper_backend', 'modbus')
         p('toolcharger_ip', '192.168.1.1')
         p('toolcharger_port', '502')
         p('gripper2cam_path', '')
         p('waypoints_file', '')
         p('table_layout_file', '')
         p('dry_run', False)
+        p('fake_detections', 'auto')
         p('dry_fake_detections', True)
         p('dry_move_sec', 0.0)              # dry_run 에서 동작 1개당 기다릴 시간 (흐름 테스트용)      # dry_run 에서 waypoints.yaml 의 dry_detections 사용
         # 기능 on/off
@@ -88,6 +90,10 @@ class TaskManager(Node, RobotIO):
         p('return_to_observe', True)        # 작업이 끝나면 홈 대신 관찰 자세로 돌아가 스냅샷 후 손동작 대기
         p('start_observing', True)          # 시작하자마자 관찰 자세로            # 실패 시 그리퍼 열기 (물건을 떨어뜨릴 수 있어 기본 off)
         self.g = lambda n: self.get_parameter(n).value  # noqa: E731
+        if self.g('gripper_backend') not in ('modbus', 'service', 'none'):
+            raise ValueError('gripper_backend는 modbus, service, none 중 하나여야 합니다')
+        if self.g('fake_detections') not in ('auto', 'always', 'never'):
+            raise ValueError('fake_detections는 auto, always, never 중 하나여야 합니다')
 
         share = get_package_share_directory('assist_arm')
         self.wp = self._yaml(self.g('waypoints_file') or os.path.join(share, 'config', 'waypoints.yaml'))
