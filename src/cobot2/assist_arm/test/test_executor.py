@@ -362,3 +362,61 @@ def test_failed_relocation_recovers_into_empty_temp(db, monkeypatch):
     assert run_plan(tm, 'set_table', seats={1: {'xy': SEAT1}}) == 'DONE'
     assert db.inventory() == {'temp_1': ['cup'], 'temp_2': ['rice_bowl']}
     assert db.query('SELECT COUNT(*) AS n FROM task_log WHERE success=0')[0]['n'] == 1
+
+
+class AbortAfterGripTM(FakeTM):
+    """쥔 뒤 들어올리는 중 정지"""
+
+    def pick(self, item, xyz, z_offset=0.0):
+        self.moves.append(('pick', item, z_offset))
+        self.holding = item
+        raise SafetyAbort()
+
+
+class AbortAfterReleaseTM(FakeTM):
+    """놓은 뒤 물러나는 중 정지"""
+
+    def place(self, item, xy, slow=False, z_offset=0.0):
+        self.moves.append(('place', item, tuple(round(v) for v in xy), z_offset))
+        self.holding = None
+        raise SafetyAbort()
+
+
+def test_abort_after_grip_from_storage_keeps_inventory_single(db):
+    db.inventory_set('stack_B', ['rice_bowl'])
+    tm = AbortAfterGripTM(db, [])
+    with pytest.raises(SafetyAbort):
+        run_plan(tm, 'set_table', seats={1: {'xy': SEAT1, 'state': 'EMPTY'}})
+    assert db.inventory('stack_B') == [] and tm.holding == 'rice_bowl'
+    assert RobotIO.recover_holding(tm)
+    counts = [it for inv in db.inventory().values() for it in inv]
+    assert counts == ['rice_bowl']                       # 원래 더미와 임시 자리에 중복 기록되지 않음
+    row = db.query("SELECT success, error_code FROM task_log WHERE skill='pick'")[0]
+    assert row == {'success': 0, 'error_code': 'ABORTED'}
+
+
+def test_abort_after_grip_on_table_removes_fake_detection(db):
+    tm = AbortAfterGripTM(db, [det(1, 'rice_bowl', [550, 0])])
+    with pytest.raises(SafetyAbort):
+        run_plan(tm, 'clear', seats={})
+    assert 1 in tm.dry_removed and tm.holding == 'rice_bowl'
+
+
+def test_abort_after_release_records_placed_dish(db):
+    tm = AbortAfterReleaseTM(db, [det(1, 'rice_bowl', [550, 0])])
+    with pytest.raises(SafetyAbort):
+        run_plan(tm, 'clear', seats={})
+    assert db.inventory('stack_B') == ['rice_bowl'] and tm.holding is None
+    row = db.query("SELECT success, error_code FROM task_log WHERE skill='place_stack'")[0]
+    assert row == {'success': 1, 'error_code': 'RELEASED_ABORTED'}
+    assert db.query('SELECT status FROM episodes')[0]['status'] == 'ABORTED'
+
+
+def test_abort_while_holding_on_place_keeps_holding_for_recovery(db):
+    tm = FakeTM(db, [det(1, 'rice_bowl', [550, 0])], abort_at=1)   # 집기 1회 뒤 놓기 전 정지
+    with pytest.raises(SafetyAbort):
+        run_plan(tm, 'clear', seats={})
+    assert tm.holding == 'rice_bowl' and db.inventory('stack_B') == []
+    tm.abort_at = None
+    assert RobotIO.recover_holding(tm)
+    assert db.inventory('temp_1') == ['rice_bowl']

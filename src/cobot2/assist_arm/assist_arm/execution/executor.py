@@ -42,6 +42,8 @@ def load_seats(tm, done=None):
 
 
 def _error_code(e):
+    if isinstance(e, (SafetyAbort, TaskCancelled)):
+        return 'ABORTED'
     msg = str(e)
     if '탐지' in msg or '못 찾' in msg:
         return 'PERCEPTION_FAIL'
@@ -94,15 +96,13 @@ class Executor:
             z_off = _loc_z(tm, a.src) + sum(_stack_height(tm, item) for item in inventory[:-1])
         try:
             tm.pick(a.item, xyz, z_offset=z_off)
-        except TaskFailed as e:
+        except (TaskFailed, SafetyAbort, TaskCancelled) as e:
             self._log('pick', a, success=False, code=_error_code(e), t0=t0)
+            if tm.holding == a.item:                    # 쥔 뒤 들어올리다 끊김 → 이미 출발지를 떠남
+                self._after_pick(a, xyz)
             raise
         self._log('pick', a, t0=t0)
-        self.history.picked.append((a.item, list(xyz[:2])))
-        if a.det is not None and a.det.get('id') is not None:
-            tm.dry_removed.add(a.det['id'])             # dry_run 가짜 검출에서 치운 것 빼기
-        if a.det is None:
-            tm.db.inventory_pop(a.src)
+        self._after_pick(a, xyz)
         # 놓기
         t1 = time.monotonic()
         skill = {'stack': 'place_stack', 'holder': 'place_holder'}.get(a.dst_site, 'place')
@@ -111,10 +111,28 @@ class Executor:
             z_off += sum(_stack_height(tm, item) for item in tm.db.inventory(a.dst))
         try:
             tm.place(a.item, list(a.dst_xy), z_offset=z_off)
-        except TaskFailed as e:
-            self._log(skill, a, a.dst, success=False, code=_error_code(e), t0=t1)
+        except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+            released = not tm.holding                   # 놓은 뒤 물러나다 끊김 → 목적지에 있음
+            self._log(skill, a, a.dst, success=released,
+                      code=('RELEASED_' if released else '') + _error_code(e), t0=t1)
+            if released:
+                self._after_place(a)
             raise
         self._log(skill, a, a.dst, t0=t1)
+        self._after_place(a)
+
+    def _after_pick(self, a, xyz):
+        """물체가 출발지를 떠났을 때의 기록 (재고·가짜 검출)"""
+        tm = self.tm
+        self.history.picked.append((a.item, list(xyz[:2])))
+        if a.det is not None and a.det.get('id') is not None:
+            tm.dry_removed.add(a.det['id'])             # dry_run 가짜 검출에서 치운 것 빼기
+        if a.det is None:
+            tm.db.inventory_pop(a.src)
+
+    def _after_place(self, a):
+        """물체를 목적지에 놓았을 때의 기록 (재고·세팅 이력·가짜 검출)"""
+        tm = self.tm
         if a.dst_site in ('stack', 'holder', 'temp'):
             tm.db.inventory_push(a.dst, a.item)
         elif a.det is None and a.kind == 'move':        # 최종 세팅만 완료로 기록
