@@ -5,6 +5,7 @@
 """
 import json
 import os
+import re
 import time
 
 import numpy as np
@@ -12,8 +13,9 @@ import yaml
 from std_msgs.msg import Empty, String
 from std_srvs.srv import Trigger
 
-from assist_arm.execution.executor import load_seats, run_plan
-from assist_arm.execution.robot_io import TaskFailed
+from assist_arm.execution.executor import Executor, load_seats, run_plan
+from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
+from assist_arm.execution.table_planner import ACT, BLOCKED, DONE
 
 
 def dish_classes(tm):
@@ -80,6 +82,71 @@ def clear_dish(tm, args):
     if det is None:
         raise TaskFailed('가리킨 곳 근처에 그릇이 없음')
     clear_one(tm, det)
+
+
+MOVE_DISH_FAILURES = {
+    'source_out_of_workspace': '그릇이 손이 닿지 않는 곳에 있어요',
+    'destination_out_of_workspace': '목적지에 손이 닿지 않아요',
+    'destination_occupied': '목적지 근처에 다른 물체가 있어요',
+    'no_space': '선반에 놓을 자리가 없어요',
+    'unknown_seat': '저장된 자리 번호가 아니에요',
+    'no_seat_slot': '그 자리에 이 종류의 그릇을 놓을 위치가 없어요',
+}
+
+
+def _move_xy(args, key):
+    """요청 좌표는 유한한 [x, y, z]이며, 식탁 위에 놓을 때는 XY만 사용한다."""
+    point = args.get(key)
+    if isinstance(point, list) and len(point) == 3 and all(type(v) in (int, float) for v in point):
+        try:
+            xyz = np.array(point, float)
+            if np.all(np.isfinite(xyz)):
+                return xyz[:2].tolist()
+        except OverflowError:
+            pass
+    raise TaskFailed(f'{key}에 [x, y, z] 좌표가 필요해요')
+
+
+def move_dish(tm, args):
+    """지정한 그릇을 빈 식탁 위치·자리 또는 선반으로 옮긴다."""
+    seats = load_seats(tm)
+    ep = tm.db.start_episode('move_dish', 'rule', people=len(seats) or None)
+    try:
+        if not isinstance(args, dict):
+            raise TaskFailed('move_dish 요청은 JSON 객체여야 해요')
+        point = _move_xy(args, 'point')
+        destination = args.get('to')
+        if 'to_point' in args and 'to' not in args:
+            to_xy = _move_xy(args, 'to_point')
+        elif ('to_point' not in args and isinstance(destination, str)
+              and (destination == 'shelf' or re.fullmatch(r'seat[1-9][0-9]*', destination))):
+            to_xy = None
+        else:
+            raise TaskFailed('목적지 좌표, 자리 번호, 선반 중 하나를 지정해 주세요')
+        tm.check()
+        if tm.holding:
+            tm.recover_holding()
+        tm.observe_table()
+        groups = tm.layout.get('classes', {})
+        dishes = dish_classes(tm)
+        classes = list(dict.fromkeys(dishes + groups.get('cups', []) + groups.get('utensils', [])
+                                     + tm.planner.clear_classes))
+        dets = tm.detect_all(classes)
+        det = nearest([d for d in dets if d['cls'] in dishes], np.array(point), tm.g('poke_radius_mm'))
+        if det is None:
+            raise TaskFailed('가리킨 곳 근처에 그릇이 없어요')
+        res = tm.planner.plan_move_dish(det, dets, seats, tm.db.inventory(), destination, to_xy)
+        if res.status != ACT:
+            raise TaskFailed(MOVE_DISH_FAILURES[res.reason])
+        Executor(tm, 'move_dish', ep).execute(res.action)
+    except TaskFailed as e:
+        tm.db.finish_episode(ep, BLOCKED, reason=str(e), n_actions=0)
+        raise
+    except (SafetyAbort, TaskCancelled) as e:
+        tm.db.finish_episode(ep, 'ABORTED', reason=type(e).__name__, n_actions=0)
+        raise
+    tm.db.finish_episode(ep, DONE, n_actions=1)
+    tm.say('그릇을 옮겼어요')
 
 
 # ---------------------------------------------------------------------- 3. 치워(손등 밀기) → 빈 그릇 스스로 찾아 정리
@@ -330,7 +397,8 @@ def resume(tm, args):
 
 TASKS = {
     'observe_table': observe_table,
-    'bring_dish': bring_dish, 'clear_dish': clear_dish, 'clear_empty': clear_empty, 'clear_all': clear_all,
+    'bring_dish': bring_dish, 'move_dish': move_dish,
+    'clear_dish': clear_dish, 'clear_empty': clear_empty, 'clear_all': clear_all,
     'pour_water': pour_water, 'seat_setting': seat_setting, 'music': music, 'wipe_table': wipe_table,
     'scan_scene': scan_scene, 'express': express, 'resume': resume,
 }

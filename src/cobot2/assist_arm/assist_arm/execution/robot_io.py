@@ -253,11 +253,12 @@ class RobotIO:
         return out
 
     def _fake_detections(self, classes):
-        """dry_run 테스트용: waypoints.yaml 의 dry_detections 를 탐지 결과처럼 돌려줌 (치운 건 제외)."""
+        """dry_run 테스트용: 옮긴 위치를 반영하고 치운 물체는 제외한다."""
         out = []
         for d in self.wp.get('dry_detections', []):
             if d['cls'] in classes and d.get('id') not in self.dry_removed:
-                out.append({'cls': d['cls'], 'xyz': np.array(d['xyz'], float), 'score': 0.9,
+                xyz = self.dry_relocations.get(d.get('id'), d['xyz'])
+                out.append({'cls': d['cls'], 'xyz': np.array(xyz, float), 'score': 0.9,
                             'fill': d.get('fill', -1), 'id': d.get('id')})
         return out
 

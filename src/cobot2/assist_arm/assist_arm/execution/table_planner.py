@@ -62,12 +62,12 @@ def seat_frame(seat_xy):
     return s, u, np.array([-u[1], u[0]])
 
 
-def seat_slots(layout, seat_xy):
-    """자리 템플릿 → [(종류, [x, y])]  (table_layout.seat_layout 의 from: rack 항목)"""
+def seat_slots(layout, seat_xy, rack_only=True):
+    """자리 템플릿 → [(종류, [x, y])]. 기본은 보관 재고로 세팅하는 항목만."""
     s, u, v = seat_frame(seat_xy)
     out = []
     for it in layout.get('seat_layout', []):
-        if it.get('from', 'rack') != 'rack':
+        if rack_only and it.get('from', 'rack') != 'rack':
             continue
         off = it.get('offset', [0.0, 0.0])
         out.append((it.get('rack', it['item']), list(s + off[0] * u + off[1] * v)))
@@ -145,6 +145,37 @@ class TablePlanner:
             if not storage.get(name):
                 return name, 'temp', list(cfg['pos'][:2]), 0, ''
         return None
+
+    def plan_move_dish(self, det, dets, seats, storage, destination, to_xy=None):
+        """사람이 지정한 그릇 하나의 이동 가능 여부를 확인한다."""
+        src_xy = _xy(det)
+        if not self.reachable(src_xy):
+            return PlanResult(BLOCKED, reason='source_out_of_workspace')
+        item = self.classify(det, seats)
+        site, count, top = 'table', 0, ''
+        if destination == 'shelf':
+            slot = self.clear_destination(item, storage)
+            if slot is None:
+                return PlanResult(BLOCKED, reason='no_space')
+            name, site, to_xy, count, top = slot
+        elif to_xy is None:
+            seat = next((seat for k, seat in seats.items() if f'seat{k}' == destination), None)
+            if seat is None:
+                return PlanResult(BLOCKED, reason='unknown_seat')
+            to_xy = next((xy for kind, xy in seat_slots(self.layout, seat['xy'], rack_only=False)
+                          if kind == item), None)
+            if to_xy is None:
+                return PlanResult(BLOCKED, reason='no_seat_slot')
+            name = f'{destination}:{item}'
+        else:
+            name = f'point:{to_xy}'
+        if not self.reachable(to_xy):
+            return PlanResult(BLOCKED, reason='destination_out_of_workspace')
+        if any(other is not det and np.linalg.norm(_xy(other) - to_xy) <= self.radius for other in dets):
+            return PlanResult(BLOCKED, reason='destination_occupied')
+        k = self.nearest_seat(src_xy, seats)
+        return PlanResult(ACT, Action(item, f'seat{k}' if k is not None else 'table', list(src_xy),
+                                      name, to_xy, site, count, top, det))
 
     def vanished(self, dets, history):
         """직전 관찰에 있었는데 지금 없는 물체 중 집기 기록이 없는 것"""

@@ -4,7 +4,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from assist_arm.common.datadb import SCHEMA_VERSION, DataDB  # noqa: E402
+from assist_arm.common.datadb import SCHEMA, SCHEMA_VERSION, DataDB  # noqa: E402
 
 
 def test_episode_and_task_log(tmp_path):
@@ -66,3 +66,20 @@ def test_existing_v1_db_upgrades(tmp_path):
     assert db.ok
     assert db.query("SELECT value FROM meta WHERE key='schema_version'")[0]['value'] == str(SCHEMA_VERSION)
     assert db.counts()['sessions'] == 1 and db.counts()['episodes'] == 0
+
+
+def test_existing_v2_episodes_keep_task_log_references(tmp_path):
+    p = str(tmp_path / 'v2.db')
+    with sqlite3.connect(p) as c:
+        c.executescript(SCHEMA.replace("'set_table', 'move_dish'", "'set_table'"))
+        c.execute("INSERT INTO meta VALUES ('schema_version', '2')")
+        c.execute("INSERT INTO episodes (id, mode, planner, status) VALUES (7, 'clear', 'rule', 'DONE')")
+        c.execute("INSERT INTO task_log (episode_id, skill) VALUES (7, 'pick')")
+        c.execute("UPDATE sqlite_sequence SET seq=10 WHERE name='episodes'")
+    db = DataDB(p, quiet=True)
+    assert db.ok
+    assert db.start_episode('move_dish', 'rule') == 11
+    assert db.query('SELECT mode, skill FROM episodes e JOIN task_log t ON e.id=t.episode_id') == [
+        {'mode': 'clear', 'skill': 'pick'}]
+    assert db.query('PRAGMA foreign_key_check') == []
+    assert DataDB(p, quiet=True).start_episode('move_dish', 'rule') == 12

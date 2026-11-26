@@ -107,6 +107,7 @@ class TaskManager(Node, RobotIO):
         self.limits = {}
         self.now_playing = None
         self.rack_used, self.clear_count, self.dry_removed = {}, 0, set()
+        self.dry_relocations = {}
 
         cbg = ReentrantCallbackGroup()
         self.create_subscription(TaskRequest, '/assist/request', self.on_request, 10, callback_group=cbg)
@@ -318,7 +319,7 @@ class TaskManager(Node, RobotIO):
                     self.say('그만할게요')
                 else:
                     self.get_logger().error(f'작업 실패: {e}')
-                    self.say('잘 안 됐어요')
+                    self.say(str(e) if req.task == 'move_dish' else '잘 안 됐어요')
                 self.cancel_flag = False
                 try:
                     if self.gripper is not None and self.g('open_on_fail'):

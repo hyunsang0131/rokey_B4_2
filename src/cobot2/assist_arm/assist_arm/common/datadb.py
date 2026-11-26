@@ -32,9 +32,17 @@ import sqlite3
 import time
 
 DEFAULT_DB = os.path.expanduser(os.environ.get('ASSIST_ARM_DB', '~/data/assist_arm/assist_arm.db'))
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
-SCHEMA = """
+EPISODES_SCHEMA = """CREATE TABLE {table} (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at TEXT, ended_at TEXT,
+  mode TEXT CHECK (mode IN ('clear', 'set_table', 'move_dish')), planner TEXT CHECK (planner IN ('rl', 'rule')),
+  people INTEGER,
+  status TEXT CHECK (status IN ('DONE', 'BLOCKED', 'PERCEPTION_FAIL', 'ABORTED') OR status IS NULL),
+  success INTEGER, reason TEXT, n_actions INTEGER DEFAULT 0, duration_s REAL);"""
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS sessions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,13 +78,7 @@ CREATE TABLE IF NOT EXISTS yolo_images (
 CREATE INDEX IF NOT EXISTS idx_gs_label ON gesture_samples(label);
 CREATE INDEX IF NOT EXISTS idx_gs_session ON gesture_samples(session_id);
 CREATE INDEX IF NOT EXISTS idx_de_action ON decision_events(action);
-CREATE TABLE IF NOT EXISTS episodes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  started_at TEXT, ended_at TEXT,
-  mode TEXT CHECK (mode IN ('clear', 'set_table')), planner TEXT CHECK (planner IN ('rl', 'rule')),
-  people INTEGER,
-  status TEXT CHECK (status IN ('DONE', 'BLOCKED', 'PERCEPTION_FAIL', 'ABORTED') OR status IS NULL),
-  success INTEGER, reason TEXT, n_actions INTEGER DEFAULT 0, duration_s REAL);
+{EPISODES_SCHEMA.format(table='IF NOT EXISTS episodes')}
 CREATE TABLE IF NOT EXISTS task_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   episode_id INTEGER REFERENCES episodes(id), ts TEXT,
@@ -110,6 +112,7 @@ class DataDB:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             with self._conn() as c:
                 c.execute('PRAGMA journal_mode=WAL')
+                self._migrate_episodes(c)
                 self._migrate(c)
                 c.executescript(SCHEMA)
                 c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
@@ -117,6 +120,28 @@ class DataDB:
             self.ok = True
         except Exception as e:  # noqa: BLE001
             self._warn(f'DB 열기 실패 ({self.path}): {e}')
+
+    @staticmethod
+    def _migrate_episodes(c):
+        """v2의 작업 ID와 task_log 참조를 유지하면서 move_dish 모드를 추가한다."""
+        c.execute('PRAGMA foreign_keys=OFF')
+        try:
+            with c:
+                c.execute('BEGIN IMMEDIATE')
+                row = c.execute("SELECT sql FROM sqlite_master WHERE name='episodes' AND type='table'").fetchone()
+                if row and "'move_dish'" not in row[0]:
+                    seq = c.execute("SELECT seq FROM sqlite_sequence WHERE name='episodes'").fetchone()
+                    c.execute(EPISODES_SCHEMA.format(table='episodes_new'))
+                    c.execute('INSERT INTO episodes_new SELECT * FROM episodes')
+                    c.execute('DROP TABLE episodes')
+                    c.execute('ALTER TABLE episodes_new RENAME TO episodes')
+                    if seq:
+                        c.execute("DELETE FROM sqlite_sequence WHERE name='episodes'")
+                        c.execute("INSERT INTO sqlite_sequence(name, seq) VALUES ('episodes', ?)", seq)
+                    if c.execute('PRAGMA foreign_key_check(task_log)').fetchone():
+                        raise sqlite3.IntegrityError('task_log의 작업 참조가 올바르지 않음')
+        finally:
+            c.execute('PRAGMA foreign_keys=ON')
 
     @staticmethod
     def _migrate(c):

@@ -204,6 +204,17 @@ v2.1(팀 저장소 `rokey_B4_2`, `ho1` 브랜치 `98f9240`의 **실제 `assist_a
 | `SpillResult` | `detected`, `label`, `position`(mm), `size_x_mm`, `size_y_mm` |
 | `UserLandmarks` | 손 21점(이미지·MediaPipe 3D), 두 번째 손, 상체 33점. **v2.3 추가**: `hand_cam`, `hand2_cam`(RealSense 깊이 3D, 카메라 mm) |
 
+`TaskRequest(task="move_dish")`의 해석층 연동 제안 (호연·상엽과 합의 필요):
+
+| 지시 | `args` JSON |
+|---|---|
+| 이 그릇 저기로 | `{"point": [x,y,z], "to_point": [x,y,z]}` |
+| 이 그릇 2번 자리로 | `{"point": [x,y,z], "to": "seat2"}` |
+| 이 그릇 선반으로 | `{"point": [x,y,z], "to": "shelf"}` |
+
+좌표는 로봇 베이스 기준 mm다. 목적지 좌표는 XY를 사용하고 놓는 높이는 식기 설정을 따른다.
+자리 이동은 저장된 자리의 템플릿에 해당 종류의 위치가 있어야 한다. 실행기는 이 형식의 수동 요청을 받는다.
+
 ### 3.5 추가하는 함수 인터페이스 (task_manager 내부, 현상) — **추가**
 
 ```python
@@ -445,6 +456,7 @@ CREATE TABLE user_pref (user TEXT, key TEXT, value TEXT, PRIMARY KEY (user, key)
 | `resume` 작업, 쥔 물체 추적(`holding`), 임시 자리 복구 | `execution/task_manager.py`, `skills.py`, `robot_io.py`, `TaskRequest.msg` 주석 | 완료 (실물·dry_run 미확인) |
 | **실행기** `run_plan()`: 관찰 → `next_action` → 집기·놓기 → DB 기록(`episodes`, `task_log`, `storage_inventory`) → 반복. 상태별 안내(DONE / BLOCKED 이유 / PERCEPTION_FAIL 재관측 2회), 동작 실패는 기록 후 재관측(연속 3회면 중단), 정지·취소는 ABORTED | `execution/executor.py` | **완료**, 단위 시험 7개 + dry_run 확인 |
 | `clear_dish`(콕, 1개), `clear_empty`(자리 번호 또는 전부), `clear_all`, `seat_setting`(보관 재고에서, 먼 자리부터)을 실행기로 연결. 파라미터 `use_planner`(기본 true, false = 예전 방식) | `execution/skills.py`, `task_manager.py`, `config/assist_arm.yaml` | **완료** |
+| `move_dish`: 좌표·지정 자리·선반 이동, 집기 전 도달 범위와 목적지 점유 확인, DB에서 `clear`와 구분 | `execution/skills.py`, `table_planner.py`, `executor.py`, `common/datadb.py` | **완료**, [L1 및 L5 검증](VERIFY_2026-11-26.md) |
 | 포개기 최소 버전: 더미 위에 놓을 때 `개수 × stack_height_mm`만큼 높게, 더미 맨 위에서 꺼낼 때도 같은 높이 (`pick`/`place`의 `z_offset`). **접촉 감지 하강은 실물 단계에서** | `execution/robot_io.py` | 최소 버전 완료 |
 | **선반 반영 (11-26 실측)**: 보관 자리를 식탁 오른쪽 선반 위로 (선반 윗면 = 식탁 −2 mm, 폭 y −323.94 ~ −623.94). 보관 자리마다 높이 `z_mm` 지원(집기·놓기·복구에 반영). 팔이 위에서 닿는 범위(베이스 800 mm 이내)로 배치: 안쪽 줄 y −400에 국·밥·접시 더미, 바깥 줄에 수저통 2칸, 임시 자리 4곳. `table_planner` 전용 범위 `planner_workspace`(손 옆 내려놓기 범위와 분리) | `config/table_layout.yaml`, `executor.py`, `table_planner.py`, `robot_io.py`, `task_manager.py` | **완료** (좌표는 계산값, 실물 교시로 확인) |
 | 보관 재고 도구: `tools/inventory.py show / seed / set / clear / episodes` (시작 재고는 `table_layout.yaml`의 `initial_inventory`) | `tools/inventory.py` | **완료** |

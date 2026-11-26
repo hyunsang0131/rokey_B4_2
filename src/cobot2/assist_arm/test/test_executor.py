@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from assist_arm.common.datadb import DataDB  # noqa: E402
 from assist_arm.execution.executor import run_plan  # noqa: E402
 from assist_arm.execution.robot_io import SafetyAbort, TaskFailed  # noqa: E402
+from assist_arm.execution.skills import TASKS  # noqa: E402
 from assist_arm.execution.table_planner import TablePlanner, seat_slots  # noqa: E402
 
 CFG = os.path.join(os.path.dirname(__file__), '..', 'config')
@@ -29,6 +30,7 @@ class FakeTM:
         self.planner = TablePlanner(LAYOUT, workspace=LAYOUT['planner_workspace'])
         self.dets = dets
         self.dry_removed, self.holding, self.at_observe = set(), None, False
+        self.dry_relocations = {}
         self.fail_pick, self.abort_at = fail_pick, abort_at
         self.said, self.moves = [], []
         self.params = {'seats_file': '/nonexistent/seats.yaml', 'poke_radius_mm': 120.0}
@@ -44,7 +46,9 @@ class FakeTM:
         self.at_observe = True
 
     def detect_all(self, classes):
-        return [dict(d) for d in self.dets if d['cls'] in classes and d['id'] not in self.dry_removed]
+        assert self.at_observe
+        return [dict(d, xyz=self.dry_relocations.get(d['id'], d['xyz']))
+                for d in self.dets if d['cls'] in classes and d['id'] not in self.dry_removed]
 
     def pick(self, item, xyz, z_offset=0.0):
         self.check()
@@ -141,3 +145,83 @@ def test_safety_abort_marks_episode(db):
     with pytest.raises(SafetyAbort):
         run_plan(tm, 'clear', seats={})
     assert db.query('SELECT status FROM episodes')[0]['status'] == 'ABORTED'
+
+
+def test_move_dish_to_point_selects_nearest_and_ignores_policy(db):
+    tm = FakeTM(db, [det(1, 'plate', [550, 0]), det(2, 'rice_bowl', [620, 0])])
+
+    def unexpected_policy(*args):
+        pytest.fail('move_dish에서 RL 정책을 호출함')
+
+    tm.planner.policy = unexpected_policy
+    TASKS['move_dish'](tm, {'point': [615, 0, 0], 'to_point': [600, 250, 100]})
+    assert tm.moves == [('pick', 'rice_bowl', 0.0), ('place', 'rice_bowl', (600, 250), 0.0)]
+    assert tm.detect_all(['rice_bowl'])[0]['xyz'] == [600, 250, 30]
+    assert db.inventory() == {}
+    assert db.query('SELECT mode, planner, status, n_actions FROM episodes') == [
+        {'mode': 'move_dish', 'planner': 'rule', 'status': 'DONE', 'n_actions': 1}]
+    assert db.query('SELECT skill, success FROM task_log ORDER BY id') == [
+        {'skill': 'pick', 'success': 1}, {'skill': 'place', 'success': 1}]
+
+
+def test_move_dish_to_saved_seat_classifies_bowl(db, tmp_path):
+    seat2 = [650, 150]
+    rice1 = dict(seat_slots(LAYOUT, SEAT1))['rice_bowl']
+    rice2 = dict(seat_slots(LAYOUT, seat2))['rice_bowl']
+    tm = FakeTM(db, [det(1, 'bowl', rice1)])
+    seats_file = tmp_path / 'seats.yaml'
+    seats_file.write_text(yaml.safe_dump({'seats': [SEAT1, seat2]}))
+    tm.params['seats_file'] = str(seats_file)
+    TASKS['move_dish'](tm, {'point': [float(rice1[0]), float(rice1[1]), 0], 'to': 'seat2'})
+    assert tm.moves[-1] == ('place', 'rice_bowl', tuple(round(v) for v in rice2), 0.0)
+    assert db.query("SELECT dst FROM task_log WHERE skill='place'") == [{'dst': 'seat2:rice_bowl'}]
+
+
+def test_move_dish_to_shelf_uses_stack_height_and_inventory(db):
+    db.inventory_push('stack_B', 'rice_bowl')
+    tm = FakeTM(db, [det(1, 'rice_bowl', [550, 0])])
+    TASKS['move_dish'](tm, {'point': [550, 0, 0], 'to': 'shelf'})
+    assert tm.moves[-1] == ('place', 'rice_bowl', (450, -400), 13.0)
+    assert tm.detect_all(['rice_bowl']) == []
+    assert db.inventory('stack_B') == ['rice_bowl', 'rice_bowl']
+    assert db.query("SELECT skill, dst, dst_top_type FROM task_log WHERE dst<>''") == [
+        {'skill': 'place_stack', 'dst': 'stack_B', 'dst_top_type': 'rice_bowl'}]
+
+
+@pytest.mark.parametrize(('dest', 'message'), [
+    ({'to_point': [600, 200, 0]}, '다른 물체'),
+    ({'to_point': [900, 0, 0]}, '목적지에 손이 닿지'),
+    ({'to': 'seat2'}, '저장된 자리'),
+    ({'to_point': [600, 0, float('nan')]}, '좌표가 필요'),
+    ({'to': 'shelf', 'to_point': [600, 200, 0]}, '하나를 지정'),
+    ({'to': 'shelf'}, '다른 물체'),
+])
+def test_move_dish_rejects_before_pick(db, dest, message):
+    tm = FakeTM(db, [det(1, 'rice_bowl', [550, 0]), det(2, 'cup', [600, 200]),
+                     det(3, 'fork', [450, -400])])
+    with pytest.raises(TaskFailed, match=message) as failure:
+        TASKS['move_dish'](tm, {'point': [550, 0, 0], **dest})
+    assert tm.moves == []
+    assert db.inventory() == {}
+    assert db.query('SELECT status, reason, n_actions FROM episodes') == [
+        {'status': 'BLOCKED', 'reason': str(failure.value), 'n_actions': 0}]
+
+
+@pytest.mark.parametrize(('xy', 'point', 'message'), [
+    ([550, 0], [350, 0, 0], '근처에 그릇이 없어요'),
+    ([850, 0], [850, 0, 0], '그릇이 손이 닿지'),
+])
+def test_move_dish_rejects_missing_or_unreachable_source(db, xy, point, message):
+    tm = FakeTM(db, [det(1, 'rice_bowl', xy)])
+    with pytest.raises(TaskFailed, match=message):
+        TASKS['move_dish'](tm, {'point': point, 'to_point': [600, 250, 0]})
+    assert tm.moves == []
+
+
+def test_move_dish_failed_pick_logs_failure_without_placing(db):
+    tm = FakeTM(db, [det(1, 'rice_bowl', [550, 0])], fail_pick=1)
+    with pytest.raises(TaskFailed, match='그리퍼 폭'):
+        TASKS['move_dish'](tm, {'point': [550, 0, 0], 'to': 'shelf'})
+    assert tm.moves == [] and db.inventory() == {}
+    assert db.query('SELECT status FROM episodes') == [{'status': 'BLOCKED'}]
+    assert db.query('SELECT skill, success FROM task_log') == [{'skill': 'pick', 'success': 0}]

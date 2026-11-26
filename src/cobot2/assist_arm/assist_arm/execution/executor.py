@@ -112,9 +112,13 @@ class Executor:
         self._log(skill, a, a.dst, t0=t1)
         if a.dst_site in ('stack', 'holder', 'temp'):
             tm.db.inventory_push(a.dst, a.item)
-        else:                                          # 세팅: '자리번호:종류'
+        elif a.det is None:                            # 세팅: '자리번호:종류'
             seat = int(a.dst.split(':')[0].replace('seat', ''))
             self.history.placed.add((seat, a.item))
+        elif a.det.get('id') is not None:              # dry_run에서 옮긴 물체를 새 위치에 표시
+            det_id = a.det['id']
+            tm.dry_relocations[det_id] = [*a.dst_xy, a.det['xyz'][2]]
+            tm.dry_removed.discard(det_id)
 
     # ------------------------------------------------------------------ 반복
     def run(self, seats, target_xy=None, radius=120.0, max_actions=None, max_steps=30):
