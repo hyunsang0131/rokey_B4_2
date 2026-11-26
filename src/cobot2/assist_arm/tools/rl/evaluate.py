@@ -76,6 +76,7 @@ def write_report(docs, rule, rl, parity, seed, params, common):
 |---|---:|---:|
 {table}
 동작·거리·임시 이동·매몰 깊이는 전체 에피소드당 평균이다. 전체 완료는 정리와 세팅이 모두 DONE인 경우다.
+규칙 열의 후보 초과 건수는 같은 후보 인코딩을 적용했을 때의 집계다.
 매몰 깊이는 정리 직후 필요한 식기 위에 놓인 다른 종류의 개수를 합산한 값이다. 임시 이동은 세팅에서 실제로 실행한 `relocate` 횟수다.
 
 두 방식이 모두 완료한 {common['episodes']:,}개에서는 동작이 규칙 평균 {common['rule_actions']:.3f}회, RL 평균 {common['rl_actions']:.3f}회였다.

@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+from tempfile import mkdtemp
 import time
 
 import gymnasium
@@ -64,13 +65,19 @@ class KeepBest(BaseCallback):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--output', type=Path, default=Path.home() / 'data/assist_arm/rl' / 'task3')
-    parser.add_argument('--seed', type=int, default=26)
-    parser.add_argument('--steps', type=int, default=65536)
-    parser.add_argument('--prior-strength', type=float, default=1.8)
-    parser.add_argument('--learning-rate', type=float, default=0.0003)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--seed', type=int, default=27)
+    parser.add_argument('--steps', type=int, default=262144)
+    parser.add_argument('--prior-strength', type=float, default=0.12)
+    parser.add_argument('--learning-rate', type=float, default=0.001)
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=False)
+    if args.output is None:
+        root = Path.home() / 'data/assist_arm/rl'
+        root.mkdir(parents=True, exist_ok=True)
+        args.output = Path(mkdtemp(prefix='task3-', dir=root))
+    else:
+        args.output.mkdir(parents=True, exist_ok=False)
+    print(f'학습 결과 경로: {args.output}', flush=True)
     torch.set_num_threads(1)
     env = Monitor(TableEnv())
     kwargs = dict(n_steps=1024, batch_size=256, n_epochs=5, learning_rate=args.learning_rate,
