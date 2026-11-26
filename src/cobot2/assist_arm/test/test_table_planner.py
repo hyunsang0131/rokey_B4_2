@@ -3,6 +3,7 @@ import os
 import sys
 from copy import deepcopy
 
+import numpy as np
 import pytest
 import yaml
 
@@ -122,6 +123,7 @@ def test_set_table_far_seat_first_then_done(planner):
     LAYOUT_SET = dict(LAYOUT)
     LAYOUT_SET['seat_layout'] = [{'item': 'rice_bowl', 'offset': [80.0, -60.0], 'from': 'rack'},
                                  {'item': 'spoon', 'offset': [20.0, -150.0], 'from': 'rack'}]
+    LAYOUT_SET['center_layout'] = []          # 가운데 접시 없이 자리 식기만 시험
     p = TablePlanner(LAYOUT_SET, WORKSPACE)
     h = History()
     order = []
@@ -187,6 +189,7 @@ def test_custom_stack_on_and_legacy_default():
 def test_set_table_offers_top_blocker_directly_to_needed_seat():
     layout = deepcopy(LAYOUT)
     layout['seat_layout'] = [{'item': 'soup_bowl'}, {'item': 'rice_bowl', 'offset': [0, 120]}]
+    layout['center_layout'] = []          # 가운데 접시 없이 자리 식기만 시험
     p = TablePlanner(layout, WORKSPACE)
     result = p.next_action([], {'stack_A': ['soup_bowl', 'rice_bowl']},
                            seats={1: {'xy': SEAT1}}, mode='set_table')
@@ -197,6 +200,7 @@ def test_set_table_offers_top_blocker_directly_to_needed_seat():
 def test_set_table_cannot_relocate_without_free_compatible_place():
     layout = deepcopy(LAYOUT)
     layout['seat_layout'] = [{'item': 'soup_bowl'}]
+    layout['center_layout'] = []          # 가운데 접시 없이 자리 식기만 시험
     p = TablePlanner(layout, WORKSPACE)
     inv = {'stack_A': ['soup_bowl', 'cup'], 'stack_B': ['rice_bowl'], 'stack_C': ['plate'],
            **{name: ['cup'] for name in p._places('temp_slots')}}
@@ -216,6 +220,7 @@ def test_empty_other_type_stack_is_last_resort(planner):
 def test_set_table_dead_end_uses_empty_other_stack():
     layout = deepcopy(LAYOUT)
     layout['seat_layout'] = [{'item': 'plate'}]
+    layout['center_layout'] = []          # 가운데 접시 없이 자리 식기만 시험
     p = TablePlanner(layout, WORKSPACE)
     inv = {'stack_A': ['plate', 'cup'], **{name: ['soup_bowl'] for name in p._places('temp_slots')}}
     r = p.next_action([], inv, seats={1: {'xy': SEAT1}}, mode='set_table')
@@ -229,7 +234,8 @@ def _slot(item, seat=SEAT1):
 
 def test_set_table_skips_dishes_already_on_table(planner):
     """이미 놓인 식기는 다시 놓지 않는다 (검토 3번)"""
-    inv = {'stack_B': ['rice_bowl'], 'stack_C': ['plate'], 'holder_spoon': ['spoon'], 'holder_fork': ['fork']}
+    inv = {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl'], 'stack_C': ['plate'], 'holder_spoon': ['spoon'],
+           'holder_fork': ['fork']}
     xy = _slot('rice_bowl')
     dets = [det('bowl', xy[0], xy[1])]                   # 종류 모르는 그릇도 자리 위치로 판정
     seats = {1: {'xy': SEAT1}}
@@ -241,16 +247,18 @@ def test_set_table_skips_dishes_already_on_table(planner):
             break
         a = r.action
         inv[a.src].pop()
-        h.placed.add((1, a.item))
-        items.append(a.item)
-    assert r.status == DONE and 'rice_bowl' not in items and sorted(items) == ['fork', 'plate', 'spoon']
+        prefix = a.dst.split(':')[0]
+        h.placed.add((int(prefix[4:]) if prefix.startswith('seat') else prefix, a.item))
+        items.append(a.dst)
+    assert r.status == DONE and sorted(items) == ['center:plate', 'seat1:fork', 'seat1:soup_bowl', 'seat1:spoon']
 
 
 def test_set_table_does_not_place_on_occupied_slot(planner):
-    xy = _slot('plate')
+    xy = _slot('soup_bowl')                              # 같은 오프셋 [80, 70]
     inv = {'stack_C': ['plate']}
     layout_seats = {1: {'xy': SEAT1}}
-    p = TablePlanner({**LAYOUT, 'seat_layout': [{'item': 'plate', 'offset': [80.0, 70.0]}]}, WORKSPACE)
+    p = TablePlanner({**LAYOUT, 'seat_layout': [{'item': 'plate', 'offset': [80.0, 70.0]}], 'center_layout': []},
+                     WORKSPACE)
     r = p.next_action([det('cup', xy[0] + 20, xy[1])], inv, seats=layout_seats, mode='set_table')
     assert r.status == BLOCKED and 'seat1:plate:occupied_by_cup' in r.reason
     far = [det('cup', xy[0] + 200, xy[1])]                # 자리에서 먼 물체는 상관없음
@@ -260,3 +268,74 @@ def test_set_table_does_not_place_on_occupied_slot(planner):
 def test_set_table_without_observation_is_perception_fail(planner):
     r = planner.next_action(None, {'stack_B': ['rice_bowl']}, seats={1: {'xy': SEAT1}}, mode='set_table')
     assert r.status == PERCEPTION_FAIL
+
+
+def _run_set(p, dets, inv, seats):
+    """세팅을 끝까지 기호로 실행 → (마지막 결과, 놓은 목적지 목록)"""
+    h, dsts = History(), []
+    for _ in range(20):
+        r = p.next_action(dets, inv, seats=seats, mode='set_table', history=h)
+        if r.status != ACT:
+            return r, dsts
+        a = r.action
+        inv[a.src].pop()
+        if a.dst_site == 'table':
+            prefix = a.dst.split(':')[0]
+            h.placed.add((int(prefix[4:]) if prefix.startswith('seat') else prefix, a.item))
+        else:
+            inv.setdefault(a.dst, []).append(a.item)
+        dsts.append((a.dst, list(a.dst_xy)))
+    return r, dsts
+
+
+def test_default_template_is_personal_bowls_and_one_center_plate(planner):
+    """11-26 결정: 자리마다 밥·국그릇·숟가락·포크, 메인 반찬 접시는 가운데 1개 (빈 접시)"""
+    assert [it for it, _ in seat_slots(LAYOUT, SEAT1)] == ['spoon', 'fork', 'rice_bowl', 'soup_bowl']
+    seats = {1: {'xy': SEAT1}, 2: {'xy': SEAT2}}
+    inv = {'stack_A': ['soup_bowl'] * 2, 'stack_B': ['rice_bowl'] * 2, 'stack_C': ['plate'] * 2,
+           'holder_spoon': ['spoon'] * 2, 'holder_fork': ['fork'] * 2}
+    r, dsts = _run_set(planner, [], inv, seats)
+    names = [d for d, _ in dsts]
+    assert r.status == DONE and len(names) == 9 and names[-1] == 'center:plate'     # 자리 식기 뒤 마지막
+    assert names.count('center:plate') == 1 and inv['stack_C'] == ['plate']
+    center = np.array(dsts[-1][1])
+    for k in seats:                                      # 모든 자리 식기와 떨어져 있고 닿는 곳
+        for _, xy in seat_slots(LAYOUT, seats[k]['xy']):
+            assert np.linalg.norm(center - xy) >= LAYOUT['center_clearance_mm'] - 1e-6
+    assert planner.reachable(center)
+
+
+def test_center_plate_is_between_seats_and_pulled_toward_robot(planner):
+    one = planner.center_xy({1: {'xy': [650.0, 0.0]}})
+    assert one[1] == pytest.approx(0.0) and one[0] < 650.0 - 150.0        # 한 자리면 그 앞쪽(로봇 쪽)
+    two = planner.center_xy({1: {'xy': [600.0, -170.0]}, 2: {'xy': [600.0, 230.0]}})
+    assert -170.0 < two[1] < 230.0 and two[0] < 600.0
+
+
+def test_center_plate_already_there_is_not_placed_again(planner):
+    seats = {1: {'xy': SEAT1}}
+    c = planner.center_xy(seats)
+    inv = {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl'], 'stack_C': ['plate'],
+           'holder_spoon': ['spoon'], 'holder_fork': ['fork']}
+    r, dsts = _run_set(planner, [det('plate', c[0] + 10, c[1])], inv, seats)
+    assert r.status == DONE and 'center:plate' not in [d for d, _ in dsts]
+
+
+def test_center_plate_blocked_when_no_free_center(planner):
+    layout = deepcopy(LAYOUT)
+    layout['center_clearance_mm'] = 2000.0               # 어디도 자리 식기와 충분히 떨어질 수 없음
+    p = TablePlanner(layout, WORKSPACE)
+    inv = {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl'], 'stack_C': ['plate'],
+           'holder_spoon': ['spoon'], 'holder_fork': ['fork']}
+    r, dsts = _run_set(p, [], inv, {1: {'xy': SEAT1}})
+    assert r.status == BLOCKED and 'center:plate:no_space' in r.reason and len(dsts) == 4
+
+
+def test_needed_blocker_goes_straight_to_its_seat(planner):
+    """국그릇 위의 밥그릇도 놓아야 하면 다른 더미로 옮기지 않고 바로 자리에 놓는다 (동작 수 = 놓을 식기 수)"""
+    seats = {1: {'xy': [600.0, -170.0]}, 2: {'xy': [600.0, 230.0]}}
+    inv = {'stack_A': ['soup_bowl', 'soup_bowl', 'rice_bowl'], 'stack_B': ['rice_bowl'], 'stack_C': ['plate'],
+           'holder_spoon': ['spoon'] * 2, 'holder_fork': ['fork'] * 2}
+    r, dsts = _run_set(planner, [], inv, seats)
+    assert r.status == DONE and len(dsts) == 9
+    assert all(':' in d for d, _ in dsts)                 # 모두 자리·가운데 배치, 임시 이동 없음

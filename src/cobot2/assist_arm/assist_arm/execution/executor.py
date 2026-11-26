@@ -136,7 +136,8 @@ class Executor:
         if a.dst_site in ('stack', 'holder', 'temp'):
             tm.db.inventory_push(a.dst, a.item)
         elif a.det is None and a.kind == 'move':        # 최종 세팅만 완료로 기록
-            seat = int(a.dst.split(':')[0].replace('seat', ''))
+            prefix = a.dst.split(':')[0]
+            seat = int(prefix[4:]) if prefix.startswith('seat') else prefix      # 'center' = 가운데 공용 식기
             self.history.placed.add((seat, a.item))
             det_id = f'placed:{self.ep}:{len(tm.dry_placed)}'
             tm.dry_placed[det_id] = {'id': det_id, 'cls': a.item, 'xyz': [*a.dst_xy, 0.0], 'fill': 0.0}

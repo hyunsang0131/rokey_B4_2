@@ -30,14 +30,17 @@ racks:                               # 수저·접시·그릇 거치대 (자리 
   fork:       {pos: [380.0, -400.0, 0.0], count: 4, step: [0.0, 25.0, 0.0]}   # v2.2 포크 추가 (예전 방식용)
   plate:      {pos: [300.0, 400.0, 0.0], count: 4, step: [0.0, 0.0, 0.0]}
   rice_bowl:  {pos: [380.0, 400.0, 0.0], count: 4, step: [0.0, 0.0, 0.0]}
+  soup_bowl:  {pos: [460.0, 400.0, 0.0], count: 4, step: [0.0, 0.0, 0.0]}   # 예전 방식(use_planner=false)용 자리표시
 
-seat_layout:                         # 콕 짚은 자리 기준 오프셋 [u, v] mm (u: 자리→로봇 쪽, v: 왼쪽)
+seat_layout:                         # 콕 짚은 자리 기준 오프셋 [u, v] mm (u: 자리→로봇 쪽, v: 왼쪽). 11-26 결정: 개인 = 밥·국그릇·숟가락·포크
   - {item: spoon,      offset: [20.0, -150.0], from: rack}
-  - {item: chopsticks, offset: [20.0, -180.0], from: rack}   # v2.2 table_planner 세팅에서는 범위 밖 (보관 자리 없음 → 건너뜀)
-  - {item: fork,       offset: [20.0, 150.0],  from: rack}   # v2.2 포크 (밥그릇 쪽 반대편)
+  - {item: fork,       offset: [20.0, 150.0],  from: rack}   # 숟가락 반대편
   - {item: rice_bowl,  offset: [80.0, -60.0],  from: rack}
-  - {item: plate,      offset: [80.0, 70.0],   from: rack}
-  - {item: side_dish,  offset: [200.0, 0.0],   from: food, food: kimchi}
+  - {item: soup_bowl,  offset: [80.0, 70.0],   from: rack}
+center_layout:                       # 식탁 가운데 공용 식기 (11-26 결정: 메인 반찬 접시 1개, 빈 접시 → 반찬은 사람이 담음)
+  - {item: plate}
+center_clearance_mm: 150.0           # 가운데 위치: 자리들의 중앙에서 시작해, 자리 식기와 이만큼 떨어질 때까지
+center_pull_max_mm: 300.0            #   로봇 쪽으로 최대 이만큼 당긴다 (못 찾거나 닿지 않으면 BLOCKED center:plate:no_space)
 
 foods:                               # 음식 그릇 ("<음식> 줘", 자리 세팅). source: fixed(pos) | detect(detect_class)
   kimchi:   {keywords: [김치], class: side_dish, source: fixed, pos: [450.0, 350.0, 0.0]}

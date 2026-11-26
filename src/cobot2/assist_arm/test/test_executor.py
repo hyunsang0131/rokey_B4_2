@@ -135,7 +135,7 @@ def test_set_table_uses_inventory(db):
     tm = FakeTM(db, [])
     seats = {1: {'xy': SEAT1, 'state': 'EMPTY'}}
     assert run_plan(tm, 'set_table', seats=seats) == 'DONE'
-    need = [it for it, _ in seat_slots(LAYOUT, SEAT1) if it in tm.planner.storable()]   # 보관 자리가 있는 종류만
+    need = [it for it, _ in seat_slots(LAYOUT, SEAT1) if it in tm.planner.storable()] + ['plate']   # + 가운데 접시
     picked = [m[1] for m in tm.moves if m[0] == 'pick']
     assert sorted(picked) == sorted(need)
     rice_pick = next(m for m in tm.moves if m[0] == 'pick' and m[1] == 'rice_bowl')
@@ -301,6 +301,7 @@ def test_mixed_stack_relocation_then_setting_preserves_inventory(db):
     tm = FakeTM(db, [])
     tm.layout = deepcopy(LAYOUT)
     tm.layout['seat_layout'] = [{'item': 'soup_bowl'}]
+    tm.layout['center_layout'] = []          # 가운데 접시 없이 자리 식기만 시험
     tm.layout['storage']['stack_height_mm']['rice_bowl'] = 22.0
     tm.planner = TablePlanner(tm.layout, LAYOUT['planner_workspace'])
     db.inventory_set('stack_A', ['soup_bowl', 'rice_bowl'])
@@ -321,6 +322,7 @@ def test_mixed_stack_relocates_to_temp_and_uses_it_later(db):
     tm = FakeTM(db, [])
     tm.layout = deepcopy(LAYOUT)
     tm.layout['seat_layout'] = [{'item': 'soup_bowl'}]
+    tm.layout['center_layout'] = []          # 가운데 접시 없이 자리 식기만 시험
     tm.planner = TablePlanner(tm.layout, LAYOUT['planner_workspace'])
     db.inventory_set('stack_A', ['soup_bowl', 'cup', 'cup'])
     assert run_plan(tm, 'set_table', seats={1: {'xy': SEAT1}}) == 'DONE'
@@ -347,6 +349,7 @@ def test_failed_relocation_recovers_into_empty_temp(db, monkeypatch):
     tm = FakeTM(db, [])
     tm.layout = deepcopy(LAYOUT)
     tm.layout['seat_layout'] = [{'item': 'soup_bowl'}]
+    tm.layout['center_layout'] = []          # 가운데 접시 없이 자리 식기만 시험
     tm.planner = TablePlanner(tm.layout, LAYOUT['planner_workspace'])
     db.inventory_set('stack_A', ['soup_bowl', 'rice_bowl'])
     db.inventory_set('temp_1', ['cup'])
@@ -426,17 +429,19 @@ def test_abort_while_holding_on_place_keeps_holding_for_recovery(db):
 def test_rerun_after_partial_setting_does_not_duplicate(db):
     """BLOCKED 로 일부만 세팅한 뒤 다시 요청해도 이미 놓인 식기는 다시 놓지 않는다 (검토 3번)"""
     tm = FakeTM(db, [])
-    db.inventory_set('stack_B', ['rice_bowl'])            # 접시·수저·포크 재고 없음 → 밥그릇만 놓고 BLOCKED
+    db.inventory_set('stack_B', ['rice_bowl'])            # 국그릇·접시·수저·포크 재고 없음 → 밥그릇만 놓고 BLOCKED
     seats = {1: {'xy': SEAT1}}
     assert run_plan(tm, 'set_table', seats=seats) == 'BLOCKED'
     places = [m for m in tm.moves if m[0] == 'place']
     assert [m[1] for m in places] == ['rice_bowl']
-    for name, items in {'stack_B': ['rice_bowl'], 'stack_C': ['plate'], 'holder_spoon': ['spoon'],
-                        'holder_fork': ['fork']}.items():
+    for name, items in {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl'], 'stack_C': ['plate'],
+                        'holder_spoon': ['spoon'], 'holder_fork': ['fork']}.items():
         db.inventory_set(name, items)
     assert run_plan(tm, 'set_table', seats=seats) == 'DONE'
     placed = [m[1] for m in tm.moves if m[0] == 'place']
-    assert placed.count('rice_bowl') == 1 and sorted(placed[1:]) == ['fork', 'plate', 'spoon']
+    assert placed.count('rice_bowl') == 1 and sorted(placed[1:]) == ['fork', 'plate', 'soup_bowl', 'spoon']
+    assert run_plan(tm, 'set_table', seats=seats) == 'DONE'        # 가운데 접시까지 모두 놓였으면 0동작
+    assert [m[1] for m in tm.moves if m[0] == 'place'] == placed
     assert db.inventory('stack_B') == ['rice_bowl']       # 두 번째 밥그릇은 꺼내지 않음
 
 
