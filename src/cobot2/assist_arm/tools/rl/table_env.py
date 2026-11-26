@@ -1,0 +1,247 @@
+"""Symbolic clear → set_table environment. No ROS or robot connection."""
+
+from collections import Counter
+from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+import yaml
+from gymnasium import spaces
+
+from assist_arm.execution.planner_features import (
+    CANDIDATE_WIDTH, DEFAULT_K, DISTANCE_MM, GLOBAL_WIDTH, action_distance, encode,
+)
+from assist_arm.execution.table_planner import (
+    ACT, BLOCKED, BOWL_TYPES, DONE, SEAT_DONE, EMPTY, History, PlanResult, TablePlanner, seat_slots,
+)
+
+LAYOUT_PATH = Path(__file__).resolve().parents[2] / 'config' / 'table_layout.yaml'
+MAX_PHASE_ACTIONS = 30  # Executor.run max_steps
+ACTION_COST = 1.0
+RELOCATE_COST = 2.0
+BURIAL_COST = 1.0
+BLOCKED_COST = 20.0
+COMPLETE_REWARD = 20.0
+SEAT_ANCHORS = ((605.0, -175.0), (615.0, 225.0), (340.0, 80.0))
+
+
+class TableEnv(gym.Env):
+    metadata = {'render_modes': []}
+    rule_ordered_candidates = True
+
+    def __init__(self, layout=None, K=DEFAULT_K):
+        if layout is None:
+            layout = yaml.safe_load(LAYOUT_PATH.read_text())
+        self.layout = layout
+        self.K = K
+        self.action_space = spaces.Discrete(K)
+        self.observation_space = spaces.Box(-np.inf, np.inf, (GLOBAL_WIDTH + K * CANDIDATE_WIDTH,), np.float32)
+        self.planner = TablePlanner(layout, layout['planner_workspace'], policy=self)
+
+    @property
+    def detections(self):
+        return list(self.objects.values())
+
+    def _sample_seats(self):
+        rng = self.np_random
+        n = int(rng.integers(1, 4))
+        for _ in range(100):
+            anchors = rng.choice(len(SEAT_ANCHORS), n, replace=False)
+            xy = np.array(SEAT_ANCHORS)[anchors] + rng.uniform(-24, 24, (n, 2))
+            seats = {i: {'xy': point.tolist(), 'state': SEAT_DONE} for i, point in enumerate(xy, 1)}
+            slots = self.planner.table_slots(seats)
+            points = [point for _, _, point in slots]
+            if any(point is None or not self.planner.reachable(point) for point in points):
+                continue
+            if all(action_separation(a, b) >= 85 for i, a in enumerate(points) for b in points[:i]):
+                return seats
+        raise ValueError('도달 가능하고 겹치지 않는 자리를 생성할 수 없습니다')
+
+    def _sample_scene(self):
+        rng = self.np_random
+        self.seats = self._sample_seats()
+        stock, objects = {}, {}
+        config = self.planner.storage
+        homes = {cfg['type']: name for group in ('stacks', 'holders')
+                 for name, cfg in config[group].items()}
+        slots = self.planner.table_slots(self.seats)
+
+        def add(item, xy):
+            key = len(objects)
+            objects[key] = {'id': key, 'cls': item, 'xyz': [float(xy[0]), float(xy[1]), 0.0], 'fill': 0.0}
+
+        guaranteed = int(rng.integers(len(slots)))
+        for i, (_, item, xy) in enumerate(slots):
+            if item not in homes:
+                continue
+            if i == guaranteed or rng.random() < 0.55:
+                xj, yj = np.asarray(xy) + rng.uniform(-9, 9, 2)
+                cls = 'bowl' if item in BOWL_TYPES and rng.random() < 0.24 else item
+                add(cls, (xj, yj))
+            else:
+                stock.setdefault(homes[item], []).append(item)
+
+        # Extra stock, including full stacks and a mix of compatible and incompatible layers.
+        for name, cfg in config['stacks'].items():
+            items = stock.setdefault(name, [])
+            if rng.random() < 0.32:
+                target = int(cfg['max']) if rng.random() < 0.35 else min(int(cfg['max']), len(items) + 1)
+                items.extend([cfg['type']] * (target - len(items)))
+        if rng.random() < 0.48:
+            stacks = list(config['stacks'])
+            source, dest = rng.choice(stacks, 2, replace=False)
+            if stock[source] and len(stock[dest]) < config['stacks'][dest]['max']:
+                stock[dest].append(stock[source].pop())
+        if rng.random() < 0.33:
+            name = rng.choice(list(config['stacks']))
+            if len(stock[name]) < config['stacks'][name]['max']:
+                stock[name].append('cup')
+        for name in config['temp_slots']:
+            if rng.random() < 0.12:
+                stock[name] = [str(rng.choice(('cup', 'bowl', 'plate')))]
+        for _ in range(int(rng.integers(0, 3))):
+            for _ in range(12):
+                xy = rng.uniform((390, -270), (750, 360))
+                if all(action_separation(xy, d['xyz'][:2]) > 65 for d in objects.values()):
+                    add(str(rng.choice(('cup', 'bowl', 'plate', 'spoon', 'fork'))), xy)
+                    break
+        if rng.random() < 0.045:
+            add(str(rng.choice(('cup', 'plate', 'bowl'))), (830.0, float(rng.uniform(-300, 400))))
+
+        self.storage = {name: stock[name] for name in sorted(stock) if stock[name]}
+        self.objects = objects
+
+    def __call__(self, obs, candidates):
+        self.policy_obs = obs
+        self.candidates = candidates
+        return 0
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        for _ in range(100):
+            self._sample_scene()
+            self.mode = 'clear'
+            self.history = History()
+            self.set_dets = None
+            self.phase_actions = 0
+            self.phase_status = {}
+            self.terminated = False
+            self.actions = self.relocates = self.buried_depth = 0
+            self.distance_mm = 0.0
+            self.policy_calls = self.truncation_states = self.dropped_candidates = 0
+            if self._plan().status == ACT:
+                return self.vector.copy(), self._info()
+        raise ValueError("첫 정리 동작이 있는 상태를 생성할 수 없습니다")
+
+    def _plan(self):
+        dets = self.detections if self.mode == 'clear' else self.set_dets
+        result = self.planner.next_action(dets, dict(sorted(self.storage.items())), seats=self.seats,
+                                          mode=self.mode, history=self.history)
+        if self.mode == 'clear':
+            self.history.prev_dets = [dict(d) for d in dets]
+        if result.status == ACT:
+            self.policy_calls += 1
+            excess = max(0, len(self.candidates) - self.K)
+            self.truncation_states += bool(excess)
+            self.dropped_candidates += excess
+            self.vector, self.mask = encode(self.policy_obs, self.candidates, self.K)
+        else:
+            self.candidates = []
+            self.policy_obs = None
+            self.mask = np.zeros(self.K, dtype=bool)
+            self.vector = np.zeros(self.observation_space.shape, dtype=np.float32)
+        return result
+
+    def _apply(self, action):
+        # Mirror Executor._after_pick/_after_place for a successful pick and place.
+        self.history.picked.append((action.item, list(action.src_xy)))
+        if action.det is None:
+            source = self.storage[action.src]
+            assert source[-1] == action.item
+            source.pop()
+            if not source:
+                del self.storage[action.src]
+        else:
+            self.objects.pop(action.det['id'])
+        if action.dst_site in ('stack', 'holder', 'temp'):
+            self.storage.setdefault(action.dst, []).append(action.item)
+        elif action.det is None and action.kind == 'move':
+            prefix = action.dst.split(':', 1)[0]
+            seat = int(prefix[4:]) if prefix.startswith('seat') else prefix
+            det_id = f'placed:2:{len(self.history.placed)}'
+            self.history.placed.add((seat, action.item))
+            self.objects[det_id] = {'id': det_id, 'cls': action.item, 'xyz': [*action.dst_xy, 0.0], 'fill': 0.0}
+
+    def _buried_depth(self):
+        storable = self.planner.storable()
+        occupied = self.planner.seat_occupancy(self.detections, self.seats)
+        needed = Counter(item for seat, item, _ in self.planner.table_slots(self.seats)
+                         if item in storable and occupied.get((seat, item)) != item)
+        total = 0
+        for item, count in needed.items():
+            depths = []
+            for name, stack in self.storage.items():
+                cfg = self.planner.location(name)
+                if cfg and self.planner.reachable(cfg['pos']):
+                    blockers = 0
+                    for entry in reversed(stack):
+                        if entry == item:
+                            depths.append(blockers)
+                        else:
+                            blockers += 1
+            total += sum(sorted(depths)[:count])
+        return total
+
+    def action_masks(self):
+        return self.mask.copy()
+
+    def _info(self):
+        return dict(mode=self.mode, status=dict(self.phase_status), actions=self.actions, relocates=self.relocates,
+                    distance_mm=self.distance_mm, buried_depth=self.buried_depth, policy_calls=self.policy_calls,
+                    truncated_states=self.truncation_states, dropped_candidates=self.dropped_candidates)
+
+    def step(self, action):
+        if self.terminated:
+            raise RuntimeError('종료된 에피소드는 reset이 필요합니다')
+        if not self.action_space.contains(action) or not self.mask[action]:
+            # Gym's generic checker samples without a mask. No state transition for an invalid action.
+            self.phase_status[self.mode] = BLOCKED
+            self.terminated = True
+            self.mask[:] = False
+            return self.vector.copy(), -BLOCKED_COST, True, False, self._info()
+
+        selected = self.candidates[action]
+        distance = action_distance(selected)
+        relocated = selected.kind == 'relocate'
+        self._apply(selected)
+        self.actions += 1
+        self.phase_actions += 1
+        self.relocates += relocated
+        self.distance_mm += distance
+        reward = -ACTION_COST - distance / DISTANCE_MM - RELOCATE_COST * relocated
+        result = self._plan() if self.phase_actions < MAX_PHASE_ACTIONS else PlanResult(BLOCKED, reason='max_steps')
+        if self.mode == 'clear' and result.status != ACT:
+            self.phase_status['clear'] = result.status
+            if result.status != DONE:
+                reward -= BLOCKED_COST
+            self.buried_depth = self._buried_depth()
+            reward -= BURIAL_COST * self.buried_depth
+            self.mode = 'set_table'
+            self.seats = {key: dict(seat, state=EMPTY) for key, seat in self.seats.items()}
+            self.history = History()
+            self.phase_actions = 0
+            self.set_dets = self.detections
+            result = self._plan()
+        if result.status != ACT:
+            self.phase_status[self.mode] = result.status
+            self.terminated = True
+            self.mask[:] = False
+            if result.status == DONE and self.phase_status.get('clear') == DONE:
+                reward += COMPLETE_REWARD
+            elif result.status != DONE:
+                reward -= BLOCKED_COST
+        return self.vector.copy(), float(reward), self.terminated, False, self._info()
+
+
+def action_separation(a, b):
+    return float(np.linalg.norm(np.subtract(a, b)))

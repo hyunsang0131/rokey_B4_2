@@ -1,0 +1,116 @@
+"""Shared feature and symbolic transition regression tests."""
+
+from copy import deepcopy
+
+import numpy as np
+import pytest
+
+from assist_arm.execution.planner_features import (
+    CANDIDATE_WIDTH, FEATURE_VERSION, GLOBAL_WIDTH, encode,
+)
+from assist_arm.execution.planner_policy import HIDDEN, NumpyPolicy
+from assist_arm.execution.table_planner import Action, TablePlanner
+from test_executor import FakeTM, LAYOUT, SEAT1
+from assist_arm.common.datadb import DataDB
+from assist_arm.execution.executor import Executor
+
+
+def test_clear_policy_candidates_are_in_rule_order():
+    observed = []
+
+    def capture(obs, candidates):
+        observed.extend(candidates)
+        return -1
+
+    capture.rule_ordered_candidates = True
+    dets = [{'cls': 'plate', 'xyz': [700, 200, 0]}, {'cls': 'rice_bowl', 'xyz': [500, 0, 0]}]
+    planner = TablePlanner(LAYOUT)
+    rule = planner.next_action(dets, {}).action
+    planner.policy = capture
+    fallback = planner.next_action(dets, {}).action
+    assert observed[0] == rule == fallback
+    assert [planner._clear_key(action) for action in observed] == sorted(map(planner._clear_key, observed))
+
+
+def test_encoding_truncates_without_reordering_and_masks_padding():
+    obs = {'mode': 'set_table', 'storage': {'stack_A': ['soup_bowl', 'rice_bowl']},
+           'storage_config': LAYOUT['storage'], 'holding': 'fork', 'seats': {1: {'xy': SEAT1}},
+           'remaining': [(1, 'spoon'), ('center', 'plate')], 'dets': [{'cls': 'cup'}]}
+    candidates = [Action('rice_bowl', 'stack_A', [300, -400], 'seat1:rice_bowl', [520, -150], 'table'),
+                  Action('cup', 'stack_B', [450, -400], 'temp_1', [150, -400], 'temp',
+                         kind='relocate', source_depth=2)]
+    small, truncated = encode(obs, candidates, 1)
+    large, mask = encode(obs, candidates, 3)
+    assert mask.tolist() == [True, True, False]
+    assert truncated.tolist() == [True]
+    assert small.shape == (GLOBAL_WIDTH + CANDIDATE_WIDTH,)
+    np.testing.assert_array_equal(small, large[:len(small)])
+    assert large[GLOBAL_WIDTH - 1] == 1
+    np.testing.assert_allclose(large[-CANDIDATE_WIDTH - 6:-CANDIDATE_WIDTH], [2 / 3, 1, 0.5, 0.3, 0, 1])
+    assert not large[-CANDIDATE_WIDTH:].any()
+
+
+def test_numpy_policy_ignores_masked_logits_and_records_truncation(tmp_path):
+    path = tmp_path / 'policy.npz'
+    widths = (GLOBAL_WIDTH + CANDIDATE_WIDTH, *HIDDEN, 1)
+    data = dict(version=FEATURE_VERSION, K=3, prior=np.array([1, 3, 99], np.float32))
+    for i, (fan_in, fan_out) in enumerate(zip(widths, widths[1:])):
+        data[f'w{i}'] = np.zeros((fan_out, fan_in), dtype=np.float32)
+        data[f'b{i}'] = np.zeros(fan_out, dtype=np.float32)
+    np.savez(path, **data)
+    policy = NumpyPolicy(path)
+    action = Action('fork', 'table', [500, 0], 'holder_fork', [300, -585], 'holder')
+    obs = {'mode': 'clear', 'storage': {}}
+    assert policy(obs, [action, action]) == 1
+    assert policy(obs, [action] * 6) == 2
+    assert (policy.truncated_states, policy.dropped_candidates) == (1, 3)
+    assert policy(obs, []) == -1
+
+    data['w0'][0, 0] = np.nan
+    np.savez(path, **data)
+    with pytest.raises(ValueError, match='w0'):
+        NumpyPolicy(path)
+    path.write_text('not a policy')
+    with pytest.raises(ValueError):
+        NumpyPolicy(path)
+
+
+@pytest.mark.parametrize('seed', [1, 13, 26, 58])
+def test_table_env_matches_executor_for_same_actions(seed, tmp_path):
+    pytest.importorskip('gymnasium')
+    from tools.rl.table_env import TableEnv
+
+    env = TableEnv()
+    env.reset(seed=seed)
+    db = DataDB(str(tmp_path / 'parity.db'), quiet=True)
+    tm = FakeTM(db, deepcopy(env.detections))
+    for name, stock in env.storage.items():
+        assert db.inventory_set(name, stock)
+    tm.observe_table()
+    tm.planner.policy = lambda obs, cands: selected_index
+    tm.planner.policy.rule_ordered_candidates = True
+    phase = env.mode
+    active = Executor(tm, phase, db.start_episode(phase, 'rl'))
+    set_dets = None
+    rng = np.random.default_rng(seed)
+    done = False
+    while not done:
+        seats = deepcopy(env.seats)
+        selected_index = int(rng.choice(np.flatnonzero(env.action_masks())))
+        dets = set_dets if phase == 'set_table' else tm.detect_all(tm.planner.clear_classes)
+        result = tm.planner.next_action(dets, db.inventory(), seats, tm.holding, phase, active.history)
+        if phase == 'clear':
+            active.history.prev_dets = deepcopy(dets)
+        assert result.action == env.candidates[selected_index]
+        before = env.history
+        active.execute(result.action)
+        _, _, done, _, _ = env.step(selected_index)
+        assert db.inventory() == env.storage
+        assert active.history.picked == before.picked
+        assert active.history.placed == before.placed
+        assert tm.detect_all(tm.planner.clear_classes) == env.detections
+        if phase != env.mode:
+            phase = env.mode
+            set_dets = tm.detect_all(tm.planner.clear_classes)
+            active = Executor(tm, phase, db.start_episode(phase, 'rl'))
+    assert not env.action_masks().any()

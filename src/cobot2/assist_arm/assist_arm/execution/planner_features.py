@@ -1,0 +1,109 @@
+"""Fixed-width policy input shared by training and task_manager."""
+
+from collections import Counter
+
+import numpy as np
+
+from assist_arm.execution.table_planner import _destination_rank
+
+DEFAULT_K = 32
+FEATURE_VERSION = 1
+DISTANCE_MM = 1000.0
+HEIGHT_MM = 100.0
+COUNT_SCALE = 4.0
+TABLE_COUNT_SCALE = 16.0
+RANK_SCALE = 3.0
+ITEMS = ('rice_bowl', 'soup_bowl', 'bowl', 'plate', 'cup', 'spoon', 'fork', 'chopsticks',
+         'side_dish', 'side_dish_bowl', 'other')
+ITEM_INDEX = {item: index for index, item in enumerate(ITEMS)}
+N_ITEMS = len(ITEMS)
+SITE_GROUPS = (('stacks', 3), ('holders', 2), ('temp_slots', 4))
+N_STORAGE = sum(capacity for _, capacity in SITE_GROUPS)
+STORAGE_TYPES = tuple(index for index, (_, width) in enumerate(SITE_GROUPS) for _ in range(width))
+MAX_SEATS = 3
+N_DEST = N_STORAGE + MAX_SEATS + 2  # center and other table destinations
+STORAGE_WIDTH = 2 * N_ITEMS + 1
+GLOBAL_WIDTH = 2 + N_STORAGE * STORAGE_WIDTH + (MAX_SEATS + 2) * N_ITEMS + 1
+CANDIDATE_WIDTH = N_ITEMS + 4 + N_DEST + 6
+
+
+def _item_index(item):
+    return ITEM_INDEX.get(item, ITEM_INDEX['other'])
+
+
+def action_distance(action):
+    return float(np.linalg.norm(np.subtract(action.dst_xy, action.src_xy)))
+
+
+def _storage_sites(config):
+    for group, width in SITE_GROUPS:
+        sites = sorted((config.get(group) or {}).items())
+        if len(sites) > width:
+            raise ValueError(f'정책이 지원하는 보관 자리 수 초과: {group}')
+        yield from sites
+        yield from [(None, {})] * (width - len(sites))
+
+
+def encode(obs, cands, K=DEFAULT_K):
+    """Encode the first K rule-ordered candidates. Padding stays zero and masked."""
+    if K < 1:
+        raise ValueError('K must be positive')
+    config = obs.get('storage_config', {})
+    storage = obs['storage']
+    sites = list(_storage_sites(config))
+    site_index = {name: i for i, (name, _) in enumerate(sites) if name is not None}
+    seat_keys = sorted(obs.get('seats', {}))
+    if len(seat_keys) > MAX_SEATS:
+        raise ValueError('정책이 지원하는 식탁 자리 수 초과')
+    seat_index = {key: i for i, key in enumerate(seat_keys)}
+    seat_names = {f'seat{key}': i for key, i in seat_index.items()}
+
+    vector = np.zeros(GLOBAL_WIDTH + K * CANDIDATE_WIDTH, dtype=np.float32)
+    vector[int(obs['mode'] == 'set_table')] = 1.0
+    stock = vector[2:2 + N_STORAGE * STORAGE_WIDTH].reshape(N_STORAGE, STORAGE_WIDTH)
+    for index, (name, site_cfg) in enumerate(sites):
+        if name is None:
+            continue
+        items = storage.get(name, ())
+        for item, count in Counter(items).items():
+            stock[index, _item_index(item)] += count / COUNT_SCALE
+        if items:
+            stock[index, N_ITEMS + _item_index(items[-1])] = 1.0
+        limit = int(site_cfg.get('max', 1 if name in (config.get('temp_slots') or {}) else 4))
+        stock[index, -1] = max(0, limit - len(items)) / COUNT_SCALE
+
+    need_start = 2 + N_STORAGE * STORAGE_WIDTH
+    for seat, item in obs.get('remaining', ()):
+        if seat == 'center':
+            vector[GLOBAL_WIDTH - 1] = 1.0
+        elif seat in seat_index:
+            vector[need_start + seat_index[seat] * N_ITEMS + _item_index(item)] = 1.0
+    count_start = need_start + MAX_SEATS * N_ITEMS
+    for det in obs.get('dets') or ():
+        vector[count_start + _item_index(det['cls'])] += 1.0 / TABLE_COUNT_SCALE
+    if obs.get('holding'):
+        vector[count_start + N_ITEMS + _item_index(obs['holding'])] = 1.0
+
+    mask = np.zeros(K, dtype=bool)
+    mask[:min(K, len(cands))] = True
+    candidates = vector[GLOBAL_WIDTH:].reshape(K, CANDIDATE_WIDTH)
+    heights = config.get('stack_height_mm', {})
+    for row, action in zip(candidates, cands[:K]):
+        row[_item_index(action.item)] = 1.0
+        source = site_index.get(action.src)
+        row[N_ITEMS + (3 if source is None else STORAGE_TYPES[source])] = 1.0
+        destination = site_index.get(action.dst)
+        if destination is None:
+            prefix = action.dst.split(':', 1)[0]
+            destination = N_STORAGE + seat_names.get(
+                prefix, MAX_SEATS if prefix == 'center' else MAX_SEATS + 1)
+        row[N_ITEMS + 4 + destination] = 1.0
+        height = 0.0
+        if action.dst_site == 'stack':
+            height = sum(float(heights.get(item, 15.0)) for item in storage.get(action.dst, ()))
+        stack_type = (config.get('stacks') or {}).get(action.dst, {}).get('type')
+        rank = _destination_rank(action.item, action.dst_site, action.dst_top_type, stack_type)
+        row[-6:] = (rank / RANK_SCALE, action.kind == 'relocate',
+                    action.source_depth / COUNT_SCALE, action_distance(action) / DISTANCE_MM,
+                    height / HEIGHT_MM, 1.0)  # planner candidates already passed reachability checks
+    return vector, mask
