@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 from time import monotonic
 
@@ -101,6 +102,7 @@ def main():
     parser.add_argument('--learning-rate', type=float, default=0.001)
     parser.add_argument('--every', type=int, default=32768)
     parser.add_argument('--stage', choices=('a', 'b'), default='a')
+    parser.add_argument('--clear-temp-cost', type=float, default=0.0)
     args = parser.parse_args()
     stage_b = args.stage == 'b'
     version = TASK3C_FEATURE_VERSION if stage_b else TASK3B_FEATURE_VERSION
@@ -112,6 +114,8 @@ def main():
         parser.error('학습·검증·평가 시드가 겹칩니다')
     if stage_b and ((args.steps + 1023) // 1024) * 1024 > 1_500_000:
         parser.error('PPO 롤아웃 단위로 반올림한 스텝은 150만 이하여야 합니다')
+    if not math.isfinite(args.clear_temp_cost) or args.clear_temp_cost < 0 or (not stage_b and args.clear_temp_cost):
+        parser.error('임시 자리 비용은 단계 B의 0 이상 유한값이어야 합니다')
     args.output.mkdir(parents=True, exist_ok=False)
     torch.set_num_threads(1)
     settings = dict(learning_rate=args.learning_rate, n_steps=1024, batch_size=256, n_epochs=5, gamma=0.99,
@@ -123,9 +127,10 @@ def main():
                     validation_seeds={n: [s.start, s.stop - 1] for n, s in validation.items()},
                     validation_interval=args.every,
                     reward={'action': -1.0, 'distance_m': -1.0, 'relocate': -2.0, 'burial': -1.0,
-                            'blocked': -20.0, 'complete': 20.0})
+                            'blocked': -20.0, 'complete': 20.0, 'clear_temp': -args.clear_temp_cost})
     write_metadata(args.output, metadata)
-    env = Monitor(TableEnv(scenario=f'training_3{"c" if stage_b else "b"}', feature_version=version))
+    env = Monitor(TableEnv(scenario=f'training_3{"c" if stage_b else "b"}', feature_version=version,
+                           clear_temp_cost=args.clear_temp_cost))
     model = MaskablePPO(CandidatePolicy, env, seed=args.seed, device='cpu', verbose=0,
                         policy_kwargs=dict(net_arch=dict(pi=[], vf=[64, 64]), prior_strength=PRIOR, ortho_init=False),
                         **settings)

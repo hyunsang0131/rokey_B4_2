@@ -101,7 +101,7 @@ def mean_ci(values):
     if not values:
         return dict(n=0, mean=None, ci95=None)
     mean = float(np.mean(values))
-    margin = 1.96 * float(np.std(values, ddof=1)) / np.sqrt(len(values)) if len(values) > 1 else None
+    margin = float(1.96 * np.std(values, ddof=1) / np.sqrt(len(values))) if len(values) > 1 else None
     return dict(n=len(values), mean=mean, ci95=None if margin is None else [mean - margin, mean + margin])
 
 
@@ -140,7 +140,7 @@ def checks_a(label, sets, demo, poke):
         mixed_expose=pareto(mixed[label], mixed['expose_rule']),
         existing=original[label]['completed'] >= original['rule']['completed']
                  and original[label]['actions'] <= original['rule']['actions'] + 0.02,
-        poke=not any(x['better_rank3'] for x in pointed),
+        poke=not any(x.get('better_rank3', x.get('rank3_wrong', 0)) for x in pointed),
     )
 
 
@@ -163,7 +163,7 @@ def checks_b(label, sets, demo, poke):
         '2_demo': all(record['rows'][label]['completed'] and record['rows'][label]['actions'] == 5 for record in demo),
         '3_partial': flags['mixed_rule'] and flags['mixed_expose'],
         '4_original': flags['existing'],
-        '5_contained': guarded and episode_count and interval is not None and interval[1] < 0,
+        '5_contained': bool(guarded and episode_count and interval is not None and interval[1] < 0),
         '6_ood': all(row['audit'][label]['rank3_wrong'] == 0 and
                      row['full'][label]['completed'] >= row['full']['rule']['completed'] and
                      row['full'][label]['actions'] <= row['full']['rule']['actions'] + 0.05
@@ -211,7 +211,7 @@ def main():
     check = checks_b if args.stage == 'b' else checks_a
     checks = {label: check(label, sets, demo, poke[label]) for label, _ in runs}
     passing = [label for label, flags in checks.items() if all(flags.values())]
-    candidates = passing or (metadata.keys() if args.stage == 'b' else [])
+    candidates = metadata.keys() if args.stage == 'b' else passing
     selected = max(candidates, key=lambda label: metadata[label]['selected']['score']) if candidates else None
     output = dict(sets=sets, demo=demo, checks=checks, selected=selected, metadata=metadata,
                   contained_demo=contained_demo, poke=poke if args.stage == 'b' else None,

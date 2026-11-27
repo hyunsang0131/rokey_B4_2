@@ -36,12 +36,14 @@ class TableEnv(gym.Env):
     rule_ordered_candidates = True
     max_phase_actions = MAX_PHASE_ACTIONS
 
-    def __init__(self, layout=None, K=DEFAULT_K, scenario='original', feature_version=FEATURE_VERSION):
+    def __init__(self, layout=None, K=DEFAULT_K, scenario='original', feature_version=FEATURE_VERSION,
+                 clear_temp_cost=0.0):
         if layout is None:
             layout = yaml.safe_load(LAYOUT_PATH.read_text())
         self.layout = layout
         self.K = K
         self.feature_version = feature_version
+        self.clear_temp_cost = clear_temp_cost
         if scenario not in ('original', 'mixed_partial', 'training_3b', 'training_3c', 'contained',
                              'ood_full', 'ood_inventory', 'ood_small', 'contained_demo'):
             raise ValueError(f'Unknown scenario: {scenario}')
@@ -356,6 +358,8 @@ class TableEnv(gym.Env):
         self.relocates += relocated
         self.distance_mm += distance
         reward = -ACTION_COST - distance / DISTANCE_MM - RELOCATE_COST * relocated
+        if self.mode == 'clear' and selected.dst_site == 'temp':
+            reward -= self.clear_temp_cost
         result = self._plan() if self.phase_actions < self.max_phase_actions else PlanResult(BLOCKED, reason='max_steps')
         if self.mode == 'clear' and result.status != ACT and not self.clear_only:
             self.phase_status['clear'] = result.status
