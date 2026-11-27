@@ -28,6 +28,10 @@ RICE, SOUP = 'rice_bowl', 'soup_bowl'
 DEMO_STACKS = ((SOUP, SOUP, RICE, RICE), (SOUP, RICE))
 MIXED_PARTIAL_SHARE = 0.60
 TASK3C_PROPORTIONS = {'contained': 0.4, 'mixed_partial': 0.3, 'original': 0.3}
+# 작업 3f: 실제 시연 재고(국·밥·숟가락·포크 각 3, 접시 1, 컵 없음)를 주 분포로. 근거: 3e 기존 분포 실패의 다수가
+# 재고에 없는 컵·종류 미상 그릇의 no_space 였음 (CLAUDE_REVIEW 3e 최종 검토).
+TASK3F_PROPORTIONS = {'demo_inventory': 0.40, 'contained': 0.25, 'mixed_partial': 0.20, 'original': 0.15}
+DEMO_INVENTORY = {'soup_bowl': 3, 'rice_bowl': 3, 'spoon': 3, 'fork': 3, 'plate': 1}
 CONTAINED_SEATS = ((600.0, -170.0), (600.0, 230.0))
 SEAT_JITTER_MM = 24.0
 ITEM_JITTER_MM = 9.0
@@ -48,8 +52,8 @@ class TableEnv(gym.Env):
         default_version = TASK3E_FEATURE_VERSION if self.planner.fixed_utensil_slots else FEATURE_VERSION
         self.feature_version = default_version if feature_version is None else feature_version
         self.clear_temp_cost = clear_temp_cost
-        if scenario not in ('original', 'mixed_partial', 'training_3b', 'training_3c', 'contained',
-                             'ood_full', 'ood_inventory', 'ood_small', 'contained_demo'):
+        if scenario not in ('original', 'mixed_partial', 'training_3b', 'training_3c', 'training_3f', 'contained',
+                             'ood_full', 'ood_inventory', 'ood_small', 'contained_demo', 'demo_inventory'):
             raise ValueError(f'Unknown scenario: {scenario}')
         self.scenario = scenario
         self.action_space = spaces.Discrete(K)
@@ -78,16 +82,19 @@ class TableEnv(gym.Env):
 
     def _sample_seats(self, max_people=3, min_people=1):
         rng = self.np_random
-        n = int(rng.integers(min_people, max_people + 1))
-        for _ in range(100):
+        for _ in range(300):
+            n = int(rng.integers(min_people, max_people + 1))
             anchors = rng.choice(len(SEAT_ANCHORS), n, replace=False)
             xy = np.array(SEAT_ANCHORS)[anchors] + rng.uniform(-SEAT_JITTER_MM, SEAT_JITTER_MM, (n, 2))
             seats = {i: {'xy': point.tolist(), 'state': SEAT_DONE} for i, point in enumerate(xy, 1)}
             slots = self.planner.table_slots(seats)
             points = [point for _, _, point in slots]
-            if any(point is None or not self.planner.reachable(point) for point in points):
+            # 식기 지터(±ITEM_JITTER_MM)로 밀려나도 플래너가 닿고(반경 바깥쪽으로 밀어 검사)
+            # 실행 금지 영역(temp 칸 + table_keepout_margin_mm)에 걸리지 않는 자리만 쓴다 — 플래너 판정과 같은 기준.
+            if any(point is None or not self.planner.reachable(_push_out(point, ITEM_JITTER_MM * 1.5), item)
+                   for _, item, point in slots):
                 continue
-            if any(self._overlaps_temp(item, point, ITEM_JITTER_MM) for _, item, point in slots):
+            if any(self.planner.intersects_table_keepout(item, point, ITEM_JITTER_MM) for _, item, point in slots):
                 continue
             if all(action_separation(a, b) >= 85 for i, a in enumerate(points) for b in points[:i]):
                 return seats
@@ -244,6 +251,56 @@ class TableEnv(gym.Env):
             del stock['stack_B'][-move:]
         self.storage = {slot: items for slot, items in stock.items() if items}
 
+    def _demo_inventory_scene(self):
+        """실제 재고만으로 만든 정리 → 세팅 장면. 식탁 위 식기는 자리 템플릿 근처(먹고 난 뒤),
+        나머지는 보관 칸. 국·밥 더미는 stack_on 규칙 안에서 섞일 수 있고, 수저는 그릇·접시에 담길 수 있다."""
+        rng = self.np_random
+        self.seats = self._sample_seats()
+        self.objects = {}
+
+        def add(item, xy):
+            i = len(self.objects)
+            self.objects[i] = {'id': i, 'cls': item, 'xyz': [float(xy[0]), float(xy[1]), 0.0], 'fill': 0.0}
+            return self.objects[i]
+
+        left = dict(DEMO_INVENTORY)
+        placed = {}
+        slots = self.planner.table_slots(self.seats)
+        guaranteed = int(rng.integers(len(slots)))
+        for i, (seat, item, xy) in enumerate(slots):
+            if left.get(item, 0) <= 0:
+                continue
+            if i == guaranteed or rng.random() < 0.7:
+                xj = np.asarray(xy) + rng.uniform(-ITEM_JITTER_MM, ITEM_JITTER_MM, 2)
+                placed[seat, item] = add(item, xj)
+                left[item] -= 1
+        # 수저가 같은 자리 그릇(또는 가운데 접시)에 담긴 경우
+        for (seat, item), det in list(placed.items()):
+            if item not in ('spoon', 'fork') or rng.random() >= 0.3:
+                continue
+            dishes = [placed[k] for k in ((seat, RICE), (seat, SOUP), ('center', 'plate')) if k in placed]
+            if dishes:
+                dish = dishes[int(rng.integers(len(dishes)))]
+                det['xyz'][:2] = [float(a + b) for a, b in zip(dish['xyz'][:2], rng.uniform(-12, 12, 2))]
+
+        stacks = self.planner.storage['stacks']
+        on = self.planner.storage['stack_on']
+        stock = {'stack_A': [SOUP] * left.pop(SOUP), 'stack_B': [RICE] * left.pop(RICE)}
+        # 밥그릇 일부를 국그릇 더미 위로 (stack_on 이 허용하고 칸 여유가 있을 때)
+        if stock['stack_A'] and stock['stack_B'] and SOUP in on.get(RICE, ()) and rng.random() < 0.5:
+            move = int(rng.integers(1, len(stock['stack_B']) + 1))
+            room = int(stacks['stack_A']['max']) - len(stock['stack_A'])
+            move = min(move, room)
+            if move > 0:
+                stock['stack_A'].extend(stock['stack_B'][-move:])
+                del stock['stack_B'][-move:]
+        if left.pop('plate', 0):
+            stock['stack_C'] = ['plate']
+        for kind in ('spoon', 'fork'):
+            for _ in range(left.pop(kind, 0)):
+                self._put_in_home(stock, kind)
+        self.storage = {slot: items for slot, items in stock.items() if items}
+
     def _small_clear(self):
         rng = self.np_random
         self.seats = {}
@@ -271,6 +328,13 @@ class TableEnv(gym.Env):
         if scenario == 'training_3c':
             roll = self.np_random.random()
             scenario = 'contained' if roll < 0.4 else 'mixed_partial' if roll < 0.7 else 'original'
+        if scenario == 'training_3f':
+            roll, acc = self.np_random.random(), 0.0
+            for name, share in TASK3F_PROPORTIONS.items():
+                acc += share
+                if roll < acc:
+                    scenario = name
+                    break
         mixed = scenario == 'mixed_partial'
         self.clear_only = scenario in ('ood_small', 'contained_demo')
         for _ in range(100):
@@ -280,6 +344,8 @@ class TableEnv(gym.Env):
                 self._sample_scene()
             elif scenario == 'ood_small':
                 self._small_clear()
+            elif scenario == 'demo_inventory':
+                self._demo_inventory_scene()
             else:
                 self._contained_scene(scenario)
             slots = self.planner.table_slots(self.seats)
@@ -439,6 +505,12 @@ class TableEnv(gym.Env):
             elif result.status != DONE:
                 reward -= BLOCKED_COST
         return self.vector.copy(), float(reward), self.terminated, False, self._info()
+
+
+def _push_out(xy, mm):
+    p = np.asarray(xy[:2], float)
+    r = float(np.linalg.norm(p))
+    return p if r == 0 else p * (r + mm) / r
 
 
 def action_separation(a, b):
