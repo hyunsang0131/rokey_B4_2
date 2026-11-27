@@ -377,9 +377,10 @@ class TaskManager(Node, RobotIO):
                         self.say(str(e) if req.task == 'move_dish' else '잘 안 됐어요')
                 self.cancel_flag = False
                 try:
-                    if self.gripper is not None and self.g('open_on_fail'):
-                        self.grip(False)
-                    self.go_rest()
+                    if isinstance(e, TaskCancelled) or not self.holding:
+                        if self.gripper is not None and self.g('open_on_fail'):
+                            self.grip(False)
+                        self.go_rest()
                 except (SafetyAbort, TaskCancelled, TaskFailed):
                     pass
             finally:

@@ -479,6 +479,26 @@ def test_failed_relocation_recovers_into_empty_temp(db, monkeypatch):
     assert db.query('SELECT COUNT(*) AS n FROM task_log WHERE success=0')[0]['n'] == 1
 
 
+@pytest.mark.parametrize('released', [False, True])
+def test_recovery_failure_preserves_holding_or_released_inventory(db, released):
+    tm = FakeTM(db, [])
+    tm.holding = 'spoon'
+
+    def place(*args, **kwargs):
+        if released:
+            tm.holding = None
+        raise TaskFailed('목표 자세 미도달')
+
+    tm.place = place
+    with pytest.raises(TaskFailed, match='목표 자세 미도달'):
+        tm.recover_holding()
+    if released:
+        assert tm.holding is None and db.inventory('temp_1') == ['spoon']
+    else:
+        assert tm.holding == 'spoon' and db.inventory() == {}
+        assert tm.said[-1] == '임시 자리에 내려놓지 못했어요. 들고 있는 식기를 확인해 주세요'
+
+
 class AbortAfterGripTM(FakeTM):
     """쥔 뒤 들어올리는 중 정지"""
 

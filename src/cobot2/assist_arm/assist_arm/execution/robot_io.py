@@ -312,17 +312,26 @@ class RobotIO:
         if not item:
             return False
         slots = (self.layout.get('storage', {}) or {}).get('temp_slots', {}) or {}
-        if not slots:
-            raise TaskFailed(f'{item} 을(를) 들고 있지만 임시 자리 설정이 없음 — 사람이 직접 빼 주세요')
         free = [(name, cfg) for name, cfg in slots.items()
                 if not self.db.inventory(name) and self.planner.reachable(cfg['pos'])]
         if not free:
-            raise TaskFailed('들고 있는 식기를 복구할 빈 임시 자리가 없어요')
+            error = TaskFailed('들고 있는 식기를 복구할 빈 임시 자리가 없어요')
+            self.say('빈 임시 자리가 없어요. 들고 있는 식기를 확인해 주세요')
+            error.spoken = True
+            raise error
         name, cfg = free[0]
         self.state_note('RECOVER', f'{item} → {name}')
         self.say('들고 있던 것을 먼저 내려놓을게요')
-        self.place(item, list(cfg['pos'][:2]), slow=True, z_offset=float(cfg.get('z_mm', 0.0)))
-        self.db.inventory_push(name, item)
+        try:
+            self.place(item, list(cfg['pos'][:2]), slow=True, z_offset=float(cfg.get('z_mm', 0.0)))
+        except TaskFailed as error:
+            if self.holding:
+                self.say('임시 자리에 내려놓지 못했어요. 들고 있는 식기를 확인해 주세요')
+                error.spoken = True
+            raise
+        finally:
+            if not self.holding:
+                self.db.inventory_push(name, item)
         return True
 
     def clear_slot(self):
