@@ -69,3 +69,38 @@ def test_one_item_per_fixed_utensil_slot_and_measured_gap():
     assert min(b - a - 35 for a, b in zip(xs, xs[1:])) == 15
     assert all(slot['pos'][1] == -539 and slot['handle_toward'] == [0, 1] for slot in storage['holders'].values())
     assert storage['temp_slots']['temp_2']['pos'] == [320, -245]
+
+
+def test_guest_footprints_protect_temp_slots_through_scene_jitter():
+    pytest.importorskip('gymnasium')
+    from assist_arm.execution.table_planner import seat_slots
+    from tools.rl.table_env import ITEM_JITTER_MM, TableEnv, temp_slot_gap
+
+    alternative = {'pos': [520, -245], 'diameter_mm': 140}
+    guest_fork = dict(seat_slots(LAYOUT, (605, -175)))['fork']
+    assert temp_slot_gap(LAYOUT, 'fork', guest_fork, alternative) < 0
+    for scenario in ('mixed_partial', 'original', 'contained', 'ood_full', 'ood_inventory', 'ood_small'):
+        env = TableEnv(scenario=scenario)
+        for seed in range(12):
+            env.reset(seed=seed)
+            assert all(not env._overlaps_temp(d['cls'], d['xyz'][:2]) for d in env.detections)
+            for _, item, xy in env.planner.table_slots(env.seats):
+                assert not env._overlaps_temp(item, xy)
+                if scenario != 'ood_small':
+                    assert not env._overlaps_temp(item, xy, ITEM_JITTER_MM)
+            assert all(len(stock) <= env.planner.location(slot).get('max', 1)
+                       for slot, stock in env.storage.items())
+            if scenario == 'ood_inventory':
+                assert 'temp_1' in env.storage and 'temp_2' not in env.storage
+
+
+def test_new_layout_encodes_all_eleven_storage_slots():
+    pytest.importorskip('gymnasium')
+    from assist_arm.execution.planner_features import TASK3E_FEATURE_VERSION, candidate_width, global_width
+    from tools.rl.table_env import TableEnv
+
+    env = TableEnv(scenario='mixed_partial')
+    obs, _ = env.reset(seed=3, options={'demo_seat': (340, 80)})
+    assert env.feature_version == TASK3E_FEATURE_VERSION
+    assert len(env.planner.fixed_utensil_slots) == 6
+    assert obs.shape == (global_width(TASK3E_FEATURE_VERSION) + env.K * candidate_width(TASK3E_FEATURE_VERSION),)

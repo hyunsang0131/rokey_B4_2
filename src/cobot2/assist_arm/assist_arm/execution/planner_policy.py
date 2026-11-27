@@ -6,7 +6,7 @@ from zipfile import BadZipFile
 import numpy as np
 
 from assist_arm.execution.planner_features import (
-    DEFAULT_K, GLOBAL_WIDTH, candidate_width, encode,
+    DEFAULT_K, candidate_width, global_width, encode,
 )
 
 HIDDEN = (48, 32)
@@ -23,11 +23,12 @@ class NumpyPolicy:
             with archive as data:
                 self.version = int(data['version'].item())
                 self.candidate_width = candidate_width(self.version)
+                self.global_width = global_width(self.version)
                 self.K = int(data['K'].item())
                 if not 1 <= self.K <= DEFAULT_K:
                     raise ValueError('지원하지 않는 후보 슬롯 수')
                 self.prior = self._array(data, 'prior', (self.K,))
-                widths = (GLOBAL_WIDTH + self.candidate_width, *HIDDEN, 1)
+                widths = (self.global_width + self.candidate_width, *HIDDEN, 1)
                 self.layers = [
                     (self._array(data, f'w{i}', (out_size, in_size)),
                      self._array(data, f'b{i}', (out_size,)))
@@ -48,8 +49,8 @@ class NumpyPolicy:
     def predict(self, vector, mask):
         if not np.any(mask):
             return -1
-        candidates = vector[GLOBAL_WIDTH:].reshape(self.K, self.candidate_width)
-        context = np.broadcast_to(vector[:GLOBAL_WIDTH], (self.K, GLOBAL_WIDTH))
+        candidates = vector[self.global_width:].reshape(self.K, self.candidate_width)
+        context = np.broadcast_to(vector[:self.global_width], (self.K, self.global_width))
         features = np.concatenate((context, candidates), axis=1)
         for weight, bias in self.layers[:-1]:
             features = np.tanh(features @ weight.T + bias)

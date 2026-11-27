@@ -206,7 +206,8 @@ def solve(env, incumbent=None, *, protected=False):
 
     @lru_cache(maxsize=32768)
     def plan(mode, remaining, stock_key, placed):
-        storage = dict(stock_key)
+        storage = {name: [] for name in planner.fixed_utensil_slots}
+        storage.update((name, list(items)) for name, items in stock_key)
         dets = set_dets
         if mode == 'clear':
             indices = sorted(groups[item][-count] for item, count in zip(item_order, remaining) if count)

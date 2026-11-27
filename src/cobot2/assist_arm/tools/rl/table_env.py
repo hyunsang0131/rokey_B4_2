@@ -10,7 +10,7 @@ import yaml
 from gymnasium import spaces
 
 from assist_arm.execution.planner_features import (
-    DEFAULT_K, DISTANCE_MM, FEATURE_VERSION, GLOBAL_WIDTH, action_distance, candidate_width, encode,
+    DEFAULT_K, DISTANCE_MM, FEATURE_VERSION, TASK3E_FEATURE_VERSION, action_distance, candidate_width, global_width, encode,
 )
 from assist_arm.execution.table_planner import (
     ACT, BLOCKED, BOWL_TYPES, DONE, SEAT_DONE, EMPTY, History, PlanResult, TablePlanner, seat_slots,
@@ -29,6 +29,21 @@ DEMO_STACKS = ((SOUP, SOUP, RICE, RICE), (SOUP, RICE))
 MIXED_PARTIAL_SHARE = 0.60
 TASK3C_PROPORTIONS = {'contained': 0.4, 'mixed_partial': 0.3, 'original': 0.3}
 CONTAINED_SEATS = ((600.0, -170.0), (600.0, 230.0))
+SEAT_JITTER_MM = 24.0
+ITEM_JITTER_MM = 9.0
+
+
+def temp_slot_gap(layout, item, xy, slot, jitter_mm=0.0):
+    """Signed XY gap from a temp circle to an item's tabletop footprint."""
+    delta = np.abs(np.asarray(xy, float) - np.asarray(slot['pos'][:2], float))
+    radius = float(slot['diameter_mm']) / 2.0
+    if item in ('spoon', 'fork', 'chopsticks'):
+        # Placement yaw 0 has the utensil along base Y. Use the full head width for its footprint.
+        delta = np.maximum(delta - [17.5 + jitter_mm, 70.0 + jitter_mm], 0.0)
+        return float(np.linalg.norm(delta)) - radius
+    item_radius = layout.get('items', {}).get(item, {}).get('rim', {}).get('radius_mm', 50.0)
+    delta = np.maximum(delta - jitter_mm, 0.0)
+    return float(np.linalg.norm(delta)) - radius - float(item_radius)
 
 
 class TableEnv(gym.Env):
@@ -36,13 +51,15 @@ class TableEnv(gym.Env):
     rule_ordered_candidates = True
     max_phase_actions = MAX_PHASE_ACTIONS
 
-    def __init__(self, layout=None, K=DEFAULT_K, scenario='original', feature_version=FEATURE_VERSION,
+    def __init__(self, layout=None, K=DEFAULT_K, scenario='original', feature_version=None,
                  clear_temp_cost=0.0):
         if layout is None:
             layout = yaml.safe_load(LAYOUT_PATH.read_text())
         self.layout = layout
         self.K = K
-        self.feature_version = feature_version
+        self.planner = TablePlanner(layout, layout['planner_workspace'], policy=self)
+        default_version = TASK3E_FEATURE_VERSION if self.planner.fixed_utensil_slots else FEATURE_VERSION
+        self.feature_version = default_version if feature_version is None else feature_version
         self.clear_temp_cost = clear_temp_cost
         if scenario not in ('original', 'mixed_partial', 'training_3b', 'training_3c', 'contained',
                              'ood_full', 'ood_inventory', 'ood_small', 'contained_demo'):
@@ -50,23 +67,40 @@ class TableEnv(gym.Env):
         self.scenario = scenario
         self.action_space = spaces.Discrete(K)
         self.observation_space = spaces.Box(
-            -np.inf, np.inf, (GLOBAL_WIDTH + K * candidate_width(feature_version),), np.float32)
-        self.planner = TablePlanner(layout, layout['planner_workspace'], policy=self)
+            -np.inf, np.inf, (global_width(self.feature_version) + K * candidate_width(self.feature_version),), np.float32)
+        self.temp_footprints = [cfg for cfg in self.planner.storage['temp_slots'].values() if 'diameter_mm' in cfg]
+        self.homes = {}
+        for group in ('stacks', 'holders'):
+            for name, config in self.planner.storage[group].items():
+                self.homes.setdefault(config['type'], []).append((name, int(config.get('max', 4))))
 
     @property
     def detections(self):
         return list(self.objects.values())
+
+    def _overlaps_temp(self, item, xy, jitter_mm=0.0):
+        return any(temp_slot_gap(self.layout, item, xy, cfg, jitter_mm) <= 0 for cfg in self.temp_footprints)
+
+    def _put_in_home(self, stock, item):
+        for name, limit in self.homes[item]:
+            items = stock.setdefault(name, [])
+            if len(items) < limit:
+                items.append(item)
+                return
+        raise ValueError(f'검증 장면의 {item} 재고가 보관 용량을 초과했습니다')
 
     def _sample_seats(self, max_people=3, min_people=1):
         rng = self.np_random
         n = int(rng.integers(min_people, max_people + 1))
         for _ in range(100):
             anchors = rng.choice(len(SEAT_ANCHORS), n, replace=False)
-            xy = np.array(SEAT_ANCHORS)[anchors] + rng.uniform(-24, 24, (n, 2))
+            xy = np.array(SEAT_ANCHORS)[anchors] + rng.uniform(-SEAT_JITTER_MM, SEAT_JITTER_MM, (n, 2))
             seats = {i: {'xy': point.tolist(), 'state': SEAT_DONE} for i, point in enumerate(xy, 1)}
             slots = self.planner.table_slots(seats)
             points = [point for _, _, point in slots]
             if any(point is None or not self.planner.reachable(point) for point in points):
+                continue
+            if any(self._overlaps_temp(item, point, ITEM_JITTER_MM) for _, item, point in slots):
                 continue
             if all(action_separation(a, b) >= 85 for i, a in enumerate(points) for b in points[:i]):
                 return seats
@@ -77,8 +111,6 @@ class TableEnv(gym.Env):
         self.seats = self._sample_seats()
         stock, objects = {}, {}
         config = self.planner.storage
-        homes = {cfg['type']: name for group in ('stacks', 'holders')
-                 for name, cfg in config[group].items()}
         slots = self.planner.table_slots(self.seats)
 
         def add(item, xy):
@@ -87,14 +119,14 @@ class TableEnv(gym.Env):
 
         guaranteed = int(rng.integers(len(slots)))
         for i, (_, item, xy) in enumerate(slots):
-            if item not in homes:
+            if item not in self.homes:
                 continue
             if i == guaranteed or rng.random() < 0.55:
-                xj, yj = np.asarray(xy) + rng.uniform(-9, 9, 2)
+                xj, yj = np.asarray(xy) + rng.uniform(-ITEM_JITTER_MM, ITEM_JITTER_MM, 2)
                 cls = 'bowl' if item in BOWL_TYPES and rng.random() < 0.24 else item
                 add(cls, (xj, yj))
             else:
-                stock.setdefault(homes[item], []).append(item)
+                self._put_in_home(stock, item)
 
         # Extra stock, including full stacks and a mix of compatible and incompatible layers.
         for name, cfg in config['stacks'].items():
@@ -144,10 +176,12 @@ class TableEnv(gym.Env):
             a, b = options[self.np_random.integers(len(options))]
         else:
             self.seats = {1: {'xy': list(demo_seat), 'state': EMPTY}}
-            a, b = DEMO_STACKS
+            a, b = ((SOUP, RICE, RICE), (SOUP, SOUP, RICE)) if self.temp_footprints else DEMO_STACKS
         self.seats = {key: dict(seat, state=EMPTY) for key, seat in self.seats.items()}
-        self.storage = {'stack_A': list(a), 'stack_B': list(b), 'stack_C': ['plate'],
-                        'holder_spoon': ['spoon'] * 3, 'holder_fork': ['fork'] * 3}
+        self.storage = {'stack_A': list(a), 'stack_B': list(b), 'stack_C': ['plate']}
+        for kind in ('spoon', 'fork'):
+            for _ in range(3):
+                self._put_in_home(self.storage, kind)
         self.objects = {}
 
     def _contained_scene(self, scenario):
@@ -175,7 +209,7 @@ class TableEnv(gym.Env):
         for seat, item, xy in self.planner.table_slots(self.seats):
             if variant and item in (RICE, SOUP) and seat != 1:
                 continue
-            placed[seat, item] = add(item, xy if demo else np.asarray(xy) + rng.uniform(-9, 9, 2))
+            placed[seat, item] = add(item, xy if demo else np.asarray(xy) + rng.uniform(-ITEM_JITTER_MM, ITEM_JITTER_MM, 2))
 
         def put_in(item, dish):
             item['xyz'] = list(dish['xyz'])
@@ -198,17 +232,24 @@ class TableEnv(gym.Env):
                 placed[seat, 'fork']['xyz'] = list(placed[seat, 'spoon']['xyz'])
 
         plate = placed['center', 'plate']
-        if demo or full:
+        if full and self.temp_footprints:
+            placed[1, 'fork']['xyz'] = list(plate['xyz'])
+        elif demo or full:
             add('fork', plate['xyz'])
         elif rng.random() < 0.30:
             put_in(placed[int(rng.integers(1, n + 1)), 'fork'], plate)
 
-        stock = {'stack_A': [SOUP] * (3 - n), 'stack_B': [RICE] * (3 - n),
-                 'holder_spoon': ['spoon'] * (3 - n), 'holder_fork': ['fork'] * (3 - n - int(demo))}
+        stock = {'stack_A': [SOUP] * (3 - n), 'stack_B': [RICE] * (3 - n)}
+        for kind, count in [('spoon', 3 - n), ('fork', 3 - n - int(demo))]:
+            for _ in range(count):
+                self._put_in_home(stock, kind)
         if variant:
-            stock['stack_A'] = [SOUP] * 3 + [RICE]
+            capacity = self.planner.storage['stacks']['stack_A']['max']
+            stock['stack_A'] = [SOUP] * (capacity - 1) + [RICE]
             stock['stack_B'] = []
-            stock['temp_1'], stock['temp_2'] = ['cup'], ['cup']
+            stock['temp_1'] = ['cup']
+            if not self.temp_footprints:
+                stock['temp_2'] = ['cup']
         elif not demo and n < 3 and rng.random() < 0.5:
             # Mix meal leftovers without changing the available count or stacking constraints.
             move = int(rng.integers(1, 4 - n))
@@ -254,6 +295,12 @@ class TableEnv(gym.Env):
                 self._small_clear()
             else:
                 self._contained_scene(scenario)
+            slots = self.planner.table_slots(self.seats)
+            if (any(xy is not None and self._overlaps_temp(item, xy) for _, item, xy in slots)
+                    or any(self._overlaps_temp(d['cls'], d['xyz'][:2]) for d in self.detections)):
+                if demo_seat is not None or scenario == 'contained_demo':
+                    raise ValueError('고정 시연의 식기와 임시 칸이 겹칩니다')
+                continue
             self.mode = 'set_table' if mixed else 'clear'
             self.history = History()
             self.set_dets = self.detections if mixed else None
@@ -274,7 +321,9 @@ class TableEnv(gym.Env):
 
     def _plan(self):
         dets = self.detections if self.mode == 'clear' else self.set_dets
-        result = self.planner.next_action(dets, dict(sorted(self.storage.items())), seats=self.seats,
+        confirmed = {name: [] for name in self.planner.fixed_utensil_slots} | self.storage
+        storage = dict(sorted(confirmed.items()))
+        result = self.planner.next_action(dets, storage, seats=self.seats,
                                           mode=self.mode, history=self.history)
         if self.mode == 'clear':
             self.history.prev_dets = [dict(d) for d in dets]
