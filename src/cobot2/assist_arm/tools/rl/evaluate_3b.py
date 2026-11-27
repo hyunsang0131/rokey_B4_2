@@ -148,22 +148,32 @@ def plot(docs, data):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    from matplotlib import font_manager
 
     folder = docs / 'rl'
     folder.mkdir(parents=True, exist_ok=True)
+    korean = any(font.name == 'Noto Sans CJK KR' for font in font_manager.fontManager.ttflist)
+    if korean:
+        plt.rcParams['font.family'] = 'Noto Sans CJK KR'
+    labels = ('규칙', '드러내기 규칙', 'RL', '최적') if korean else ('Rule', 'Expose', 'RL', 'Oracle')
     fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.8), layout='constrained')
-    specs = (('demo', 'actions', 'Demo: actions at (340, 80)'),
-             ('mixed_partial', 'relocates', 'Mixed partial: relocations / episode'),
-             ('original', 'actions', 'Original distribution: actions / episode'))
-    for ax, (name, key, title) in zip(axes, specs):
+    specs = (('demo', 'actions', '시연 (340, 80) 동작 수', 'Demo actions at (340, 80)'),
+             ('mixed_partial', 'relocates', '부분 세팅의 평균 임시 이동 수', 'Mixed partial relocations per episode'),
+             ('original', 'actions', '기존 분포의 평균 동작 수', 'Original distribution actions per episode'))
+    for ax, (name, key, title, english) in zip(axes, specs):
         values = [data['demo'][2]['outcomes'][p][key] if name == 'demo' else data['summary'][name][p][key]
                   for p in PLANNERS]
-        bars = ax.bar(('Rule', 'Expose', 'RL', 'Oracle'), values,
+        bars = ax.bar(labels, values,
                       color=('#697887', '#6c7aa9', '#187d69', '#b1844c'))
         ax.bar_label(bars, labels=[f'{v:.3f}'.rstrip('0').rstrip('.') for v in values], padding=3)
         ax.set_ylim(0, max(values) * 1.2 if max(values) else 1)
-        ax.set_title(title, fontsize=10)
+        ax.set_title(title if korean else english, fontsize=10)
         ax.spines[['top', 'right']].set_visible(False)
+    n = data['summary']['original']['oracle']['completed']
+    all_n = data['summary']['original']['oracle']['count']
+    fig.supxlabel(f'기존 분포에서 최적은 완료 가능한 {n:,}개, 나머지는 전체 {all_n:,}개 기준'
+                  if korean else f'Original distribution · Oracle uses {n:,} solvable scenes, others use all {all_n:,}',
+                  fontsize=9)
     fig.savefig(folder / 'task3b-comparison.png', dpi=180)
     plt.close(fig)
 
