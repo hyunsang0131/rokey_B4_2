@@ -83,6 +83,9 @@ planner_workspace:                   # table_planner 가 '팔이 닿는다' 고 
   min: [100.0, -640.0, 0.0]          # waypoints.workspace(손 옆 내려놓기 클리핑용)와 따로 둠
   max: [800.0, 450.0, 450.0]
 type_match_radius_mm: 60.0           # 정리 때 'bowl' 을 자리 템플릿 위치로 밥/국 구분하는 허용 반경
+contain_radius_mm: {rice_bowl: 55.0, soup_bowl: 55.0, bowl: 55.0, plate: 90.0}
+contained_grasp_z_mm: {rice_bowl: 45.0, soup_bowl: 45.0, bowl: 45.0, plate: 20.0}  # 집기 z_offset, 실물 미보정
+contained_grasp_calibrated: false    # 담당자가 실물 높이를 보정한 뒤에만 허용
 clear_classes: [rice_bowl, soup_bowl, bowl, plate, cup, spoon, fork]   # 정리 대상 (table_planner). 컵은 임시 자리로
 initial_inventory:                   # tools/inventory.py seed 가 DB 에 넣는 시작 재고 (세팅 전 보관 상태)
   stack_A: [soup_bowl, soup_bowl]

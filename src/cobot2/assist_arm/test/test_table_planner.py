@@ -360,3 +360,60 @@ def test_policy_excludes_rank3_only_when_same_object_has_preferred_destination(p
     full_temps = {name: ['cup'] for name in planner.storage['temp_slots']}
     planner.next_action(dets, full_temps)
     assert any(a.item == 'cup' and a.dst == 'stack_B' for a in captured)
+
+
+def test_containment_uses_nearest_dish_and_restricts_destinations(planner):
+    far = det('plate', 600, 55)
+    near = det('soup_bowl', 600, 20)
+    fork = det('fork', 600, 25)
+    assert planner.containment([far, near, fork])[id(fork)] is near
+    seen = []
+    planner.policy = lambda obs, actions: seen.extend(actions) or 0
+    inventory = {'holder_fork': ['fork'] * 4}
+    result = planner.next_action([near, fork], inventory)
+    assert result.status == ACT and result.action.item == 'fork'
+    assert all(action.dst_site == 'temp' and action.det is fork for action in seen)
+    assert all(action.contained_count == 1 for action in seen)
+
+    full = inventory | {name: ['cup'] for name in planner.storage['temp_slots']}
+    assert planner.next_action([near, fork], full).status == BLOCKED
+    assert planner.next_action([near, fork], {}, use_policy=False).action.item == 'fork'
+
+
+def test_contained_utensil_source_and_destination_respect_workspace():
+    planner = TablePlanner(LAYOUT, {'min': [100, -100], 'max': [800, 450]})
+    plate = det('plate', 750, 0)
+    outside = det('spoon', 810, 0)
+    assert planner.next_action([plate, outside], {}).status == BLOCKED
+    inside = det('spoon', 750, 0)
+    assert planner.next_action([plate, inside], {}).status == BLOCKED
+
+
+def test_contained_disappearance_separates_utensil_and_dish(planner):
+    dish = det('rice_bowl', 600, 0)
+    spoon = det('spoon', 600, 0)
+    history = History(prev_dets=[dish, spoon], picked=[('spoon', [600, 0])])
+    result = planner.next_action([dish], {}, history=history)
+    assert result.status == ACT and result.action.det is dish
+    history.picked = [('rice_bowl', [600, 0])]
+    result = planner.next_action([], {}, history=history)
+    assert result.status == PERCEPTION_FAIL and result.reason == 'vanished:spoon'
+
+
+def test_set_table_template_with_jitter_is_not_containment(planner):
+    rng = np.random.default_rng(314)
+    anchors = np.array([(605, -175), (615, 225), (340, 80)])
+    tested = 0
+    for _ in range(512):
+        seats = {i: {'xy': xy.tolist()} for i, xy in enumerate(anchors + rng.uniform(-24, 24, (3, 2)), 1)}
+        slots = planner.table_slots(seats)
+        if any(xy is None for _, _, xy in slots):
+            continue
+        dets = [det(item, *(np.asarray(xy) + rng.uniform(-9, 9, 2))) for _, item, xy in slots]
+        assert not planner.containment(dets)
+        assert planner.seat_occupancy(dets, seats) == {(key, item): item for key, item, _ in slots}
+        assert planner.next_action(dets, {}, seats=seats, mode='set_table').status == DONE
+        tested += 1
+        if tested == 64:
+            break
+    assert tested == 64

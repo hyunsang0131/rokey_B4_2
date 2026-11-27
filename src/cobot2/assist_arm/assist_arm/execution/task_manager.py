@@ -18,6 +18,7 @@ import json
 import os
 import threading
 import time
+from xml.etree import ElementTree
 
 import numpy as np
 import rclpy
@@ -26,6 +27,7 @@ from ament_index_python.packages import get_package_share_directory
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, Empty, String
 from std_srvs.srv import Trigger
 
@@ -39,6 +41,21 @@ from assist_arm.common.datadb import DataDB
 from assist_arm.execution.skills import NO_HOME, TASKS, validate_dance
 from assist_arm.execution.table_planner import TablePlanner
 from od_msg.srv import SrvDepthPosition
+
+
+def has_loopback_virtual_hardware(description):
+    """Only accept the Doosan hardware description used by the local emulator."""
+    try:
+        root = ElementTree.fromstring(description)
+    except ElementTree.ParseError:
+        return False
+    drivers = [node for node in root.findall('./ros2_control/hardware')
+               if node.findtext('plugin') == 'dsr_hardware2/DRHWInterface']
+    if len(drivers) != 1:
+        return False
+    params = {p.get('name'): p.text for p in drivers[0].findall('param')}
+    return all(params.get(k) == v for k, v in
+               {'mode': 'virtual', 'host': '127.0.0.1', 'rt_host': '127.0.0.1'}.items())
 
 
 class TaskManager(Node, RobotIO):
@@ -56,6 +73,7 @@ class TaskManager(Node, RobotIO):
         p('waypoints_file', '')
         p('table_layout_file', '')
         p('dry_run', False)
+        p('verify_contained_emulator', False)
         p('fake_detections', 'auto')
         p('dry_fake_detections', True)
         p('dry_move_sec', 0.0)              # dry_run 에서 동작 1개당 기다릴 시간 (흐름 테스트용)      # dry_run 에서 waypoints.yaml 의 dry_detections 사용
@@ -127,6 +145,11 @@ class TaskManager(Node, RobotIO):
         self.dry_placed = {}
 
         cbg = ReentrantCallbackGroup()
+        self._contained_virtual = False
+        if (self.g('verify_contained_emulator') and self.g('fake_detections') == 'always'
+                and self.g('gripper_backend') == 'service'):
+            self.create_subscription(String, '/robot_description', self._on_robot_description,
+                                     QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(TaskRequest, '/assist/request', self.on_request, 10, callback_group=cbg)
         self.create_subscription(Bool, '/safety/stop', self.on_stop, 10, callback_group=cbg)
         self.create_subscription(Bool, '/safety/pause', lambda m: setattr(self, 'pause_flag', bool(m.data)),
@@ -154,6 +177,15 @@ class TaskManager(Node, RobotIO):
     def _yaml(path):
         with open(os.path.expanduser(path)) as f:
             return yaml.safe_load(f) or {}
+
+    @property
+    def contained_grasp_allowed(self):
+        return (self.g('dry_run') or self.layout.get('contained_grasp_calibrated') is True
+                or (self._contained_virtual and self.g('robot_id') == 'dsr01'
+                    and self.count_publishers('/robot_description') == 1))
+
+    def _on_robot_description(self, msg):
+        self._contained_virtual = has_loopback_virtual_hardware(msg.data)
 
     # ------------------------------------------------------------------ 콜백
     def _pub_observing(self):

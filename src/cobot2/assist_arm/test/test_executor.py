@@ -26,6 +26,7 @@ SEAT1 = [600.0, -150.0]
 
 class FakeTM:
     """executor 가 쓰는 task_manager 기능만 흉내 (로봇·ROS 없음)"""
+    contained_grasp_allowed = True
 
     def __init__(self, db, dets, fail_pick=0, abort_at=None):
         self.db, self.layout = db, LAYOUT
@@ -527,3 +528,43 @@ def test_point_clear_bypasses_loaded_policy_and_logs_rule(db):
     assert tm.dry_removed == {1}
     assert db.query('SELECT planner FROM episodes')[0]['planner'] == 'rule'
     assert tm.planner.policy is unexpected_policy
+
+
+@pytest.mark.parametrize('cls,z_offset', [('rice_bowl', 45.0), ('plate', 20.0)])
+def test_pointed_container_moves_each_utensil_before_dish(db, cls, z_offset):
+    tm = FakeTM(db, [det(1, cls, [600, 0]), det(2, 'spoon', [600, 0]),
+                     det(3, 'fork', [600, 0]), det(4, 'rice_bowl', [470, 220])])
+
+    def unexpected_policy(*args):
+        pytest.fail("point clear must use the rule")
+
+    tm.planner.policy = unexpected_policy
+    assert run_plan(tm, 'clear', seats={}, target_xy=[600, 0], max_actions=1) == 'DONE'
+    picks = [move for move in tm.moves if move[0] == 'pick']
+    assert {move[1] for move in picks[:2]} == {'spoon', 'fork'}
+    assert [move[2] for move in picks[:2]] == [z_offset, z_offset]
+    assert picks[2] == ('pick', cls, 0.0)
+    assert tm.dry_removed == {1, 2, 3}
+    assert db.query('SELECT planner,n_actions FROM episodes')[0] == {'planner': 'rule', 'n_actions': 3}
+
+
+def test_uncalibrated_contained_grasp_stops_before_motion(db):
+    tm = FakeTM(db, [det(1, 'soup_bowl', [600, 0]), det(2, 'spoon', [600, 0])])
+    tm.contained_grasp_allowed = False
+    assert run_plan(tm, 'clear', seats={}) == 'BLOCKED'
+    assert not tm.moves
+    assert tm.said[-1] == '그릇 안 수저를 먼저 빼 주세요'
+    assert db.query('SELECT reason FROM episodes')[0]['reason'] == 'contained_utensil:uncalibrated'
+
+
+def test_emulator_proof_requires_virtual_driver_and_both_loopback_addresses():
+    from assist_arm.execution.task_manager import has_loopback_virtual_hardware
+
+    description = ('<robot><ros2_control><hardware><plugin>dsr_hardware2/DRHWInterface</plugin>'
+                   '<param name="mode">virtual</param><param name="host">127.0.0.1</param>'
+                   '<param name="rt_host">127.0.0.1</param></hardware></ros2_control></robot>')
+    assert has_loopback_virtual_hardware(description)
+    assert not has_loopback_virtual_hardware(description.replace('virtual', 'real'))
+    assert not has_loopback_virtual_hardware(description.replace('127.0.0.1', '192.168.1.1', 1))
+    assert not has_loopback_virtual_hardware(description.replace('rt_host', 'other'))
+    assert not has_loopback_virtual_hardware('<robot')

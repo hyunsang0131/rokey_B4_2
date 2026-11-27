@@ -19,7 +19,7 @@ import yaml
 
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
-                                                History)
+                                                CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History)
 
 REASON_KO = {'out_of_workspace': '손이 닿지 않아', 'no_space': '놓을 자리가 없어',
              'out_of_stock': '그릇이 모자라', 'holding': '들고 있는 것이 있어'}
@@ -62,10 +62,31 @@ def _loc_z(tm, name):
 
 
 def _blocked_text(reason, mode):
+    if reason == CONTAINED_UNCALIBRATED:
+        return CONTAINED_NOTICE
     kinds = {r.split(':')[-1] for r in reason.split(';') if r}
     why = ', '.join(sorted({REASON_KO.get(k, k) for k in kinds}))
     what = '정리' if mode == 'clear' else '세팅'
     return f'일부는 {why} {what}하지 못했어요' if why else f'더 {what}할 수 없어요'
+
+
+def _point_group(planner, dets, point, radius, origin):
+    def distance(det):
+        return float(np.linalg.norm(np.asarray(det['xyz'][:2]) - point))
+
+    if origin is None:
+        near = [d for d in dets if distance(d) <= radius]
+        target = min(near, key=lambda d: (distance(d), d['cls'] not in CONTAINERS), default=None)
+    else:
+        point = np.asarray(origin['xyz'][:2])
+        identity = origin.get('id')
+        matching = [d for d in dets if d['cls'] == origin['cls']
+                    and (d.get('id') == identity if identity is not None else distance(d) < planner.vanish_mm)]
+        target = min(matching, key=distance, default=None)
+    if target is None:
+        return None, []
+    links = planner.containment(dets)
+    return target, [target, *(d for d in dets if links.get(id(d)) is target)]
 
 
 class Executor:
@@ -87,7 +108,9 @@ class Executor:
         t0 = time.monotonic()
         if a.det is not None:                          # 테이블 위 물체 (정리)
             xyz = np.array(a.det['xyz'], float)
-            z_off = 0.0
+            if a.contained_in and not getattr(tm, 'contained_grasp_allowed', False):
+                raise TaskFailed(CONTAINED_NOTICE)
+            z_off = a.pick_z_offset
         else:                                          # 보관 자리 맨 위 (세팅)
             inventory = tm.db.inventory(a.src)
             if not inventory or inventory[-1] != a.item:
@@ -151,6 +174,7 @@ class Executor:
         tm, planner = self.tm, self.tm.planner
         recheck = 0
         set_dets = None                                # 세팅: 시작할 때 한 번 본 식탁 (이미 놓인 것·막힌 자리)
+        point_origin = None
         for _ in range(max_steps):
             tm.check()
             if tm.holding:                             # 6.4 들고 있으면 복구 먼저
@@ -166,16 +190,21 @@ class Executor:
                     set_dets = dets
             else:
                 dets = set_dets
-            if self.mode == 'clear':
-                if dets is not None and target_xy is not None:      # 콕: 가리킨 물체만
-                    p = np.array(target_xy[:2], float)
-                    near = [d for d in dets if np.linalg.norm(np.array(d['xyz'][:2]) - p) <= radius]
-                    dets = sorted(near, key=lambda d: np.linalg.norm(np.array(d['xyz'][:2]) - p))[:1]
-                    if not dets and self.n_ok == 0:
+            clear_context = None
+            if self.mode == 'clear' and dets is not None and target_xy is not None:
+                clear_context = dets
+                target, dets = _point_group(planner, dets, np.asarray(target_xy[:2]), radius, point_origin)
+                if point_origin is None:
+                    if target is None:
                         return self._finish(BLOCKED, 'point:no_object', '가리킨 곳 근처에 그릇이 없어요')
+                    point_origin = target
+                    if len(dets) > 1:
+                        max_actions = len(dets)
             res = planner.next_action(dets, tm.db.inventory(), seats=seats,
                                       holding=tm.holding, mode=self.mode, history=self.history,
-                                      use_policy=not (self.mode == 'clear' and target_xy is not None))
+                                      use_policy=not (self.mode == 'clear' and target_xy is not None),
+                                      allow_contained=getattr(tm, 'contained_grasp_allowed', False),
+                                      clear_context=clear_context)
             if dets is not None and self.mode == 'clear':
                 self.history.prev_dets = [dict(d) for d in dets]
             if res.status == ACT:

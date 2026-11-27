@@ -15,6 +15,7 @@ task_manager(skills.py) 가 관찰 → next_action() → 실행 → 다시 관�
 
 좌표 단위: mm (두산 베이스 좌표, docs 1.1)
 """
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -25,6 +26,12 @@ EMPTY, EATING, SEAT_DONE = 'EMPTY', 'EATING', 'DONE'
 
 BOWL_TYPES = ('rice_bowl', 'soup_bowl')
 UNKNOWN_BOWL = 'bowl'          # YOLO 가 종류를 모를 때의 클래스 (위치로 판정, 안 되면 임시 자리)
+CONTAINERS = (*BOWL_TYPES, UNKNOWN_BOWL, 'plate')
+CONTAINABLE = ('spoon', 'fork')
+CONTAIN_RADIUS = {kind: (90.0 if kind == 'plate' else 55.0) for kind in CONTAINERS}
+CONTAINED_GRASP = {kind: (20.0 if kind == 'plate' else 45.0) for kind in CONTAINERS}
+CONTAINED_UNCALIBRATED = 'contained_utensil:uncalibrated'
+CONTAINED_NOTICE = '그릇 안 수저를 먼저 빼 주세요'
 
 
 @dataclass
@@ -40,6 +47,9 @@ class Action:
     det: Optional[dict] = None  # 정리 때 원래 검출 결과
     kind: str = 'move'          # move = 목적지로 이동, relocate = 필요한 식기를 꺼내기 위한 임시 이동
     source_depth: int = 0     # relocate가 드러내려는 식기 위의 개수. 집는 식기는 항상 맨 위.
+    contained_in: str = ''
+    contained_count: int = 0
+    pick_z_offset: float = 0.0
 
 
 @dataclass
@@ -105,6 +115,27 @@ class TablePlanner:
         self.workspace = workspace
         self.policy = policy
         self.vanish_mm = 50.0
+        self.contain_radius = CONTAIN_RADIUS | layout.get('contain_radius_mm', {})
+        self.contained_grasp = CONTAINED_GRASP | layout.get('contained_grasp_z_mm', {})
+
+    def containment(self, dets):
+        """Map the detected utensil to its nearest containing dish in this observation."""
+        dishes = [d for d in dets if d['cls'] in CONTAINERS]
+        result = {}
+        if dishes:
+            for utensil in dets:
+                if utensil['cls'] not in CONTAINABLE:
+                    continue
+                ux, uy = utensil['xyz'][:2]
+                best = float('inf')
+                for dish in dishes:
+                    dx, dy = dish['xyz'][:2]
+                    distance_sq = (ux - dx) ** 2 + (uy - dy) ** 2
+                    radius = self.contain_radius[dish['cls']]
+                    if distance_sq <= radius ** 2 and distance_sq < best:
+                        result[id(utensil)] = dish
+                        best = distance_sq
+        return result
 
     # ------------------------------------------------------------------ 보조
     def reachable(self, xy):
@@ -267,7 +298,7 @@ class TablePlanner:
 
     # ------------------------------------------------------------------ 결정
     def next_action(self, dets, storage, seats=None, holding=None, mode='clear', history=None,
-                    *, use_policy=True) -> PlanResult:
+                    *, use_policy=True, allow_contained=True, clear_context=None) -> PlanResult:
         """dets: detect_all() 결과 [{cls, xyz(mm), ...}] 또는 None(검출 실패)
         storage: {보관 자리 이름: [아래 → 위 종류]} (DB inventory)
         seats: {자리 번호: {'xy': [x, y], 'state': EMPTY|EATING|DONE}}
@@ -280,12 +311,12 @@ class TablePlanner:
         if dets is None:
             return PlanResult(PERCEPTION_FAIL, reason='detect_failed')
         if mode == 'clear':
-            return self._next_clear(dets, storage, seats, history, use_policy)
+            return self._next_clear(dets, storage, seats, history, use_policy, allow_contained, clear_context)
         if mode == 'set_table':
             return self._next_set(dets, storage, seats, history, use_policy)
         raise ValueError(f'모르는 mode: {mode}')
 
-    def _next_clear(self, dets, storage, seats, history, use_policy=True):
+    def _next_clear(self, dets, storage, seats, history, use_policy, allow_contained, clear_context):
         lost = self.vanished(dets, history)
         if lost:
             return PlanResult(PERCEPTION_FAIL, reason='vanished:' + ','.join(d['cls'] for d in lost))
@@ -299,19 +330,32 @@ class TablePlanner:
             targets.append((d, k))
         if not targets:
             return PlanResult(DONE)
+        links = self.containment(dets if clear_context is None else clear_context)
+        counts = Counter(id(dish) for dish in links.values())
+        if not allow_contained and any(id(d) in links or id(d) in counts for d, _ in targets):
+            return PlanResult(BLOCKED, reason=CONTAINED_UNCALIBRATED)
         cands, why = [], []
         for d, k in targets:
             item = self.classify(d, seats)
+            if id(d) in counts:
+                why.append(f'{item}:contains_utensil')
+                continue
             if not self.reachable(_xy(d)):
                 why.append(f'{item}:out_of_workspace')
                 continue
             destinations = self.destinations(item, storage)
+            dish = links.get(id(d))
+            if dish is not None:
+                destinations = [entry for entry in destinations if entry[1] in ('holder', 'temp')]
             if not destinations:
                 why.append(f'{item}:no_space')
                 continue
             for name, site, xy, n, top in destinations:
                 cands.append(Action(item=item, src=f'seat{k}' if k is not None else 'table', src_xy=list(_xy(d)),
-                                    dst=name, dst_xy=xy, dst_site=site, dst_count=n, dst_top_type=top, det=d))
+                                    dst=name, dst_xy=xy, dst_site=site, dst_count=n, dst_top_type=top, det=d,
+                                    contained_in=dish['cls'] if dish is not None else '',
+                                    contained_count=counts[id(dish)] if dish is not None else 0,
+                                    pick_z_offset=self.contained_grasp[dish['cls']] if dish is not None else 0.0))
         if not cands:
             return PlanResult(BLOCKED, reason=';'.join(why) or 'no_action')
         obs = self._policy_obs('clear', dets, storage, seats, history)
