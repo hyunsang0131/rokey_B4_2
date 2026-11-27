@@ -126,7 +126,8 @@ def summarize_set(records):
         if p != 'oracle':
             for metric in MOVE_METRICS:
                 comparative[p][metric + '_delta_full'] = mean_ci(
-                    [x[metric] - y[metric] for x, y in zip(raw[p], raw['rule'])])
+                    [x[metric] - y[metric] for x, y in zip(raw[p], raw['rule'])
+                     if x[metric] is not None and y[metric] is not None])
     keys = ('rank3_wrong', 'loaded_dish_first', 'rule_outside_first', 'truncated_states', 'dropped_candidates')
     audit = {p: {k: sum(x.get(k, 0) for x in outcomes) for k in keys} for p, outcomes in raw.items()}
     return dict(oracle_timeout=len(records) - len(paired), comparative=comparative,

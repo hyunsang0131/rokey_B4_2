@@ -81,14 +81,23 @@ def pointed_evaluation(policy):
                     assert db.inventory_set(loc, [])
                 for loc, stock in initial.items():
                     assert db.inventory_set(loc, stock[:tm.planner.location(loc).get('max', 1)])
+                before = db.inventory(with_confirmed_empty=tm.planner.fixed_utensil_slots)
                 status = run_plan(tm, 'clear', seats={}, target_xy=point, max_actions=1)
                 episode, = db.query('SELECT * FROM episodes')
                 moves = db.query("SELECT object_type, dst FROM task_log WHERE skill <> 'pick' AND success=1 ORDER BY id")
+                wrong_rank = 0
+                for move in moves:
+                    item, destination = move['object_type'], move['dst']
+                    ranks = {slot: tm.planner.destination_rank(item, site, top, slot)
+                             for slot, site, _, _, top in tm.planner.destinations(item, before)}
+                    wrong_rank += int(ranks[destination] == 3 and min(ranks.values()) < 3)
+                    before.setdefault(destination, []).append(item)
                 output[label].append(dict(seed=seed, completed=status == 'DONE',
                                           planner=episode['planner'], actions=episode['n_actions'],
                                           relocates=0, clear_temp=sum(m['dst'].startswith('temp_') for m in moves),
                                           end_temp=sum(m['dst'].startswith('temp_') for m in moves),
                                           correct_group=tm.dry_removed == targets,
+                                          rank3_wrong=wrong_rank,
                                           loaded_dish_first=int(contained and any(m['object_type'] == dish for m in moves[:-1]))))
         if not output['rule'][-1] == output['expose_rule'][-1] == output['rl'][-1]:
             raise RuntimeError(f'콕 정리가 규칙 경로에서 달라졌습니다: {seed}')
