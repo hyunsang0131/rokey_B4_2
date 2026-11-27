@@ -105,6 +105,7 @@ def solve(env, incumbent=None, *, protected=False):
         available_types = {item for item, n in zip(item_order, remaining) if n}
         possible = Counter()
         total = 0
+        eligible_slots = []
         for group, name, cfg in places:
             current = stock.get(name, ())
             free = int(cfg.get('max', 1 if group == 'temp_slots' else 4)) - len(current)
@@ -114,14 +115,18 @@ def solve(env, incumbent=None, *, protected=False):
                 if not current:
                     possible.update(available_types)
                     total += 1
+                    eligible_slots.append(available_types)
             elif group == 'holders':
                 item = cfg['type']
-                if all(old == item for old in current):
+                if item in available_types and all(old == item for old in current):
                     possible[item] += free
                     total += free
+                    eligible_slots.extend([{item}] * free)
             elif not current:
                 possible.update({item: free if item in stackable else 1 for item in available_types})
-                total += free
+                capacity = free if available_types & stackable else 1
+                total += capacity
+                eligible_slots.extend([available_types] * capacity)
             else:
                 tops = {current[-1]}
                 reachable_tops = set()
@@ -132,7 +137,22 @@ def solve(env, incumbent=None, *, protected=False):
                 possible.update({item: free for item in reachable_tops})
                 if reachable_tops:
                     total += free
-        return sum(remaining) <= total and all(n <= possible[item] for item, n in zip(item_order, remaining))
+                    eligible_slots.extend([reachable_tops] * free)
+        if sum(remaining) > total or any(n > possible[item] for item, n in zip(item_order, remaining)):
+            return False
+        assigned = [None] * len(eligible_slots)
+
+        def fit(item, seen):
+            for index, eligible in enumerate(eligible_slots):
+                if index in seen or item not in eligible:
+                    continue
+                seen.add(index)
+                if assigned[index] is None or fit(assigned[index], seen):
+                    assigned[index] = item
+                    return True
+            return False
+
+        return all(fit(item, set()) for item, n in zip(item_order, remaining) for _ in range(n))
 
     @lru_cache(maxsize=4096)
     def needed(placed):
@@ -140,16 +160,32 @@ def solve(env, incumbent=None, *, protected=False):
 
     @lru_cache(maxsize=32768)
     def unblock_lower_bound(remaining, stock_key, placed):
-        demand = needed(placed)
-        accessible = Counter(dict(zip(item_order, remaining)))
-        for _, storage in stock_key:
-            for item in reversed(storage):
-                if not demand[item]:
-                    break
-                accessible[item] += 1
-        # Count at most one mandatory unblock. Ignore competition for storage
-        # and let every uncleared item be directly accessible in the relaxation.
-        return int(bool(demand - accessible))
+        demand = needed(placed) - Counter(dict(zip(item_order, remaining)))
+        if not demand:
+            return 0
+        kinds = tuple(demand)
+        goal = tuple(demand.values())
+        index = {item: i for i, item in enumerate(kinds)}
+        zero = (0,) * len(kinds)
+        costs = {zero: 0}
+        for _, stack in stock_key:
+            counts = list(zero)
+            prefixes = []
+            for depth, item in enumerate(reversed(stack), 1):
+                if item in index:
+                    position = index[item]
+                    if counts[position] < goal[position]:
+                        counts[position] += 1
+                        prefixes.append((tuple(counts), depth))
+            combined = costs.copy()
+            for prior, cost in costs.items():
+                for pickup, depth in prefixes:
+                    both = tuple(min(x + y, max_count) for x, y, max_count in zip(prior, pickup, goal))
+                    combined[both] = min(combined.get(both, float('inf')), cost + depth)
+            costs = combined
+        # Relax destination constraints and placement order, and let any item
+        # still on the table meet demand without a shelf unblock.
+        return costs.get(goal, float('inf')) - sum(goal)
 
     @lru_cache(maxsize=32768)
     def plan(mode, remaining, stock_key, placed):
@@ -166,7 +202,7 @@ def solve(env, incumbent=None, *, protected=False):
         min_moves = sum(remaining) + len(missing - placed)
         if phase_used >= phase_limit or min_moves > budget:
             return None
-        if min_moves == budget and unblock_lower_bound(remaining, stock_key, placed):
+        if min_moves + unblock_lower_bound(remaining, stock_key, placed) > budget:
             return None
         if mode == 'clear' and not clear_capacity(remaining, stock_key):
             return None
