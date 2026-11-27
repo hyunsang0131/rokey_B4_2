@@ -7,6 +7,7 @@ import os
 import sys
 from types import SimpleNamespace
 from copy import deepcopy
+from itertools import count
 
 import pytest
 import yaml
@@ -282,6 +283,115 @@ def test_robot_io_rejected_motion_does_not_wait_or_complete():
     io.publish_work_point = lambda _: None
     with pytest.raises(TaskFailed, match='직선 이동 명령 실패'):
         io.movel([1.0] * 6, 100.0)
+
+
+@pytest.fixture
+def motion_io(monkeypatch):
+    ticks = count(step=0.05)
+    monkeypatch.setattr('assist_arm.execution.robot_io.time.monotonic', lambda: next(ticks))
+    monkeypatch.setattr('assist_arm.execution.robot_io.time.sleep', lambda _: None)
+    io = RobotIO()
+    io.pause_flag = io.stop_flag = io.cancel_flag = False
+    io.publish_work_point = lambda _: None
+    io.get_logger = lambda: SimpleNamespace(info=lambda _: None, warn=lambda _: None)
+    io.g = {'motion_position_tolerance_mm': 3.0, 'motion_orientation_tolerance_deg': 2.0,
+            'motion_joint_tolerance_deg': 2.0, 'joint_vel_dps': 60.0}.__getitem__
+    io.dr = SimpleNamespace(DR_STATE_IDLE=0, DR_BASE=0, DR_TOOL=1, DR_MV_MOD_REL=1,
+                            amovel=lambda *args, **kwargs: 0, amovej=lambda *args, **kwargs: 0,
+                            check_motion=lambda: 0)
+    return io
+
+
+@pytest.mark.parametrize('position,angle,reached', [(0, 0, True), (3, 2, True),
+                                                    (3.01, 0, False), (0, 2.01, False)])
+def test_movel_verifies_position_and_equivalent_zyz_orientation(motion_io, position, angle, reached):
+    motion_io.dr.get_current_posx = lambda ref: ([400 + position, 0, 100, 180, angle, 180], 0)
+    target = [400, 0, 100, 0, 0, 0]
+    if reached:
+        motion_io.movel(target, 100.0)
+    else:
+        with pytest.raises(TaskFailed, match='목표 자세 미도달'):
+            motion_io.movel(target, 100.0)
+
+
+def test_movel_tool_relative_uses_start_pose_and_waits_for_feedback(motion_io):
+    start = [400, 0, 100, 0, 180, 0]
+    # 마지막 자세는 [0, 180, 0]과 같은 ZYZ 표기로 제공한다.
+    poses = iter([start, start, [395, 0, 90, 180, 180, 180]])
+    refs = []
+
+    def actual(ref):
+        refs.append(ref)
+        return next(poses), 0
+
+    motion_io.dr.get_current_posx = actual
+    motion_io.movel([5, 0, 10, 0, 0, 0], 100.0, ref=1, mod=1)
+    assert refs == [0, 0, 0]
+
+
+@pytest.mark.parametrize('error,reached', [(0, True), (2, True), (2.01, False), (180, False)])
+def test_movej_verifies_each_joint(motion_io, error, reached):
+    motion_io.dr.get_current_posj = lambda: [0, 10, 0, 0, 0, error]
+    if reached:
+        motion_io.movej([0, 10, 0, 0, 0, 0])
+    else:
+        with pytest.raises(TaskFailed, match='목표 자세 미도달'):
+            motion_io.movej([0, 10, 0, 0, 0, 0])
+
+
+def test_movej_invalid_feedback_is_a_task_failure(motion_io):
+    motion_io.dr.get_current_posj = lambda: -1
+    with pytest.raises(TaskFailed, match='현재 자세 응답이 유효하지 않음'):
+        motion_io.movej([0] * 6)
+
+
+@pytest.mark.parametrize('rejected_move', [1, 2, 3, 4, 5, 6])
+def test_idle_without_reaching_fails_executor_step(db, motion_io, rejected_move):
+    tm = FakeTM(db, [det(1, 'spoon', [520, 200])])
+    io = motion_io
+    io.layout, io.table_z, io.holding = tm.layout, 0.0, None
+    io.speed = lambda _: 100.0
+    actual = [0] * 6
+    targets, gripper = [], []
+
+    def command(target, **kwargs):
+        nonlocal actual
+        targets.append(target)
+        if len(targets) != rejected_move:
+            actual = target
+        return 0
+
+    io.dr.amovel = command
+    io.dr.get_current_posx = lambda ref: (actual, 0)
+    io.gripper = SimpleNamespace(open_gripper=lambda: gripper.append('open'),
+                                 close_gripper=lambda: gripper.append('close'),
+                                 move_gripper=lambda _: gripper.append('width'),
+                                 get_status=lambda: (False,))
+
+    def use_robot(method):
+        def call(*args, **kwargs):
+            try:
+                return method(*args, **kwargs)
+            finally:
+                tm.holding = io.holding
+        return call
+
+    tm.pick, tm.place = use_robot(io.pick), use_robot(io.place)
+    ep = db.start_episode('clear')
+    executor = Executor(tm, 'clear', ep, max_fail=1)
+    assert executor.run({}) == 'BLOCKED'
+    assert db.query('SELECT status FROM episodes') == [{'status': 'BLOCKED'}]
+    failed = db.query('SELECT skill, success, error_code FROM task_log ORDER BY id')[-1]
+    assert failed['success'] == 0
+    assert failed['skill'] == ('pick' if rejected_move <= 3 else 'place_holder')
+    if rejected_move in (3, 4, 5):
+        assert tm.holding == 'spoon' and 'open' not in gripper
+        assert db.inventory() == {}
+        assert tm.recover_holding()
+        assert db.inventory('temp_1') == ['spoon'] and gripper[-1] == 'open'
+    elif rejected_move == 6:
+        assert failed['error_code'] == 'RELEASED_TASK_FAILED'
+        assert tm.holding is None and db.inventory('holder_spoon') == ['spoon']
 
 
 def test_robot_io_initializes_dsr_library_globals(monkeypatch):

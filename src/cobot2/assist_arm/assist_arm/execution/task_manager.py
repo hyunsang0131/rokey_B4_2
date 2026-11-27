@@ -96,6 +96,9 @@ class TaskManager(Node, RobotIO):
         p('speed_final_approach_mms', 40.0)
         p('dance_max_speed_mms', 150.0)
         p('joint_vel_dps', 60.0)
+        p('motion_position_tolerance_mm', 3.0)
+        p('motion_orientation_tolerance_deg', 2.0)
+        p('motion_joint_tolerance_deg', 2.0)
         # 닦기
         p('wipe_force_n', 4.0)
         p('max_contact_force_n', 15.0)

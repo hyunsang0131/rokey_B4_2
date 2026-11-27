@@ -11,6 +11,7 @@ import time
 
 import numpy as np
 from geometry_msgs.msg import PointStamped
+from scipy.spatial.transform import Rotation
 
 from assist_arm.common.geometry import transform_to_base
 from od_msg.srv import SrvDepthPosition
@@ -66,7 +67,7 @@ class RobotIO:
         self.gripper = None
         self.work_pub = self.create_publisher(PointStamped, '/assist/work_point', 10)
         if self.g('dry_run'):
-            self.get_logger().warn('dry_run=True: 로봇 명령을 보내지 않습니다')
+            self.get_logger().warn('dry_run=True: 로봇 명령과 목표 자세 도달 검증을 건너뜁니다')
             return
         backend = self.g('gripper_backend')
         import rclpy
@@ -102,7 +103,8 @@ class RobotIO:
                 announced = True
             time.sleep(0.05)
 
-    def wait_motion(self):
+    def wait_motion(self, verify):
+        deadline = time.monotonic() + 0.6  # 짧은 명령 대기에도 시작 전 IDLE이 먼저 보일 수 있음
         time.sleep(0.1)
         while True:
             self.check()
@@ -111,8 +113,31 @@ class RobotIO:
                 if status < 0:
                     raise TaskFailed('두산 모션 상태 조회 실패')
                 if status == self.dr.DR_STATE_IDLE:
-                    return
+                    mismatch = verify()
+                    self.check()
+                    if not self.pause_flag:
+                        if mismatch is None:
+                            return
+                        if time.monotonic() >= deadline:
+                            message = f'목표 자세 미도달: {mismatch}'
+                            self.get_logger().warn(message)
+                            raise TaskFailed(message)
+                else:
+                    deadline = time.monotonic() + 0.5  # 종료 후 자세 피드백 갱신 여유
+            else:
+                deadline = time.monotonic() + 0.5
             time.sleep(0.05)
+
+    def _read_motion_pose(self, read):
+        try:
+            pose = np.asarray(read(), dtype=float)
+        except Exception as e:
+            self.check()
+            raise TaskFailed(f'목표 자세 미도달: 현재 자세 조회 실패 ({e})') from e
+        if pose.shape != (6,) or not np.isfinite(pose).all():
+            self.check()
+            raise TaskFailed('목표 자세 미도달: 현재 자세 응답이 유효하지 않음')
+        return pose
 
     def publish_work_point(self, xyz):
         m = PointStamped()
@@ -142,9 +167,37 @@ class RobotIO:
             kw['mod'] = mod
         if t is not None:
             kw['time'] = float(t)
-        if self.dr.amovel([float(v) for v in pos], vel=[vel, 30.0], acc=[2 * vel, 60.0], **kw) != 0:
+        target = np.asarray(pos, dtype=float)
+        xyz = target[:3]
+        rotation = Rotation.from_euler('ZYZ', target[3:], degrees=True)
+        tool_frame = ref is not None and ref == self.dr.DR_TOOL
+        relative = mod is not None and mod == self.dr.DR_MV_MOD_REL
+        feedback_ref = self.dr.DR_BASE if tool_frame else ref
+
+        def read_cartesian():
+            return self.dr.get_current_posx(ref=feedback_ref)[0]
+
+        if relative or tool_frame:
+            start = self._read_motion_pose(read_cartesian)
+            start_rotation = Rotation.from_euler('ZYZ', start[3:], degrees=True)
+            xyz = start[:3] + (start_rotation.apply(xyz) if tool_frame else xyz)
+            rotation = start_rotation * rotation if tool_frame else rotation * start_rotation
+            self.check()
+            self.wait_unpaused()
+
+        def verify():
+            actual = self._read_motion_pose(read_cartesian)
+            position_error = np.linalg.norm(actual[:3] - xyz)
+            actual_rotation = Rotation.from_euler('ZYZ', actual[3:], degrees=True)
+            angle_error = np.rad2deg((rotation.inv() * actual_rotation).magnitude())
+            if not (position_error <= self.g('motion_position_tolerance_mm') + 1e-9
+                    and angle_error <= self.g('motion_orientation_tolerance_deg') + 1e-9):
+                return f'직선 이동 오차 {position_error:.3f} mm, {angle_error:.3f}° (목표 {xyz.tolist()})'
+            return None
+
+        if self.dr.amovel(target.tolist(), vel=[vel, 30.0], acc=[2 * vel, 60.0], **kw) != 0:
             raise TaskFailed('두산 직선 이동 명령 실패')
-        self.wait_motion()
+        self.wait_motion(verify)
 
     def movej(self, q, vel=None):
         self.at_observe = False
@@ -155,9 +208,18 @@ class RobotIO:
             self.get_logger().info(f'(dry) movej {q}')
             time.sleep(float(self.g('dry_move_sec')))
             return
-        if self.dr.amovej([float(v) for v in q], vel=vel, acc=vel) != 0:
+        target = np.asarray(q, dtype=float)
+
+        def verify():
+            actual = self._read_motion_pose(self.dr.get_current_posj)
+            error = np.max(np.abs(actual - target))
+            if not error <= self.g('motion_joint_tolerance_deg') + 1e-9:
+                return f'관절 이동 최대 오차 {error:.3f}° (목표 {target.tolist()})'
+            return None
+
+        if self.dr.amovej(target.tolist(), vel=vel, acc=vel) != 0:
             raise TaskFailed('두산 관절 이동 명령 실패')
-        self.wait_motion()
+        self.wait_motion(verify)
 
     def posx(self):
         if self.dr is None:

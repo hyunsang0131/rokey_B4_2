@@ -136,7 +136,7 @@ class Executor:
             tm.place(a.item, list(a.dst_xy), z_offset=z_off)
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
             released = not tm.holding                   # 놓은 뒤 물러나다 끊김 → 목적지에 있음
-            self._log(skill, a, a.dst, success=released,
+            self._log(skill, a, a.dst, success=released and not isinstance(e, TaskFailed),
                       code=('RELEASED_' if released else '') + _error_code(e), t0=t1)
             if released:
                 self._after_place(a)
