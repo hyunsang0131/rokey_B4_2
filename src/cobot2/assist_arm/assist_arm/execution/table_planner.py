@@ -16,6 +16,7 @@ task_manager(skills.py) 가 관찰 → next_action() → 실행 → 다시 관�
 좌표 단위: mm (두산 베이스 좌표, docs 1.1)
 """
 from collections import Counter
+import math
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -126,6 +127,7 @@ class TablePlanner:
         default_classes = list(BOWL_TYPES) + [UNKNOWN_BOWL, 'plate', 'spoon', 'fork']
         self.clear_classes = list(layout.get('clear_classes', default_classes))
         self.workspace = workspace
+        self.reach_model = layout.get('reach_model')
         self.policy = policy
         self.vanish_mm = 50.0
         self.contain_radius = CONTAIN_RADIUS | layout.get('contain_radius_mm', {})
@@ -164,12 +166,72 @@ class TablePlanner:
         return result
 
     # ------------------------------------------------------------------ 보조
-    def reachable(self, xy):
-        if not self.workspace:
-            return True
-        lo, hi = np.array(self.workspace['min'][:2], float), np.array(self.workspace['max'][:2], float)
+    def reachable(self, xy, item=None):
+        return self.reach_failure(xy, item) is None
+
+    def reach_failure(self, xy, item=None):
+        """None = 닿음. 'out_of_workspace' = planner_workspace 상자 밖.
+        'out_of_reach' = item 이 주어졌을 때 실행기와 같은 수직 하향 자세로 손끝 접근점·조작점 중
+        하나라도 IK 도달 모델(reach_model) 밖. item 없음 = 상자만 (보관 칸은 에뮬레이터로 따로 검증)"""
         p = np.array(xy[:2], float)
-        return bool(np.all(p >= lo) and np.all(p <= hi))
+        if self.workspace:
+            lo, hi = np.array(self.workspace['min'][:2], float), np.array(self.workspace['max'][:2], float)
+            if not (np.all(p >= lo) and np.all(p <= hi)):
+                return 'out_of_workspace'
+        if item is None or not self.reach_model:
+            return None
+        ok = all(self._ik_reach(point, z) for point in self._grip_points(item, p) for z in self._tcp_heights(item))
+        return None if ok else 'out_of_reach'
+
+    def _item_cfg(self, item):
+        items = self.layout.get('items', {})
+        return {**items.get('default', {}), **items.get(item, {})}
+
+    def _grip_points(self, item, center):
+        """식탁 위 식기의 TCP xy 후보. 테두리 식기는 실행기처럼 베이스 쪽 테두리(집기)와
+        선반에서 쥔 오프셋 (0, +shelf_grip)(놓기) 둘 다 본다."""
+        rim = self._item_cfg(item).get('rim')
+        if not rim:
+            return [center]
+        r = float(rim['radius_mm'])
+        norm = float(np.linalg.norm(center))
+        toward = center - r * center / norm if norm > 0 else center
+        return [toward, center + np.array([0.0, float(rim.get('shelf_grip_radius_mm', r))])]
+
+    def _tcp_heights(self, item):
+        c = self._item_cfg(item)
+        rim = c.get('rim')
+        heights = ([float(rim['height_mm']) - float(rim['depth_mm'])] if rim else
+                   [float(c.get('grasp_z', 40.0)), float(c.get('place_z', c.get('grasp_z', 40.0)))])
+        base = float(self.layout.get('table_z_mm', 0.0)) + float(self.layout.get('tip_below_tcp_mm', 0.0))
+        lift = float(c.get('pre_lift', 120.0))
+        return sorted({base + h + d for h in heights for d in (0.0, lift)})
+
+    def _ik_reach(self, xy, z_tcp):
+        """M0609 수직 하향 해석 IK (review-task3f/geometry.Arm.ik_down 과 같은 식, 에뮬레이터 격자 75점 일치).
+        반경 margin_mm 만큼 바깥 점도 닿아야 하고, 5축은 wrist_margin_deg 이상, 3축은 한계 안."""
+        m = self.reach_model
+        x, y = float(xy[0]), float(xy[1])
+        r = math.hypot(x, y)
+        if r > 0:
+            scale = (r + float(m.get('margin_mm', 20.0))) / r
+            x, y = x * scale, y * scale
+        radial_sq = x * x + y * y - m['lateral'] ** 2
+        if radial_sq < 0:
+            return False
+        radial = math.sqrt(radial_sq)
+        vertical = z_tcp + m['flange_to_tcp'] + m['wrist'] - m['base_z']
+        upper, forearm = m['upper'], m['forearm']
+        cc = (radial_sq + vertical ** 2 - upper ** 2 - forearm ** 2) / (2 * upper * forearm)
+        if not -1.0 <= cc <= 1.0:
+            return False
+        for j3 in (math.acos(cc), -math.acos(cc)):
+            j2 = math.atan2(radial, vertical) - math.atan2(forearm * math.sin(j3), upper + forearm * math.cos(j3))
+            j5 = (math.pi - j2 - j3 + math.pi) % (2 * math.pi) - math.pi
+            if abs(math.degrees(j3)) <= float(m.get('j3_limit_deg', 150.0)) and \
+                    abs(math.degrees(j5)) >= float(m.get('wrist_margin_deg', 15.0)):
+                return True
+        return False
 
     def nearest_seat(self, xy, seats):
         if not seats:
@@ -241,9 +303,9 @@ class TablePlanner:
     def plan_move_dish(self, det, dets, seats, storage, destination, to_xy=None):
         """사람이 지정한 그릇 하나의 이동 가능 여부를 확인한다."""
         src_xy = _xy(det)
-        if not self.reachable(src_xy):
-            return PlanResult(BLOCKED, reason='source_out_of_workspace')
         item = self.classify(det, seats)
+        if not self.reachable(src_xy, item):
+            return PlanResult(BLOCKED, reason='source_out_of_workspace')
         site, count, top = 'table', 0, ''
         if destination == 'shelf':
             slot = self.clear_destination(item, storage)
@@ -261,7 +323,7 @@ class TablePlanner:
             name = f'{destination}:{item}'
         else:
             name = f'point:{to_xy}'
-        if not self.reachable(to_xy):
+        if not self.reachable(to_xy, item if site == 'table' else None):
             return PlanResult(BLOCKED, reason='destination_out_of_workspace')
         if site == 'table' and self.intersects_table_keepout(item, to_xy):
             return PlanResult(BLOCKED, reason='destination_keepout')
@@ -370,8 +432,9 @@ class TablePlanner:
             if id(d) in counts:
                 why.append(f'{item}:contains_utensil')
                 continue
-            if not self.reachable(_xy(d)):
-                why.append(f'{item}:out_of_workspace')
+            failure = self.reach_failure(_xy(d), item)
+            if failure:
+                why.append(f'{item}:{failure}')
                 continue
             destinations = self.destinations(item, storage)
             dish = links.get(id(d))
@@ -392,21 +455,47 @@ class TablePlanner:
         return PlanResult(ACT, self._choose(cands, obs, use_policy))
 
     def center_xy(self, seats):
-        """식탁 가운데 공용 식기 위치: 자리들의 중앙에서 시작해 모든 자리 식기와 center_clearance_mm 이상
-        떨어지고 닿는 곳이 나올 때까지 로봇 쪽으로 20 mm 씩 당긴다. 못 찾으면 None"""
+        """식탁 가운데 공용 식기 위치. 자리들의 중앙에서 가까운 순으로 2D 격자(20 mm, 반경 center_pull_max_mm)를
+        찾아, 모든 자리 식기와 center_clearance_mm 이상, 로봇 받침에서 center_min_base_mm 이상, 식탁 선반 쪽
+        가장자리 안, 자리 중앙보다 로봇 쪽, 손이 닿고(reach_model), temp 금지 영역 밖인 첫 점. 못 찾으면 None.
+        (3f 이전: 로봇 쪽 직선으로만 당겨 3인 배치에서 거의 실패하고, 1인 (340, 80)에서 받침 위 (126, 30)을 냈음)"""
         if not seats:
             return None
+        key = tuple(sorted((k, round(float(v['xy'][0]), 1), round(float(v['xy'][1]), 1)) for k, v in seats.items()))
+        cache = self.__dict__.setdefault('_center_cache', {})
+        if key in cache:
+            return cache[key]
         c = np.mean([np.array(seats[k]['xy'][:2], float) for k in seats], axis=0)
-        toward = -c / (np.linalg.norm(c) + 1e-6)
         slots = [np.array(xy, float) for k in seats for _, xy in seat_slots(self.layout, seats[k]['xy'], rack_only=False)]
         clearance = float(self.layout.get('center_clearance_mm', 150.0))
+        reach = float(self.layout.get('center_pull_max_mm', 300.0))
+        min_base = float(self.layout.get('center_min_base_mm', 300.0))
+        edge_y = self.layout.get('table_edge_y_mm')          # 선반 쪽 식탁 가장자리 (y 최솟값)
         items = [it['item'] for it in self.layout.get('center_layout', [])] or ['plate']
-        for d in np.arange(0.0, float(self.layout.get('center_pull_max_mm', 300.0)) + 1e-6, 20.0):
-            p = c + d * toward
-            if (self.reachable(p) and all(float(np.linalg.norm(p - q)) >= clearance for q in slots)
-                    and not any(self.intersects_table_keepout(item, p) for item in items)):
-                return [float(p[0]), float(p[1])]
-        return None
+        radius = max(float(self._item_cfg(item).get('rim', {}).get('radius_mm', 0.0)) for item in items)
+        steps = np.arange(-reach, reach + 1e-6, 20.0)
+        offsets = sorted(((dx, dy) for dx in steps for dy in steps if dx * dx + dy * dy <= reach * reach),
+                         key=lambda o: (o[0] ** 2 + o[1] ** 2, -o[0]))
+        found = None
+        toward = -c / (np.linalg.norm(c) + 1e-6)
+        for dx, dy in offsets:
+            p = c + (dx, dy)
+            if float(np.dot(p - c, toward)) < -1e-6:      # 자리 중앙보다 사람 쪽(로봇에서 먼 쪽)에는 두지 않음
+                continue
+            if float(np.linalg.norm(p)) < min_base:
+                continue
+            if edge_y is not None and p[1] - radius < float(edge_y):
+                continue
+            if any(float(np.linalg.norm(p - q)) < clearance for q in slots):
+                continue
+            if not all(self.reachable(p, item) for item in items):
+                continue
+            if any(self.intersects_table_keepout(item, p) for item in items):
+                continue
+            found = [float(p[0]), float(p[1])]
+            break
+        cache[key] = found
+        return found
 
     def table_slots(self, seats, rack_only=True):
         """[(자리 키, 종류, [x, y] 또는 None)] — 자리 번호별 템플릿 + 'center' 공용 식기"""
@@ -469,8 +558,9 @@ class TablePlanner:
             return PlanResult(BLOCKED, reason='utensil_slots_unconfirmed')
         ranked = {}
         for rank, (k, item, xy) in enumerate(need):
-            if not self.reachable(xy):
-                why.append(f'{_slot_name(k)}:{item}:out_of_workspace')
+            failure = self.reach_failure(xy, item)
+            if failure:
+                why.append(f'{_slot_name(k)}:{item}:{failure}')
                 continue
             found = False
             for name, inv in storage.items():
@@ -487,7 +577,7 @@ class TablePlanner:
                     if other is not None:
                         k2, it2, xy2 = other
                         actions = []
-                        if self.reachable(xy2):
+                        if self.reachable(xy2, it2):
                             actions.append(Action(it2, name, list(cfg['pos'][:2]), f'{_slot_name(k2)}:{it2}',
                                                   list(xy2), 'table'))
                     else:

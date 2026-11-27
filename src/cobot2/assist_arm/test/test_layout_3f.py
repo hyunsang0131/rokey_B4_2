@@ -20,12 +20,25 @@ def test_center_plate_clears_empty_or_occupied_table_temp_slots(seats):
         assert temp_slot_gap(LAYOUT, 'plate', center, slot) >= 20
 
 
-def test_center_keeps_valid_previous_choice_and_blocks_conflicting_aux_demo():
+def test_center_search_avoids_base_keepout_and_far_side():
+    """3f(Claude): 직선 당김 → 2D 탐색. 예전에는 1인 (340, 80)에서 받침 위 (125.8, 29.6),
+    (605, −175)·3인 배치에서 None 이었다."""
+    import numpy as np
+    from assist_arm.execution.table_planner import seat_slots
     planner = TablePlanner(LAYOUT, LAYOUT['planner_workspace'])
-    assert planner.center_xy({1: {'xy': (340, 80)}}) == pytest.approx([125.8482236, 29.6113467])
-    assert planner.center_xy({1: {'xy': (605, -175)}}) is None
-    assert planner.center_xy({i: {'xy': xy} for i, xy in enumerate(
-        ((605, -175), (615, 225), (340, 80)), 1)}) is None
+    for seats in (((340, 80),), ((605, -175),), ((605, -175), (615, 225), (340, 80))):
+        table = {i: {'xy': xy} for i, xy in enumerate(seats, 1)}
+        center = planner.center_xy(table)
+        assert center is not None
+        c = np.mean(seats, axis=0)
+        assert np.linalg.norm(center) >= LAYOUT['center_min_base_mm']
+        assert np.dot(np.subtract(center, c), -c) >= -1e-6          # 자리 중앙보다 로봇 쪽
+        assert center[1] - 112.5 >= LAYOUT['table_edge_y_mm']
+        for slot in planner.table_keepouts:
+            assert temp_slot_gap(LAYOUT, 'plate', center, slot) >= 20
+        for k in table:
+            for _, xy in seat_slots(LAYOUT, table[k]['xy'], rack_only=False):
+                assert np.linalg.norm(np.subtract(center, xy)) >= LAYOUT['center_clearance_mm']
 
 
 def test_seat_template_keepout_blocks_without_picking(db):

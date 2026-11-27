@@ -24,10 +24,10 @@ class SearchPlanner(TablePlanner):
         self._slots = {}
         self.stationary_occupancy = None
 
-    def reachable(self, xy):
-        key = tuple(xy[:2])
+    def reach_failure(self, xy, item=None):
+        key = (tuple(xy[:2]), item)
         if key not in self._reach:
-            self._reach[key] = super().reachable(xy)
+            self._reach[key] = super().reach_failure(xy, item)
         return self._reach[key]
 
     def table_slots(self, seats, rack_only=True):

@@ -46,7 +46,9 @@ center_layout:                       # 식탁 가운데 공용 식기 (11-26 결
   - {item: plate}
 center_clearance_mm: 150.0           # 가운데 위치: 자리들의 중앙에서 시작해, 자리 식기와 이만큼 떨어질 때까지
 table_keepout_margin_mm: 20.0         # 식탁 위 임시 칸 외곽과 식기 외곽 사이 최소 거리
-center_pull_max_mm: 300.0            #   로봇 쪽으로 최대 이만큼 당긴다 (못 찾거나 닿지 않으면 BLOCKED center:plate:no_space)
+center_pull_max_mm: 300.0            #   자리 중앙에서 이 반경 안을 2D 로 찾는다 (못 찾으면 BLOCKED center:plate:no_space)
+center_min_base_mm: 300.0            # 로봇 받침 위에 접시를 두지 않음 (받침판 ±150 + 접시 반경 112.5 + 여유)
+table_edge_y_mm: -324.0              # 선반 쪽 식탁 가장자리 (선반 안쪽 −328, 틈 4)
 
 foods:                               # 음식 그릇 ("<음식> 줘", 자리 세팅). source: fixed(pos) | detect(detect_class)
   kimchi:   {keywords: [김치], class: side_dish, source: fixed, pos: [450.0, 350.0, 0.0]}
@@ -89,6 +91,16 @@ storage:
     soup_bowl: {soup_bowl: 26.5}
     plate: {plate: 8.0}              # 기존 임시 증가량. 이번 시연에서 접시는 1개
 
+reach_model:                         # 플래너 도달 판정 (수직 하향 해석 IK). M0609 URDF 링크 길이, TCP 174.
+  base_z: 134.5                      # 2026-11-28 Claude: 에뮬레이터 접근 격자 75점(TCP z 190.2)과 판정 75/75 일치
+  lateral: 6.2                       # (review-task3f/emu.task3f.gnVSO6/approaches.jsonl)
+  upper: 411.0
+  forearm: 368.0
+  wrist: 121.0
+  flange_to_tcp: 174.0
+  margin_mm: 20.0                    # 반경 방향으로 이만큼 바깥 점도 닿아야 함
+  wrist_margin_deg: 15.0             # 실행기 _WRIST_MARGIN_DEG 와 같음
+  j3_limit_deg: 150.0
 planner_workspace:                   # table_planner 가 '팔이 닿는다' 고 보는 범위 (식탁 + 오른쪽 선반).
   min: [90.0, -640.0, 0.0]          # waypoints.workspace(손 옆 내려놓기 클리핑용)와 따로 둠
   max: [800.0, 450.0, 450.0]
