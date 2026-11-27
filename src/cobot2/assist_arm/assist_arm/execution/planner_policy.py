@@ -6,7 +6,7 @@ from zipfile import BadZipFile
 import numpy as np
 
 from assist_arm.execution.planner_features import (
-    DEFAULT_K, candidate_width, global_width, encode,
+    DEFAULT_K, TASK3G_K, candidate_width, global_width, encode,
 )
 
 HIDDEN = (48, 32)
@@ -25,7 +25,7 @@ class NumpyPolicy:
                 self.candidate_width = candidate_width(self.version)
                 self.global_width = global_width(self.version)
                 self.K = int(data['K'].item())
-                if not 1 <= self.K <= DEFAULT_K:
+                if not 1 <= self.K <= max(DEFAULT_K, TASK3G_K):
                     raise ValueError('지원하지 않는 후보 슬롯 수')
                 self.prior = self._array(data, 'prior', (self.K,))
                 widths = (self.global_width + self.candidate_width, *HIDDEN, 1)
