@@ -231,6 +231,26 @@ class TablePlanner:
         ok = all(self._ik_reach(point, z) for point in self._grip_points(item, p) for z in self._tcp_heights(item))
         return None if ok else 'out_of_reach'
 
+    def place_reachable(self, item, src_xy, from_storage, dst_xy, extra_z=0.0):
+        """테두리 식기는 집을 때 잡은 쪽(식탁: 베이스 쪽 테두리, 선반: (0, +shelf_grip))을 놓을 때도 유지한다.
+        그 치우친 손끝 목표(놓을 칸 + 잡은 오프셋)가 접근점·놓는 점 높이에서 닿는지 본다. reach_model 없으면 True.
+        (3f 에뮬레이터: 식탁 (117, 299) 접시를 stack_C 에 놓을 때 손끝 목표 (440, −581) 로 IK 범위 밖)"""
+        if not self.reach_model:
+            return True
+        rim = self._item_cfg(item).get('rim')
+        dst = np.asarray(dst_xy[:2], float)
+        if not rim:
+            return all(self._ik_reach(dst, z + extra_z) for z in self._tcp_heights(item))
+        r = float(rim['radius_mm'])
+        src = np.asarray(src_xy[:2], float)
+        if from_storage:
+            offset = np.array([0.0, float(rim.get('shelf_grip_radius_mm', r))])
+        else:
+            norm = float(np.linalg.norm(src))
+            offset = -r * src / norm if norm > 0 else np.zeros(2)
+        point = dst + offset
+        return all(self._ik_reach(point, z + extra_z) for z in self._tcp_heights(item))
+
     def _item_cfg(self, item):
         items = self.layout.get('items', {})
         return {**items.get('default', {}), **items.get(item, {})}
@@ -522,7 +542,13 @@ class TablePlanner:
             if not destinations:
                 why.append(f'{item}:no_space')
                 continue
-            for name, site, xy, n, top in destinations:
+            reachable_dst = [entry for entry in destinations
+                             if self.place_reachable(item, _xy(d), False, entry[2],
+                                                     extra_z=60.0 if entry[1] == 'stack' else 0.0)]
+            if not reachable_dst:
+                why.append(f'{item}:place_out_of_reach')
+                continue
+            for name, site, xy, n, top in reachable_dst:
                 cands.append(Action(item=item, src=f'seat{k}' if k is not None else 'table', src_xy=list(_xy(d)),
                                     dst=name, dst_xy=xy, dst_site=site, dst_count=n, dst_top_type=top, det=d,
                                     contained_in=dish['cls'] if dish is not None else '',

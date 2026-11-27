@@ -88,3 +88,15 @@ def test_unreachable_seat_template_is_not_planned():
         assert 'out_of_reach' in result.reason
     else:
         assert result.action.item not in far
+
+
+def test_rim_place_offset_is_checked_for_storage_destinations():
+    """식탁 왼쪽 앞에서 베이스 쪽 테두리로 잡은 접시는 그 오프셋 그대로 stack_C 에 놓으면 닿지 않는다."""
+    p = planner()
+    assert not p.place_reachable('plate', [117.0, 299.0], False, [480.0, -477.0], extra_z=60.0)
+    assert p.place_reachable('plate', [450.0, -150.0], False, [480.0, -477.0], extra_z=60.0)
+    from assist_arm.execution.table_planner import BLOCKED
+    storage = {'stack_A': [], 'stack_B': [], 'stack_C': [], **{f'U{i}': [] for i in range(1, 7)}}
+    plate = {'id': 1, 'cls': 'plate', 'xyz': [117.0, 299.0, 0.0], 'fill': 0.0}
+    r = p.next_action([plate], storage, {1: {'xy': [340.0, 80.0]}}, mode='clear')
+    assert r.status == BLOCKED or r.action.dst != 'stack_C'
