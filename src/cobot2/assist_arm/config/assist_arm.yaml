@@ -145,7 +145,7 @@ task_manager:
     dry_run: false
     verify_contained_emulator: false  # 검증 스크립트만 사용. loopback 가상 하드웨어 URDF를 확인한다.
     use_planner: true         # v2.2: 정리·세팅을 table_planner + 실행기로 (false = 예전 방식: 가까운 순서·고정 정리 자리)
-    planner_mode: rl          # rl(검증 정책 policies/task3f_s82.npz) | expose_rule(예비) | rule
+    planner_mode: rl          # rl(검증 정책 policies/task3g_A_s95.npz) | expose_rule(예비) | rule
     planner_policy_path: ''   # 비우면 패키지 기본 정책. rl 에서 다른 .npz 를 쓸 때만 지정
     dry_fake_detections: true
     enable_bring_dish: true

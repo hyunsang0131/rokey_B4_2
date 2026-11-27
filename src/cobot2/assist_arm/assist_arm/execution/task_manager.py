@@ -59,7 +59,7 @@ def has_loopback_virtual_hardware(description):
                {'mode': 'virtual', 'host': '127.0.0.1', 'rt_host': '127.0.0.1'}.items())
 
 
-DEFAULT_POLICY = 'task3f_s82.npz'
+DEFAULT_POLICY = 'task3g_A_s95.npz'      # 3g A (이전 기본: task3f_s82.npz)
 
 
 def default_policy_path():

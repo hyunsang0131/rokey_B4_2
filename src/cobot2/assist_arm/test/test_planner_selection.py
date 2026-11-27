@@ -25,7 +25,7 @@ def test_packaged_policy_matches_hash_and_loads():
     expected = (POLICIES / f'{DEFAULT_POLICY}.sha256').read_text().split()[0]
     assert hashlib.sha256(path.read_bytes()).hexdigest() == expected
     policy = NumpyPolicy(path)
-    assert policy.version == 4 and policy.K == 32
+    assert policy.version == 5 and policy.K == 48           # 3g A (특징 v5)
     assert Path(default_policy_path()).name == DEFAULT_POLICY
 
 

@@ -17,7 +17,7 @@ nudge:                               # 3g 밀기 (RL 후보·실행기). 실물 
   push_height_ratio: 0.5             # 테두리 높이의 이 비율에서 민다
   push_speed_mms: 20.0
   force_limit_n: 15.0
-set_clear_obstacles: false           # 3g: 세팅 자리 칸을 막은 물체를 치우는 후보 (3g 정책 배포 시 true)      # 이동 전 제자리 상승 기준: 손끝이 지지면 위 이 높이 미만일 때만 이 높이까지 올림 (그릇 58, 놓은 뒤 접근점 ≥ 126)
+set_clear_obstacles: true            # 3g: 세팅 자리 칸을 막은 물체를 먼저 치움 (3g A 정책 배포, 학습 조건과 같게)      # 이동 전 제자리 상승 기준: 손끝이 지지면 위 이 높이 미만일 때만 이 높이까지 올림 (그릇 58, 놓은 뒤 접근점 ≥ 126)
 surface_contact_tcp_z_mm: {table: 64.2, shelf: 61.0}  # 닫힌 손끝을 댄 TCP 실측값, 가드 기준
 shelf_bounds_xy_mm: {min: [-78.0, -627.0], max: [925.0, -328.0]}
 place_orientation: [0.0, 180.0, 0.0] # 기본: 그리퍼 수직 아래

@@ -22,9 +22,9 @@ def planner(nudge=True, obstacles=True):
     return TablePlanner(layout, LAYOUT['planner_workspace'])
 
 
-def test_runtime_defaults_keep_nudge_and_obstacles_off():
+def test_runtime_defaults_match_3g_A_training():
     assert LAYOUT['nudge']['enabled'] is False and LAYOUT['nudge']['calibrated'] is False
-    assert LAYOUT['set_clear_obstacles'] is False
+    assert LAYOUT['set_clear_obstacles'] is True           # 3g A 배포: 학습 조건(장애물 치우기 켬, 밀기 끔)과 같게
 
 
 def test_blocked_bowl_gets_safe_nudge_candidates_only_when_enabled():

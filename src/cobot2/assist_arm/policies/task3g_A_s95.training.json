@@ -1,0 +1,281 @@
+{
+ "pure_rl": true,
+ "init": "scratch",
+ "imitation_episodes": 0,
+ "seed": 95,
+ "requested_steps": 1499136,
+ "actual_steps": 1499136,
+ "stage": "g",
+ "variant": "A",
+ "feature_version": 5,
+ "hyperparameters": {
+  "learning_rate": 0.001,
+  "n_steps": 1024,
+  "batch_size": 256,
+  "n_epochs": 5,
+  "gamma": 0.99,
+  "gae_lambda": 0.95,
+  "ent_coef": 0.01,
+  "clip_range": 0.2
+ },
+ "prior_strength": 0.12,
+ "scene_proportions": {
+  "demo_inventory": 0.24,
+  "contained": 0.15,
+  "mixed_partial": 0.12,
+  "original": 0.09,
+  "exceptions": 0.3,
+  "exceptions_set": 0.1
+ },
+ "validation_seeds": {
+  "demo_inventory": [
+   131000,
+   131319
+  ],
+  "mixed_partial": [
+   132000,
+   132319
+  ],
+  "contained": [
+   133000,
+   133319
+  ],
+  "exceptions": [
+   134000,
+   134639
+  ],
+  "exceptions_set": [
+   135000,
+   135319
+  ]
+ },
+ "validation_interval": 65536,
+ "reward": {
+  "action": -1.0,
+  "distance_m": -1.0,
+  "relocate": -2.0,
+  "burial": -1.0,
+  "blocked": -20.0,
+  "complete": 20.0,
+  "clear_temp": -0.35,
+  "nudge_extra": -0.2,
+  "nudge_short": -1.0
+ },
+ "selected": {
+  "steps": 589824,
+  "score": [
+   true,
+   3,
+   true,
+   true,
+   846,
+   -9.995271867612294
+  ],
+  "checks": {
+   "G1_normal": true,
+   "G2_exceptions": true,
+   "G3_shield": true
+  },
+  "intervals": {
+   "normal": {
+    "demo_inventory": {
+     "completion": [
+      0.0,
+      0.0
+     ],
+     "actions": [
+      0.0,
+      0.0
+     ]
+    },
+    "mixed_partial": {
+     "completion": [
+      0.0,
+      0.0
+     ],
+     "actions": [
+      -0.10981077374394366,
+      -0.04018922625605633
+     ]
+    },
+    "contained": {
+     "completion": [
+      0.0,
+      0.0
+     ],
+     "actions": [
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "exceptions": {
+    "completion": [
+     0.004722288275505501,
+     0.018194378391161163
+    ],
+    "actions": [
+     -0.25888284002733847,
+     -0.2009973994936196
+    ]
+   }
+  }
+ },
+ "validation_summary": [
+  {
+   "steps": 65536,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 131072,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 196608,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 262144,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 327680,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 393216,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 458752,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 524288,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 589824,
+   "passed": 3,
+   "failed": []
+  },
+  {
+   "steps": 655360,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 720896,
+   "passed": 3,
+   "failed": []
+  },
+  {
+   "steps": 786432,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 851968,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 917504,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 983040,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 1048576,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 1114112,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 1179648,
+   "passed": 3,
+   "failed": []
+  },
+  {
+   "steps": 1245184,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 1310720,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 1376256,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 1441792,
+   "passed": 2,
+   "failed": [
+    "G1_normal"
+   ]
+  },
+  {
+   "steps": 1499136,
+   "passed": 3,
+   "failed": []
+  }
+ ],
+ "source": "~/data/assist_arm/rl/task3g-A-s95 (원본 training.json 전체는 저장소 밖)",
+ "final_evaluation": "docs/RL_RESULTS_2026-11-28_3g.md, ~/data/assist_arm/rl/task3g-final-evaluation.json"
+}
