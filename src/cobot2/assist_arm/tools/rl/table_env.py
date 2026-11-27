@@ -10,7 +10,8 @@ import yaml
 from gymnasium import spaces
 
 from assist_arm.execution.planner_features import (
-    DEFAULT_K, DISTANCE_MM, FEATURE_VERSION, TASK3E_FEATURE_VERSION, action_distance, candidate_width, global_width, encode,
+    DEFAULT_K, DISTANCE_MM, FEATURE_VERSION, TASK3E_FEATURE_VERSION, TASK3G_FEATURE_VERSION, TASK3G_K, action_distance,
+    candidate_width, global_width, encode,
 )
 from assist_arm.execution.table_planner import (
     ACT, BLOCKED, BOWL_TYPES, DONE, SEAT_DONE, EMPTY, History, PlanResult, TablePlanner, seat_slots, temp_slot_gap,
@@ -32,6 +33,13 @@ TASK3C_PROPORTIONS = {'contained': 0.4, 'mixed_partial': 0.3, 'original': 0.3}
 # 재고에 없는 컵·종류 미상 그릇의 no_space 였음 (CLAUDE_REVIEW 3e 최종 검토).
 TASK3F_PROPORTIONS = {'demo_inventory': 0.40, 'contained': 0.25, 'mixed_partial': 0.20, 'original': 0.15}
 DEMO_INVENTORY = {'soup_bowl': 3, 'rice_bowl': 3, 'spoon': 3, 'fork': 3, 'plate': 1}
+# 작업 3g: 3f 분포 60% + 예외 40% (정리→세팅 예외 30, 세팅 자리 장애물 10)
+TASK3G_PROPORTIONS = {'demo_inventory': 0.24, 'contained': 0.15, 'mixed_partial': 0.12, 'original': 0.09,
+                      'exceptions': 0.30, 'exceptions_set': 0.10}
+NUDGE_EXTRA_COST = 0.2       # 밀기 1회 = 동작 −1 + 이만큼 (시간·위험)
+NUDGE_SHORT_COST = 1.0       # 덜 밀림(5%)
+NUDGE_SHORT_PROB = 0.05
+NUDGE_NOISE_MM = 5.0
 CONTAINED_SEATS = ((600.0, -170.0), (600.0, 230.0))
 SEAT_JITTER_MM = 24.0
 ITEM_JITTER_MM = 9.0
@@ -42,18 +50,27 @@ class TableEnv(gym.Env):
     rule_ordered_candidates = True
     max_phase_actions = MAX_PHASE_ACTIONS
 
-    def __init__(self, layout=None, K=DEFAULT_K, scenario='original', feature_version=None,
-                 clear_temp_cost=0.0):
+    def __init__(self, layout=None, K=None, scenario='original', feature_version=None,
+                 clear_temp_cost=0.0, variant=None):
         if layout is None:
             layout = yaml.safe_load(LAYOUT_PATH.read_text())
+        if variant is not None:                       # 3g: 'A' 밀기 없음, 'B' 밀기 포함. 둘 다 자리 장애물 치우기
+            if variant not in ('A', 'B'):
+                raise ValueError(variant)
+            layout = dict(layout, nudge=dict(layout.get('nudge') or {}, enabled=variant == 'B'),
+                          set_clear_obstacles=True)
+        self.variant = variant
         self.layout = layout
+        if K is None:
+            K = TASK3G_K if feature_version == TASK3G_FEATURE_VERSION else DEFAULT_K
         self.K = K
         self.planner = TablePlanner(layout, layout['planner_workspace'], policy=self)
         default_version = TASK3E_FEATURE_VERSION if self.planner.fixed_utensil_slots else FEATURE_VERSION
         self.feature_version = default_version if feature_version is None else feature_version
         self.clear_temp_cost = clear_temp_cost
         if scenario not in ('original', 'mixed_partial', 'training_3b', 'training_3c', 'training_3f', 'contained',
-                             'ood_full', 'ood_inventory', 'ood_small', 'contained_demo', 'demo_inventory'):
+                             'ood_full', 'ood_inventory', 'ood_small', 'contained_demo', 'demo_inventory',
+                             'training_3g', 'exceptions', 'exceptions_set'):
             raise ValueError(f'Unknown scenario: {scenario}')
         self.scenario = scenario
         self.action_space = spaces.Discrete(K)
@@ -301,6 +318,101 @@ class TableEnv(gym.Env):
                 self._put_in_home(stock, kind)
         self.storage = {slot: items for slot, items in stock.items() if items}
 
+    # ------------------------------------------------------------------ 3g 예외 장면
+    def _fits(self, allowed=()):
+        """식탁 위 검출끼리 외곽이 겹치지 않는지(허용된 포갬 쌍 제외), 식탁 가장자리 안인지."""
+        dets = self.detections
+        edge = self.layout.get('table_edge_y_mm', -324.0)
+        for i, a in enumerate(dets):
+            ra = self.planner.footprint_radius(a['cls'])
+            if a['cls'] not in ('spoon', 'fork') and a['xyz'][1] - ra < edge:
+                return False
+            for b in dets[i + 1:]:
+                if {a['id'], b['id']} in allowed:
+                    continue
+                if a['cls'] in ('spoon', 'fork') or b['cls'] in ('spoon', 'fork'):
+                    continue                           # 수저는 그릇 안·옆에 걸칠 수 있음
+                gap = float(np.linalg.norm(np.subtract(a['xyz'][:2], b['xyz'][:2]))) - ra \
+                    - self.planner.footprint_radius(b['cls'])
+                if gap < -2.0:
+                    return False
+        return True
+
+    def _exceptions_scene(self):
+        """식사 뒤 정리→세팅. 위치 크게 변동(E1), 포갬(E2), 파지점 틈 부족(E3), 컵(E7) 중 1~3가지."""
+        rng = self.np_random
+        self._demo_inventory_scene()
+        dets = list(self.objects.values())
+        bowls = [d for d in dets if d['cls'] in (RICE, SOUP)]
+        plates = [d for d in dets if d['cls'] == 'plate']
+        kinds = [k for k in ('shift', 'stack', 'tight', 'cup') if rng.random() < 0.5] or ['shift']
+        allowed = set()
+        if 'shift' in kinds:
+            sigma = float(rng.uniform(40.0, 100.0))
+            for d in dets:                             # 사람이 식기를 손 닿는 범위 밖으로 멀리 밀지는 않는다고 본다
+                for _ in range(6):
+                    moved = [float(v + rng.normal(0, sigma)) for v in d['xyz'][:2]]
+                    if self.planner.reachable(moved, d['cls']):
+                        d['xyz'][:2] = moved
+                        break
+            if len(bowls) >= 2 and rng.random() < 0.2:
+                a, b = rng.choice(len(bowls), 2, replace=False)
+                bowls[a]['xyz'][:2], bowls[b]['xyz'][:2] = list(bowls[b]['xyz'][:2]), list(bowls[a]['xyz'][:2])
+        if 'stack' in kinds:
+            pairs = [(t, u) for t in bowls for u in bowls + plates if t is not u
+                     and (u['cls'] == 'plate' or (t['cls'], u['cls']) in ((RICE, SOUP), (SOUP, RICE), (RICE, RICE)))]
+            if pairs:
+                top, bottom = pairs[int(rng.integers(len(pairs)))]
+                off = rng.uniform(-6, 6, 2) if bottom['cls'] != 'plate' else rng.uniform(-30, 30, 2)
+                top['xyz'][:2] = [float(v + o) for v, o in zip(bottom['xyz'][:2], off)]
+                known = rng.random() < 0.8
+                top['xyz'][2] = 30.0 if known else 0.0
+                bottom['xyz'][2] = 0.0
+                allowed.add(frozenset((top['id'], bottom['id'])))
+                for d in dets:                         # 위 그릇에 담겨 있던 수저도 같이 따라감
+                    if d['cls'] in ('spoon', 'fork') and np.linalg.norm(np.subtract(d['xyz'][:2], bottom['xyz'][:2])) < 15:
+                        d['xyz'][:2] = [float(v + 40) for v in d['xyz'][:2]]
+        if 'tight' in kinds:
+            dishes = [d for d in bowls + plates]
+            if dishes:
+                target = dishes[int(rng.integers(len(dishes)))]
+                c = np.asarray(target['xyz'][:2], float)
+                grip = self.planner._grip_points(target['cls'], c)[0]
+                movers = [d for d in dets if d is not target and d['cls'] in ('spoon', 'fork', RICE, SOUP)]
+                if movers:
+                    m = movers[int(rng.integers(len(movers)))]
+                    toward = grip - c
+                    toward = toward / (np.linalg.norm(toward) + 1e-9)
+                    side = np.array([-toward[1], toward[0]]) * float(rng.uniform(-40, 40))
+                    gap = float(rng.uniform(0.0, 15.0))
+                    rm = self.planner.footprint_radius(m['cls']) if m['cls'] not in ('spoon', 'fork') else 20.0
+                    m['xyz'][:2] = (grip + toward * (rm + gap) + side).tolist()
+        if 'cup' in kinds:
+            for _ in range(10):
+                xy = rng.uniform((300, -250), (650, 300))
+                if all(np.linalg.norm(xy - np.asarray(d['xyz'][:2])) > 120 for d in dets):
+                    i = len(self.objects)
+                    self.objects[f'cup{i}'] = {'id': f'cup{i}', 'cls': 'cup', 'xyz': [float(xy[0]), float(xy[1]), 0.0],
+                                               'fill': 0.0}
+                    break
+        return self._fits({frozenset(p) for p in allowed})
+
+    def _exceptions_set_scene(self):
+        """세팅 시작 때 자리 칸을 막은 물체(E6): 다른 종류 그릇·컵·수저 1~2개."""
+        rng = self.np_random
+        self._mixed_partial(None)
+        slots = [(k, item, xy) for k, item, xy in self.planner.table_slots(self.seats) if xy is not None]
+        if not slots:
+            return False
+        for _ in range(int(rng.integers(1, 3))):
+            k, item, xy = slots[int(rng.integers(len(slots)))]
+            cls = str(rng.choice(('cup', 'spoon', 'fork', RICE if item != RICE else SOUP)))
+            i = len(self.objects)
+            self.objects[f'obs{i}'] = {'id': f'obs{i}', 'cls': cls,
+                                       'xyz': [float(xy[0] + rng.uniform(-15, 15)), float(xy[1] + rng.uniform(-15, 15)), 0.0],
+                                       'fill': 0.0}
+        return self._fits()
+
     def _small_clear(self):
         rng = self.np_random
         self.seats = {}
@@ -335,10 +447,23 @@ class TableEnv(gym.Env):
                 if roll < acc:
                     scenario = name
                     break
-        mixed = scenario == 'mixed_partial'
+        if scenario == 'training_3g':
+            roll, acc = self.np_random.random(), 0.0
+            for name, share in TASK3G_PROPORTIONS.items():
+                acc += share
+                if roll < acc:
+                    scenario = name
+                    break
+        mixed = scenario in ('mixed_partial', 'exceptions_set')
         self.clear_only = scenario in ('ood_small', 'contained_demo')
         for _ in range(100):
-            if mixed:
+            if scenario == 'exceptions':
+                if not self._exceptions_scene():
+                    continue
+            elif scenario == 'exceptions_set':
+                if not self._exceptions_set_scene():
+                    continue
+            elif mixed:
                 self._mixed_partial(demo_seat)
             elif scenario == 'original':
                 self._sample_scene()
@@ -362,6 +487,9 @@ class TableEnv(gym.Env):
             self.terminated = False
             self.actions = self.relocates = self.buried_depth = 0
             self.clear_temp = 0
+            self.nudges = 0
+            self.nudge_short = False
+            self.shield_violations = 0
             temp_slots = self.planner.storage.get('temp_slots') or {}
             self.initial_temp_stock = {slot: [slot in temp_slots] * len(stock)
                                        for slot, stock in self.storage.items()}
@@ -398,6 +526,15 @@ class TableEnv(gym.Env):
     def _apply(self, action):
         # Mirror Executor._after_pick/_after_place for a successful pick and place.
         self.history.picked.append((action.item, list(action.src_xy)))
+        if action.kind == 'nudge':                     # 3g: 들지 않고 밀기. 거리 오차, 5% 덜 밀림
+            det = self.objects[action.det['id']]
+            u = np.asarray(action.nudge_vec, float)
+            short = self.np_random.random() < NUDGE_SHORT_PROB
+            mm = action.nudge_mm * (0.5 if short else 1.0) + float(self.np_random.normal(0.0, NUDGE_NOISE_MM))
+            det['xyz'][:2] = (np.asarray(det['xyz'][:2], float) + mm * u).tolist()
+            self.nudge_short = short
+            self.nudges += 1
+            return
         if action.det is None:
             source = self.storage[action.src]
             assert source[-1] == action.item
@@ -411,6 +548,8 @@ class TableEnv(gym.Env):
             self.objects.pop(det_id)
             was_in_temp = det_id in self.initial_temp_detections
             self.initial_temp_detections.discard(det_id)
+            if self.mode == 'set_table':               # 3g E6: 세팅 중 자리 장애물을 치움 → 다시 관찰
+                self.set_dets = self.detections
         if action.dst_site in ('stack', 'holder', 'temp'):
             self.storage.setdefault(action.dst, []).append(action.item)
             self.initial_temp_stock.setdefault(action.dst, []).append(was_in_temp)
@@ -455,6 +594,7 @@ class TableEnv(gym.Env):
 
     def _info(self):
         return dict(mode=self.mode, status=dict(self.phase_status), actions=self.actions, relocates=self.relocates,
+                    nudges=getattr(self, 'nudges', 0), shield_violations=getattr(self, 'shield_violations', 0),
                     distance_mm=self.distance_mm, buried_depth=self.buried_depth, policy_calls=self.policy_calls,
                     truncated_states=self.truncation_states, dropped_candidates=self.dropped_candidates,
                     **self.temp_metrics())
@@ -471,8 +611,24 @@ class TableEnv(gym.Env):
 
         return self.step_action(self.candidates[action])
 
+    def _audit_shield(self, action):
+        """3g G3: 쉴드가 막아야 할 행동이 실제로 실행되는지 센다(설계상 0이어야 함)."""
+        if action.det is None:
+            return 0
+        dets = self.detections
+        under, unknown = self.planner.dish_stacks(dets)
+        bad = action.kind != 'nudge' and any(d is action.det or d.get('id') == action.det.get('id')
+                                             for d in dets if id(d) in under | unknown)
+        if action.kind == 'nudge':
+            c = np.asarray(action.src_xy, float)
+            radial = c / (np.linalg.norm(c) + 1e-9)
+            bad = bad or float(np.dot(np.asarray(action.nudge_vec, float), radial)) > \
+                float(self.planner.nudge_cfg.get('outward_max_dot', 0.3)) + 1e-9
+        return int(bool(bad))
+
     def step_action(self, selected):
         """Apply a candidate selected by a comparison planner that sees the full list."""
+        self.shield_violations += self._audit_shield(selected)
         distance = action_distance(selected)
         relocated = selected.kind == 'relocate'
         self._apply(selected)
@@ -483,6 +639,8 @@ class TableEnv(gym.Env):
         reward = -ACTION_COST - distance / DISTANCE_MM - RELOCATE_COST * relocated
         if self.mode == 'clear' and selected.dst_site == 'temp' and not relocated:
             reward -= self.clear_temp_cost
+        if selected.kind == 'nudge':
+            reward -= NUDGE_EXTRA_COST + NUDGE_SHORT_COST * self.nudge_short
         result = self._plan() if self.phase_actions < self.max_phase_actions else PlanResult(BLOCKED, reason='max_steps')
         if self.mode == 'clear' and result.status != ACT and not self.clear_only:
             self.phase_status['clear'] = result.status

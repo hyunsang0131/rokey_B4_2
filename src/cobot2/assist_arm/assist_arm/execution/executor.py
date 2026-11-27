@@ -121,6 +121,8 @@ class Executor:
     # ------------------------------------------------------------------ 한 동작 = 집기 + 놓기
     def execute(self, a):
         tm = self.tm
+        if a.kind == 'nudge':
+            return self._nudge(a)
         tm.state_note(self.mode.upper(), f'{a.item}: {a.src} → {a.dst}')
         place_z_offset = _loc_z(tm, a.dst)
         if a.dst_site == 'stack':
@@ -161,6 +163,22 @@ class Executor:
             raise
         self._log(skill, a, a.dst, t0=t1)
         self._after_place(a)
+
+    def _nudge(self, a):
+        """3g: 식기를 a.nudge_vec 방향으로 a.nudge_mm 밀어 테두리 파지 틈을 만든다. 들지 않으므로 재고는 그대로."""
+        tm = self.tm
+        tm.state_note(self.mode.upper(), f'{a.item}: 밀기 {a.nudge_mm:.0f} mm')
+        xyz = np.array(a.det['xyz'], float)
+        t0 = time.monotonic()
+        try:
+            tm.nudge(a.item, xyz, a.nudge_vec, a.nudge_mm)
+        except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+            self._log('nudge', a, 'nudge', success=False, code=_error_code(e), t0=t0)
+            raise
+        self._log('nudge', a, 'nudge', t0=t0)
+        self.history.picked.append((a.item, list(xyz[:2])))      # 원래 자리에서 사라진 것을 '없어짐'으로 보지 않게
+        if a.det.get('id') is not None:
+            tm.dry_relocations[a.det['id']] = [*a.dst_xy, a.det['xyz'][2]]
 
     def _after_pick(self, a, xyz):
         """물체가 출발지를 떠났을 때의 기록 (재고·가짜 검출)"""
@@ -232,6 +250,8 @@ class Executor:
                     self.execute(res.action)
                     self.n_ok += 1
                     self.n_fail = 0
+                    if self.mode == 'set_table' and res.action.det is not None:
+                        set_dets = None                # 자리 장애물을 치웠으면 식탁을 다시 본다 (3g)
                 except TaskFailed as e:
                     self.n_fail += 1
                     tm.say('잘 안 됐어요. 다시 볼게요')

@@ -11,7 +11,11 @@ FEATURE_VERSION = 1
 TASK3B_FEATURE_VERSION = 2
 TASK3C_FEATURE_VERSION = 3
 TASK3E_FEATURE_VERSION = 4
-SUPPORTED_FEATURE_VERSIONS = (FEATURE_VERSION, TASK3B_FEATURE_VERSION, TASK3C_FEATURE_VERSION, TASK3E_FEATURE_VERSION)
+TASK3G_FEATURE_VERSION = 5     # 3g: 밀기·포갬 위·자리 장애물 열 8개, K=48
+TASK3G_K = 48
+SUPPORTED_FEATURE_VERSIONS = (FEATURE_VERSION, TASK3B_FEATURE_VERSION, TASK3C_FEATURE_VERSION, TASK3E_FEATURE_VERSION,
+                              TASK3G_FEATURE_VERSION)
+TASK3G_EXTRA = 8
 DISTANCE_MM = 1000.0
 HEIGHT_MM = 100.0
 COUNT_SCALE = 4.0
@@ -33,7 +37,7 @@ CANDIDATE_WIDTH = N_ITEMS + 4 + N_DEST + 6
 
 
 def _site_groups(version):
-    return TASK3E_SITE_GROUPS if version == TASK3E_FEATURE_VERSION else SITE_GROUPS
+    return TASK3E_SITE_GROUPS if version >= TASK3E_FEATURE_VERSION else SITE_GROUPS
 
 
 def global_width(version):
@@ -51,6 +55,8 @@ def candidate_width(version):
     if version == TASK3E_FEATURE_VERSION:
         slots = sum(capacity for _, capacity in TASK3E_SITE_GROUPS)
         return candidate_width(TASK3C_FEATURE_VERSION) + 2 * (slots - N_STORAGE)
+    if version == TASK3G_FEATURE_VERSION:
+        return candidate_width(TASK3E_FEATURE_VERSION) + TASK3G_EXTRA
     raise ValueError(f'지원하지 않는 특징 버전: {version}')
 
 
@@ -136,7 +142,7 @@ def encode(obs, cands, K=DEFAULT_K, *, version=FEATURE_VERSION):
         height = 0.0
         if action.dst_site == 'stack':
             destination_stock = storage.get(action.dst, ())
-            if version == TASK3E_FEATURE_VERSION and destination_stock:
+            if version >= TASK3E_FEATURE_VERSION and destination_stock:
                 stack = [*destination_stock, action.item]
                 height = sum(heights.get(above, {}).get(below, 0.0) for below, above in zip(stack, stack[1:]))
             else:
@@ -156,5 +162,15 @@ def encode(obs, cands, K=DEFAULT_K, *, version=FEATURE_VERSION):
                 row[base_width + storage_width] = needed[next_item] > int(consumed)
         if version >= TASK3C_FEATURE_VERSION:
             count = action.contained_count
-            row[-3:] = count == 1, bool(action.contained_in), max(0, count - 1) / 2.0
+            end = candidate_width(min(version, TASK3E_FEATURE_VERSION))
+            row[end - 3:end] = count == 1, bool(action.contained_in), max(0, count - 1) / 2.0
+        if version >= TASK3G_FEATURE_VERSION:
+            end = candidate_width(TASK3E_FEATURE_VERSION)
+            nudge = action.kind == 'nudge'
+            ux, uy = (action.nudge_vec or (0.0, 0.0)) if nudge else (0.0, 0.0)
+            clip = lambda v: float(np.clip(v, -50.0, 150.0)) / 100.0  # noqa: E731
+            row[end:end + TASK3G_EXTRA] = (
+                nudge, ux, uy, action.nudge_mm / 100.0,
+                clip(action.gap_before) if nudge else 0.0, clip(action.gap_after) if nudge else 0.0,
+                action.was_top, action.kind == 'clear_obstacle')
     return vector, mask
