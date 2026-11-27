@@ -155,6 +155,45 @@ class TablePlanner:
             return 70.0
         return float(cfg.get('footprint_radius_mm', 50.0))
 
+    def dish_stacks(self, dets):
+        """식탁 위에서 포개진 식기 쌍. 반환: (아래 식기 id 집합, 위·아래를 모르는 식기 id 집합).
+        판정: 작은 식기 중심이 큰 식기 안쪽(큰 반경 − 작은 반경/2)에 있으면 포갬으로 본다.
+        접시+그릇 → 그릇이 위. 그릇+그릇 → 검출 높이(z)가 stack_top_dz_mm 이상 높은 쪽이 위, 아니면 모름."""
+        dishes = [d for d in dets if d['cls'] in CONTAINERS]
+        dz_min = float(self.layout.get('stack_top_dz_mm', 5.0))
+        under, unknown = set(), set()
+        for i, a in enumerate(dishes):
+            for b in dishes[i + 1:]:
+                ra, rb = self.footprint_radius(a['cls']), self.footprint_radius(b['cls'])
+                dist = float(np.linalg.norm(_xy(a) - _xy(b)))
+                if dist + 0.5 * min(ra, rb) >= max(ra, rb):
+                    continue
+                if (a['cls'] == 'plate') != (b['cls'] == 'plate'):
+                    under.add(id(a if a['cls'] == 'plate' else b))
+                    continue
+                za, zb = float(a['xyz'][2]), float(b['xyz'][2])
+                if abs(za - zb) >= dz_min:
+                    under.add(id(a if za < zb else b))
+                else:
+                    unknown.update((id(a), id(b)))
+        return under, unknown
+
+    def grip_blocked(self, det, item, dets, exclude=()):
+        """식탁 위 테두리 식기를 실행기와 같은 쪽(베이스 쪽 테두리)에서 집을 때, 그 파지점과 이웃 물체
+        외곽 사이가 grip_clearance_mm 보다 좁으면 True. 같은 그릇 안 수저 등 exclude 는 제외."""
+        rim = self._item_cfg(item).get('rim')
+        if not rim:
+            return False
+        point = self._grip_points(item, _xy(det))[0]
+        need = float(self.layout.get('grip_clearance_mm', 20.0))
+        for other in dets:
+            if other is det or id(other) in exclude:
+                continue
+            gap = float(np.linalg.norm(_xy(other) - point)) - self.footprint_radius(other['cls'])
+            if gap < need:
+                return True
+        return False
+
     def containment(self, dets):
         """Map the detected utensil to its nearest containing dish in this observation."""
         dishes = [d for d in dets if d['cls'] in CONTAINERS]
@@ -448,10 +487,29 @@ class TablePlanner:
         if not allow_contained and any(id(d) in links or id(d) in counts for d, _ in targets):
             return PlanResult(BLOCKED, reason=CONTAINED_UNCALIBRATED)
         cands, why = [], []
+        under, unknown = self.dish_stacks(dets if clear_context is None else clear_context)
+        inside = {}
+        for utensil_id, dish in links.items():
+            inside.setdefault(id(dish), set()).add(utensil_id)
+        everything = dets if clear_context is None else clear_context
         for d, k in targets:
             item = self.classify(d, seats)
             if id(d) in counts:
                 why.append(f'{item}:contains_utensil')
+                continue
+            # 쉴드(3f+): 위에 식기가 얹힌 식기·위아래를 모르는 포갬·손가락 틈 없는 테두리는 집지 않는다
+            if id(d) in under:
+                why.append(f'{item}:under_dish')
+                continue
+            if id(d) in unknown:
+                why.append(f'{item}:stacked_unknown')
+                continue
+            stacked_with = {id(o) for o in everything if o is not d and o['cls'] in CONTAINERS
+                            and float(np.linalg.norm(_xy(o) - _xy(d))) + 0.5 * min(self.footprint_radius(o['cls']),
+                                                                                  self.footprint_radius(d['cls']))
+                            < max(self.footprint_radius(o['cls']), self.footprint_radius(d['cls']))}
+            if self.grip_blocked(d, item, everything, exclude=inside.get(id(d), set()) | stacked_with):
+                why.append(f'{item}:no_grip_clearance')
                 continue
             failure = self.reach_failure(_xy(d), item)
             if failure:
