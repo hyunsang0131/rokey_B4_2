@@ -457,6 +457,39 @@ class RobotIO:
         yaw = -np.rad2deg(np.arctan2(offset[1], offset[0])) % 180.0
         return offset, [0.0, 180.0, float(yaw)]
 
+    def nudge(self, item, xyz, vec, mm):
+        """3g 밀기: 그리퍼를 닫고 식기 반대편 옆면(테두리 높이의 절반)에 내려가 vec 방향으로 mm 만큼 저속 직선 이동.
+        nudge.calibrated 가 아니면 실물에서는 하지 않는다(가상·dry_run 은 허용). 힘 상한을 넘으면 멈춤."""
+        cfg = self.layout.get('nudge') or {}
+        if self.dr is not None and not cfg.get('calibrated', False) and not getattr(self, 'nudge_virtual_ok', False):
+            raise TaskFailed('밀기 동작이 아직 실물 보정되지 않았어요. 그릇을 조금 벌려 주세요')
+        c = self.item_cfg(item)
+        rim = c.get('rim') or {}
+        radius = float(rim['radius_mm']) if rim else 20.0          # 수저 등은 손잡이 중앙을 민다
+        u = np.asarray(vec, dtype=float)
+        u = u / (np.linalg.norm(u) + 1e-9)
+        contact = np.asarray(xyz[:2], dtype=float) - (radius + float(cfg.get('contact_standoff_mm', 15.0))) * u
+        tip = self.table_z + (float(rim['height_mm']) * float(cfg.get('push_height_ratio', 0.5)) if rim
+                              else float(c.get('grasp_z', 6.0)))
+        z = self.tcp_z_for_tip(tip)
+        yaw = float(np.rad2deg(np.arctan2(u[1], u[0]))) % 180.0      # 닫힌 손가락 면이 밀 방향과 수직
+        low = [*contact, z, 0.0, 180.0, yaw]
+        pre = [*contact, z + float(c.get('pre_lift', 120.0)), 0.0, 180.0, yaw]
+        end = [*(contact + float(mm) * u), z, 0.0, 180.0, yaw]
+        self.grip(True)
+        self.move_approach(pre, low, self.speed('speed_free_mms'))
+        self.movel(low, self.speed('speed_final_approach_mms'))
+        limit = float(cfg.get('force_limit_n', 15.0))
+        if self.dr is not None and hasattr(self, 'tool_force'):
+            before = float(np.linalg.norm(self.tool_force()))
+            self.movel(end, float(cfg.get('push_speed_mms', 20.0)))
+            if float(np.linalg.norm(self.tool_force())) - before > limit:
+                self.movel(low, self.speed('speed_final_approach_mms'))
+                raise TaskFailed('미는 중 힘이 너무 커서 멈췄어요')
+        else:
+            self.movel(end, float(cfg.get('push_speed_mms', 20.0)))
+        self.movel([*end[:2], pre[2], 0.0, 180.0, yaw], self.speed('speed_free_mms'))
+
     def pick(self, item, xyz, z_offset=0.0):
         """xyz: 베이스 좌표(물체 중심 또는 위 표면). 아이템별 grasp_z(테이블 기준) / pre_lift 사용.
         z_offset: 보관 더미 맨 위에서 꺼낼 때 (아래 개수 × 포갬 높이, mm) — v2.2 실행기"""

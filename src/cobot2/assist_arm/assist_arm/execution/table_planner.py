@@ -51,6 +51,12 @@ class Action:
     contained_in: str = ''
     contained_count: int = 0
     pick_z_offset: float = 0.0
+    # 3g: 밀기(kind='nudge')·포갬 위 식기·자리 장애물 치우기(kind='clear_obstacle')
+    nudge_vec: tuple = ()
+    nudge_mm: float = 0.0
+    gap_before: float = 0.0
+    gap_after: float = 0.0
+    was_top: bool = False
 
 
 @dataclass
@@ -128,6 +134,8 @@ class TablePlanner:
         self.clear_classes = list(layout.get('clear_classes', default_classes))
         self.workspace = workspace
         self.reach_model = layout.get('reach_model')
+        self.nudge_cfg = dict(layout.get('nudge') or {})
+        self.allow_nudge = bool(self.nudge_cfg.get('enabled', False))
         self.policy = policy
         self.vanish_mm = 50.0
         self.contain_radius = CONTAIN_RADIUS | layout.get('contain_radius_mm', {})
@@ -162,6 +170,7 @@ class TablePlanner:
         dishes = [d for d in dets if d['cls'] in CONTAINERS]
         dz_min = float(self.layout.get('stack_top_dz_mm', 5.0))
         under, unknown = set(), set()
+        self._stack_tops = set()
         for i, a in enumerate(dishes):
             for b in dishes[i + 1:]:
                 ra, rb = self.footprint_radius(a['cls']), self.footprint_radius(b['cls'])
@@ -170,13 +179,92 @@ class TablePlanner:
                     continue
                 if (a['cls'] == 'plate') != (b['cls'] == 'plate'):
                     under.add(id(a if a['cls'] == 'plate' else b))
+                    self._stack_tops.add(id(b if a['cls'] == 'plate' else a))
                     continue
                 za, zb = float(a['xyz'][2]), float(b['xyz'][2])
                 if abs(za - zb) >= dz_min:
                     under.add(id(a if za < zb else b))
+                    self._stack_tops.add(id(b if za < zb else a))
                 else:
                     unknown.update((id(a), id(b)))
         return under, unknown
+
+    def grip_gap(self, det, item, dets, exclude=(), center=None):
+        """베이스 쪽 테두리 파지점(center 가 주어지면 그 위치 기준)과 이웃 외곽 사이 최소 간격(mm).
+        테두리 식기가 아니면 inf."""
+        rim = self._item_cfg(item).get('rim')
+        if not rim:
+            return float('inf')
+        point = self._grip_points(item, _xy(det) if center is None else np.asarray(center, float))[0]
+        gaps = [float(np.linalg.norm(_xy(o) - point)) - self.footprint_radius(o['cls'])
+                for o in dets if o is not det and id(o) not in exclude]
+        return min(gaps, default=float('inf'))
+
+    def _push_radius(self, cls):
+        """미는 손가락 위치 계산용 반경: 테두리 식기는 실측 반경, 수저 등은 손잡이 중앙을 미는 것으로 20 mm."""
+        rim = self._item_cfg(cls).get('rim')
+        return float(rim['radius_mm']) if rim else 20.0
+
+    def nudge_options(self, det, item, dets, exclude=()):
+        """3g 밀기 후보: [(밀 물체, 단위 벡터, 거리, 밀기 전 틈, 밀기 뒤 틈)]. 막힌 식기 자신 또는 파지점을 막은
+        이웃 물체를 민다. 쉴드: 사람 쪽(바깥 반경 방향)·식탁 선반 쪽 가장자리·temp 금지 영역으로 밀지 않고,
+        밀린 뒤 다른 물체와 겹치거나 손이 닿지 않으면 제외. 미는 손가락 자리(반대편)도 비어 있고 닿아야 함.
+        담긴 수저가 있는 그릇·포갬 식기·그릇 안 수저는 밀지 않는다(호출 쪽과 아래에서 거름)."""
+        cfg = self.nudge_cfg
+        if not self.allow_nudge or not self._item_cfg(item).get('rim'):
+            return []
+        need = float(self.layout.get('grip_clearance_mm', 20.0))
+        before = self.grip_gap(det, item, dets, exclude)
+        grip = self._grip_points(item, _xy(det))[0]
+        links = self.containment(dets)
+        holders = {id(dish) for dish in links.values()}
+        movable = [det] + [o for o in dets if o is not det and id(o) not in exclude and id(o) not in links
+                           and id(o) not in holders
+                           and float(np.linalg.norm(_xy(o) - grip)) - self.footprint_radius(o['cls']) < need]
+        under, unknown = self.dish_stacks(dets)
+        edge = self.layout.get('table_edge_y_mm')
+        out = []
+        for obj in movable:
+            if id(obj) in under or id(obj) in unknown or id(obj) in getattr(self, '_stack_tops', ()):
+                continue
+            c = _xy(obj)
+            cls = obj['cls'] if obj is not det else item
+            r, rp = self.footprint_radius(cls), self._push_radius(cls)
+            radial = c / (np.linalg.norm(c) + 1e-9)
+            others = [o for o in dets if o is not obj]
+            n_dir = int(cfg.get('directions', 8))
+            for k in range(n_dir):
+                ang = 2 * np.pi * k / n_dir
+                u = np.array([np.cos(ang), np.sin(ang)])
+                if float(np.dot(u, radial)) > float(cfg.get('outward_max_dot', 0.3)):
+                    continue
+                contact = c - (rp + float(cfg.get('contact_standoff_mm', 15.0))) * u
+                if any(float(np.linalg.norm(_xy(o) - contact)) - self.footprint_radius(o['cls'])
+                       < float(cfg.get('contact_clearance_mm', 15.0)) for o in others if o is not det or obj is det):
+                    continue
+                if not self.reachable(contact, item):
+                    continue
+                for mm in cfg.get('distances_mm', [30.0, 50.0]):
+                    moved = c + float(mm) * u
+                    if edge is not None and moved[1] - (r if self._item_cfg(cls).get('rim') else 20.0) < float(edge) + 5.0:
+                        continue
+                    if not self.reachable(moved, cls) or self.intersects_table_keepout(cls, moved):
+                        continue
+                    if self._item_cfg(cls).get('rim') and any(
+                            float(np.linalg.norm(_xy(o) - p)) - r - self.footprint_radius(o['cls']) < 5.0
+                            and self._item_cfg(o['cls']).get('rim')
+                            for o in others for p in (moved, (c + moved) / 2)):
+                        continue
+                    if obj is det:
+                        after = self.grip_gap(det, item, others, center=moved)
+                    else:
+                        shifted = dict(obj, xyz=[float(moved[0]), float(moved[1]), obj['xyz'][2]])
+                        after = self.grip_gap(det, item, [shifted if o is obj else o for o in dets], exclude)
+                    if after < before + float(cfg.get('min_gap_gain_mm', 5.0)):
+                        continue
+                    out.append((obj, cls, u, float(mm), before, after))
+        out.sort(key=lambda o: (-min(o[5], need * 3), o[3]))
+        return out[:int(cfg.get('max_per_dish', 6))]
 
     def grip_blocked(self, det, item, dets, exclude=()):
         """식탁 위 테두리 식기를 실행기와 같은 쪽(베이스 쪽 테두리)에서 집을 때, 그 파지점과 이웃 물체
@@ -530,6 +618,13 @@ class TablePlanner:
                             < max(self.footprint_radius(o['cls']), self.footprint_radius(d['cls']))}
             if self.grip_blocked(d, item, everything, exclude=inside.get(id(d), set()) | stacked_with):
                 why.append(f'{item}:no_grip_clearance')
+                if not stacked_with and id(d) not in inside:
+                    for obj, cls, u, mm, before, after in self.nudge_options(d, item, everything):
+                        moved = (_xy(obj) + mm * u).tolist()
+                        cands.append(Action(item=cls, src=f'seat{k}' if k is not None else 'table',
+                                            src_xy=list(_xy(obj)), dst='nudge', dst_xy=moved, dst_site='nudge',
+                                            det=obj, kind='nudge', nudge_vec=(float(u[0]), float(u[1])),
+                                            nudge_mm=mm, gap_before=before, gap_after=after))
                 continue
             failure = self.reach_failure(_xy(d), item)
             if failure:
@@ -553,7 +648,8 @@ class TablePlanner:
                                     dst=name, dst_xy=xy, dst_site=site, dst_count=n, dst_top_type=top, det=d,
                                     contained_in=dish['cls'] if dish is not None else '',
                                     contained_count=counts[id(dish)] if dish is not None else 0,
-                                    pick_z_offset=self.contained_grasp[dish['cls']] if dish is not None else 0.0))
+                                    pick_z_offset=self.contained_grasp[dish['cls']] if dish is not None else 0.0,
+                                    was_top=id(d) in getattr(self, '_stack_tops', ())))
         if not cands:
             return PlanResult(BLOCKED, reason=';'.join(why) or 'no_action')
         obs = self._policy_obs('clear', dets, storage, seats, history)
@@ -611,12 +707,36 @@ class TablePlanner:
             out += [('center', it['item'], xy) for it in center]
         return out
 
+    def _obstacle_candidates(self, obstacles, dets, storage, seats, why):
+        """3g E6: 세팅할 자리 칸을 막은 물체를 보관 칸으로 치우는 후보 (kind='clear_obstacle').
+        정리와 같은 쉴드(담김·포갬·손가락 틈·도달)를 적용한다."""
+        out, seen = [], set()
+        if not obstacles:
+            return out
+        under, unknown = self.dish_stacks(dets)
+        links = self.containment(dets)
+        counts = Counter(id(dish) for dish in links.values())
+        for d in obstacles:
+            if id(d) in seen or d['cls'] not in self.clear_classes:
+                continue
+            seen.add(id(d))
+            item = self.classify(d, seats)
+            if id(d) in counts or id(d) in under or id(d) in unknown or id(d) in links:
+                continue
+            if self.reach_failure(_xy(d), item) or self.grip_blocked(d, item, dets):
+                continue
+            for name, site, xy, n, top in self.destinations(item, storage):
+                out.append(Action(item=item, src='table', src_xy=list(_xy(d)), dst=name, dst_xy=xy, dst_site=site,
+                                  dst_count=n, dst_top_type=top, det=d, kind='clear_obstacle'))
+        return out
+
     def seat_occupancy(self, dets, seats):
         """식탁 검출 → {(자리 번호, 템플릿 종류): 그 위치에 있는 종류}. 검출마다 가장 가까운 템플릿 위치 하나에만
         배정한다 (seat_check_radius_mm 안). 'bowl' 은 그 위치가 그릇 자리면 그 종류로 본다."""
         slots = [(k, item, np.array(xy, float)) for k, item, xy in self.table_slots(seats, rack_only=False)
                  if xy is not None]
         out = {}
+        self._occupants = {}
         for d in dets or []:
             if not slots:
                 break
@@ -627,6 +747,7 @@ class TablePlanner:
             cls = item if d['cls'] == UNKNOWN_BOWL and item in BOWL_TYPES else d['cls']
             if out.get((k, item)) != item:          # 맞는 종류가 하나라도 있으면 그것을 우선
                 out[(k, item)] = cls
+                self._occupants[(k, item)] = d
         return out
 
     def _next_set(self, dets, storage, seats, history, use_policy=True):
@@ -639,7 +760,7 @@ class TablePlanner:
         table_slots = self.table_slots(seats)
         for k, item, xy in table_slots:
             slots.setdefault(k, []).append((item, xy))
-        need, why = [], []
+        need, why, obstacles = [], [], []
         for k in order:
             for item, xy in slots.get(k, []):
                 if item not in ok or (k, item) in history.placed:
@@ -655,10 +776,17 @@ class TablePlanner:
                     continue
                 if there is not None:                # 다른 물체가 그 자리에 있음 → 위에 놓지 않음
                     why.append(f'{_slot_name(k)}:{item}:occupied_by_{there}')
+                    obstacle = getattr(self, '_occupants', {}).get((k, item))
+                    if self.layout.get('set_clear_obstacles', False) and obstacle is not None:
+                        obstacles.append(obstacle)
                     continue
                 need.append((k, item, xy))
-        if not need:
+        obstacle_cands = self._obstacle_candidates(obstacles, dets, storage, seats, why)
+        if not need and not obstacle_cands:
             return PlanResult(BLOCKED, reason=';'.join(why)) if why else PlanResult(DONE)
+        if not need:
+            obs = self._policy_obs('set_table', dets, storage, seats, history, table_slots, occupied)
+            return PlanResult(ACT, self._choose(obstacle_cands, obs, use_policy))
         if self.utensil_slots_unconfirmed({item for _, item, _ in need}, storage):
             return PlanResult(BLOCKED, reason='utensil_slots_unconfirmed')
         ranked = {}
@@ -706,8 +834,8 @@ class TablePlanner:
                 reason = ('utensil_slots_unconfirmed' if item in self.fixed_utensil_slots.values()
                           else f'{_slot_name(k)}:{item}:out_of_stock')
                 why.append(reason)
-        if not ranked:
+        if not ranked and not obstacle_cands:
             return PlanResult(BLOCKED, reason=';'.join(why))
-        cands = [action for _, action in sorted(ranked.values(), key=lambda pair: pair[0])]
+        cands = [action for _, action in sorted(ranked.values(), key=lambda pair: pair[0])] + obstacle_cands
         obs = self._policy_obs('set_table', dets, storage, seats, history, table_slots, occupied)
         return PlanResult(ACT, self._choose(cands, obs, use_policy))
