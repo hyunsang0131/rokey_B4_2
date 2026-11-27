@@ -6,7 +6,7 @@ from sb3_contrib.common.maskable.policies import MaskableActorCriticPolicy
 from torch import nn
 
 from assist_arm.execution.planner_features import (
-    FEATURE_VERSION, GLOBAL_WIDTH, TASK3B_FEATURE_VERSION, candidate_width,
+    FEATURE_VERSION, GLOBAL_WIDTH, SUPPORTED_FEATURE_VERSIONS, candidate_width,
 )
 from assist_arm.execution.planner_policy import HIDDEN
 
@@ -44,7 +44,7 @@ class CandidatePolicy(MaskableActorCriticPolicy):
         super()._build(lr_schedule)
         K = self.action_space.n
         width = (self.observation_space.shape[0] - GLOBAL_WIDTH) // K
-        version = next(v for v in (FEATURE_VERSION, TASK3B_FEATURE_VERSION) if candidate_width(v) == width)
+        version = next(v for v in SUPPORTED_FEATURE_VERSIONS if candidate_width(v) == width)
         self.action_net = CandidateActor(K, self.prior_strength, version)
         self.optimizer = self.optimizer_class(self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs)
 

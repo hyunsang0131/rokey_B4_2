@@ -64,15 +64,18 @@ def test_uncovering_move_cannot_place_on_unreachable_slot():
     assert 'rice_bowl:out_of_workspace' in result.reason
 
 
-def test_numpy_policy_ignores_masked_logits_and_records_truncation(tmp_path):
+@pytest.mark.parametrize('version', [1, 2, 3])
+def test_numpy_policy_ignores_masked_logits_and_records_truncation(tmp_path, version):
+    from assist_arm.execution.planner_features import candidate_width
     path = tmp_path / 'policy.npz'
-    widths = (GLOBAL_WIDTH + CANDIDATE_WIDTH, *HIDDEN, 1)
-    data = dict(version=FEATURE_VERSION, K=3, prior=np.array([1, 3, 99], np.float32))
+    widths = (GLOBAL_WIDTH + candidate_width(version), *HIDDEN, 1)
+    data = dict(version=version, K=3, prior=np.array([1, 3, 99], np.float32))
     for i, (fan_in, fan_out) in enumerate(zip(widths, widths[1:])):
         data[f'w{i}'] = np.zeros((fan_out, fan_in), dtype=np.float32)
         data[f'b{i}'] = np.zeros(fan_out, dtype=np.float32)
     np.savez(path, **data)
     policy = NumpyPolicy(path)
+    assert policy.version == version
     action = Action('fork', 'table', [500, 0], 'holder_fork', [300, -585], 'holder')
     obs = {'mode': 'clear', 'storage': {}}
     assert policy(obs, [action, action]) == 1
@@ -89,12 +92,13 @@ def test_numpy_policy_ignores_masked_logits_and_records_truncation(tmp_path):
         NumpyPolicy(path)
 
 
-@pytest.mark.parametrize('seed', [1, 13, 26, 58])
-def test_table_env_matches_executor_for_same_actions(seed, tmp_path):
+@pytest.mark.parametrize('scenario,seed', [('original', s) for s in (1, 13, 26, 58)] +
+                         [('contained', s) for s in (1, 13, 26, 58)])
+def test_table_env_matches_executor_for_same_actions(scenario, seed, tmp_path):
     pytest.importorskip('gymnasium')
     from tools.rl.table_env import TableEnv
 
-    env = TableEnv()
+    env = TableEnv(scenario=scenario)
     env.reset(seed=seed)
     db = DataDB(str(tmp_path / 'parity.db'), quiet=True)
     tm = FakeTM(db, deepcopy(env.detections))
@@ -164,3 +168,25 @@ def test_task3b_features_distinguish_which_stack_is_uncovered():
     assert rice['stack_A'][-1] == 0
     assert rice['stack_B'][-1] == 1
     assert not np.array_equal(rice['stack_A'][CANDIDATE_WIDTH:-1], rice['stack_B'][CANDIDATE_WIDTH:-1])
+
+
+def test_containment_overflow_keeps_rule_in_first_slot():
+    pytest.importorskip('gymnasium')
+    from assist_arm.execution.planner_features import candidate_width
+    from tools.rl.table_env import TableEnv
+
+    env = TableEnv(scenario='ood_full', feature_version=3)
+    overflow = False
+    for seed in range(10):
+        obs, _ = env.reset(seed=seed)
+        done = False
+        while not done:
+            assert env.rule_action is env.candidates[0]
+            assert env.action_masks()[0]
+            rows = obs[GLOBAL_WIDTH:].reshape(env.K, candidate_width(3))
+            for row, action in zip(rows, env.candidates):
+                np.testing.assert_array_equal(row[-3:], [action.contained_count == 1, bool(action.contained_in),
+                                                        max(0, action.contained_count - 1) / 2])
+            overflow |= len(env.candidates) > env.K
+            obs, _, done, _, _ = env.step(0)
+    assert overflow

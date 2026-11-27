@@ -9,6 +9,8 @@ from assist_arm.execution.table_planner import _destination_rank
 DEFAULT_K = 32
 FEATURE_VERSION = 1
 TASK3B_FEATURE_VERSION = 2
+TASK3C_FEATURE_VERSION = 3
+SUPPORTED_FEATURE_VERSIONS = (FEATURE_VERSION, TASK3B_FEATURE_VERSION, TASK3C_FEATURE_VERSION)
 DISTANCE_MM = 1000.0
 HEIGHT_MM = 100.0
 COUNT_SCALE = 4.0
@@ -33,6 +35,8 @@ def candidate_width(version):
         return CANDIDATE_WIDTH
     if version == TASK3B_FEATURE_VERSION:
         return CANDIDATE_WIDTH + N_STORAGE + 1
+    if version == TASK3C_FEATURE_VERSION:
+        return candidate_width(TASK3B_FEATURE_VERSION) + 3
     raise ValueError(f'지원하지 않는 특징 버전: {version}')
 
 
@@ -119,11 +123,14 @@ def encode(obs, cands, K=DEFAULT_K, *, version=FEATURE_VERSION):
         row[CANDIDATE_WIDTH - 6:CANDIDATE_WIDTH] = (
             rank / RANK_SCALE, action.kind == 'relocate', action.source_depth / COUNT_SCALE,
             action_distance(action) / DISTANCE_MM, height / HEIGHT_MM, in_reach)
-        if version == TASK3B_FEATURE_VERSION and source is not None:
+        if version >= TASK3B_FEATURE_VERSION and source is not None:
             row[CANDIDATE_WIDTH + source] = 1.0
             stock_before = storage.get(action.src, ())
             if len(stock_before) >= 2:
                 next_item = stock_before[-2]
                 consumed = action.dst_site == 'table' and action.item == next_item
-                row[-1] = needed[next_item] > int(consumed)
+                row[CANDIDATE_WIDTH + N_STORAGE] = needed[next_item] > int(consumed)
+        if version == TASK3C_FEATURE_VERSION:
+            count = action.contained_count
+            row[-3:] = count == 1, bool(action.contained_in), max(0, count - 1) / 2.0
     return vector, mask

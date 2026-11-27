@@ -27,6 +27,8 @@ SEAT_ANCHORS = ((605.0, -175.0), (615.0, 225.0), (340.0, 80.0))
 RICE, SOUP = 'rice_bowl', 'soup_bowl'
 DEMO_STACKS = ((SOUP, SOUP, RICE, RICE), (SOUP, RICE))
 MIXED_PARTIAL_SHARE = 0.60
+TASK3C_PROPORTIONS = {'contained': 0.4, 'mixed_partial': 0.3, 'original': 0.3}
+CONTAINED_SEATS = ((600.0, -170.0), (600.0, 230.0))
 
 
 class TableEnv(gym.Env):
@@ -40,7 +42,8 @@ class TableEnv(gym.Env):
         self.layout = layout
         self.K = K
         self.feature_version = feature_version
-        if scenario not in ('original', 'mixed_partial', 'training_3b'):
+        if scenario not in ('original', 'mixed_partial', 'training_3b', 'training_3c', 'contained',
+                             'ood_full', 'ood_inventory', 'ood_small', 'contained_demo'):
             raise ValueError(f'Unknown scenario: {scenario}')
         self.scenario = scenario
         self.action_space = spaces.Discrete(K)
@@ -52,9 +55,9 @@ class TableEnv(gym.Env):
     def detections(self):
         return list(self.objects.values())
 
-    def _sample_seats(self, max_people=3):
+    def _sample_seats(self, max_people=3, min_people=1):
         rng = self.np_random
-        n = int(rng.integers(1, max_people + 1))
+        n = int(rng.integers(min_people, max_people + 1))
         for _ in range(100):
             anchors = rng.choice(len(SEAT_ANCHORS), n, replace=False)
             xy = np.array(SEAT_ANCHORS)[anchors] + rng.uniform(-24, 24, (n, 2))
@@ -145,6 +148,85 @@ class TableEnv(gym.Env):
                         'holder_spoon': ['spoon'] * 3, 'holder_fork': ['fork'] * 3}
         self.objects = {}
 
+    def _contained_scene(self, scenario):
+        rng = self.np_random
+        demo = scenario == 'contained_demo'
+        full = scenario == 'ood_full'
+        variant = scenario == 'ood_inventory'
+        if demo:
+            self.seats = {i: {'xy': list(xy), 'state': SEAT_DONE} for i, xy in enumerate(CONTAINED_SEATS, 1)}
+        elif full:
+            self.seats = self._sample_seats(min_people=3)
+        elif variant:
+            self.seats = self._sample_seats(max_people=2)
+        else:
+            self.seats = self._sample_seats()
+        n = len(self.seats)
+        self.objects = {}
+
+        def add(item, xy):
+            i = len(self.objects)
+            self.objects[i] = {'id': i, 'cls': item, 'xyz': [float(xy[0]), float(xy[1]), 0.0], 'fill': 0.0}
+            return self.objects[i]
+
+        placed = {}
+        for seat, item, xy in self.planner.table_slots(self.seats):
+            if variant and item in (RICE, SOUP) and seat != 1:
+                continue
+            placed[seat, item] = add(item, xy if demo else np.asarray(xy) + rng.uniform(-9, 9, 2))
+
+        def put_in(item, dish):
+            item['xyz'] = list(dish['xyz'])
+            if not demo and not full:
+                offsets = rng.uniform(-12, 12, 2)
+                item['xyz'][:2] = [float(a + b) for a, b in zip(item['xyz'][:2], offsets)]
+
+        if demo:
+            put_in(placed[1, 'spoon'], placed[1, SOUP])
+            put_in(placed[2, 'fork'], placed[2, RICE])
+        else:
+            for seat in self.seats:
+                for item in ('spoon', 'fork'):
+                    if full or rng.random() < 0.5:
+                        bowls = [placed[seat, kind] for kind in (RICE, SOUP) if (seat, kind) in placed]
+                        if bowls:
+                            put_in(placed[seat, item], bowls[rng.integers(len(bowls))])
+            if rng.random() < 0.15:
+                seat = int(rng.integers(1, n + 1))
+                placed[seat, 'fork']['xyz'] = list(placed[seat, 'spoon']['xyz'])
+
+        plate = placed['center', 'plate']
+        if demo or full:
+            add('fork', plate['xyz'])
+        elif rng.random() < 0.30:
+            put_in(placed[int(rng.integers(1, n + 1)), 'fork'], plate)
+
+        stock = {'stack_A': [SOUP] * (3 - n), 'stack_B': [RICE] * (3 - n),
+                 'holder_spoon': ['spoon'] * (3 - n), 'holder_fork': ['fork'] * (3 - n - int(demo))}
+        if variant:
+            stock['stack_A'] = [SOUP] * 3 + [RICE]
+            stock['stack_B'] = []
+            stock['temp_1'], stock['temp_2'] = ['cup'], ['cup']
+        elif not demo and n < 3 and rng.random() < 0.5:
+            # Mix meal leftovers without changing the available count or stacking constraints.
+            move = int(rng.integers(1, 4 - n))
+            stock['stack_A'].extend(stock['stack_B'][-move:])
+            del stock['stack_B'][-move:]
+        self.storage = {slot: items for slot, items in stock.items() if items}
+
+    def _small_clear(self):
+        rng = self.np_random
+        self.seats = {}
+        self.storage = {}
+        self.objects = {}
+        count = int(rng.integers(1, 3))
+        for i in range(count):
+            self.objects[i] = dict(id=i, cls=str(rng.choice(self.planner.clear_classes)),
+                                   xyz=[580.0 + 80 * i, float(rng.uniform(-180, 180)), 0.0], fill=0.0)
+        if count == 2 and rng.random() < 0.5:
+            self.objects[0]['cls'] = str(rng.choice((RICE, SOUP, 'bowl', 'plate')))
+            self.objects[1].update(cls=str(rng.choice(('spoon', 'fork'))), xyz=list(self.objects[0]['xyz']))
+
     def __call__(self, obs, candidates):
         self.policy_obs = obs
         self.candidates = candidates
@@ -153,14 +235,23 @@ class TableEnv(gym.Env):
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         demo_seat = (options or {}).get('demo_seat')
-        mixed = demo_seat is not None or self.scenario == 'mixed_partial'
-        if self.scenario == 'training_3b' and demo_seat is None:
-            mixed = self.np_random.random() < MIXED_PARTIAL_SHARE
+        scenario = 'mixed_partial' if demo_seat is not None else self.scenario
+        if scenario == 'training_3b':
+            scenario = 'mixed_partial' if self.np_random.random() < MIXED_PARTIAL_SHARE else 'original'
+        if scenario == 'training_3c':
+            roll = self.np_random.random()
+            scenario = 'contained' if roll < 0.4 else 'mixed_partial' if roll < 0.7 else 'original'
+        mixed = scenario == 'mixed_partial'
+        self.clear_only = scenario in ('ood_small', 'contained_demo')
         for _ in range(100):
             if mixed:
                 self._mixed_partial(demo_seat)
-            else:
+            elif scenario == 'original':
                 self._sample_scene()
+            elif scenario == 'ood_small':
+                self._small_clear()
+            else:
+                self._contained_scene(scenario)
             self.mode = 'set_table' if mixed else 'clear'
             self.history = History()
             self.set_dets = self.detections if mixed else None
@@ -266,7 +357,7 @@ class TableEnv(gym.Env):
         self.distance_mm += distance
         reward = -ACTION_COST - distance / DISTANCE_MM - RELOCATE_COST * relocated
         result = self._plan() if self.phase_actions < self.max_phase_actions else PlanResult(BLOCKED, reason='max_steps')
-        if self.mode == 'clear' and result.status != ACT:
+        if self.mode == 'clear' and result.status != ACT and not self.clear_only:
             self.phase_status['clear'] = result.status
             if result.status != DONE:
                 reward -= BLOCKED_COST

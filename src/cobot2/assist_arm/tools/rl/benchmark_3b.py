@@ -9,6 +9,11 @@ from tools.rl.table_env import TableEnv
 PLANNERS = ('rule', 'expose_rule', 'rl', 'oracle')
 EVAL_SEEDS = {'mixed_partial': range(28000, 29000), 'original': range(27000, 28000)}
 VALIDATION_SEEDS = {'mixed_partial': range(72000, 72320), 'original': range(73000, 73320)}
+B_VALIDATION_SEEDS = {'mixed_partial': range(74000, 74320), 'original': range(75000, 75320),
+                      'contained': range(76000, 76320)}
+B_EVAL_SEEDS = EVAL_SEEDS | {'contained': range(84000, 85000), 'ood_full': range(86000, 86300),
+                           'ood_inventory': range(87000, 87300), 'ood_small': range(88000, 88300)}
+B_POKE_SEED = 89000
 
 
 def episode(env, seed, planner, sel=None, demo_seat=None):
