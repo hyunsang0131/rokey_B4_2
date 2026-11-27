@@ -1,0 +1,100 @@
+# 테이블 세팅·물건 정의. !!! 좌표는 전부 자리표시 — 실제 테이블에서 측정해 교체.
+table_z_mm: -7.8                     # 실행기 식탁면 베이스 z: 접촉 TCP 64.2 - 손끝 오프셋 72
+tcp_name: GripperDA_v1               # 펜던트 공용 TCP, 플랜지 +Z 174 mm. 실행기는 이름만 확인
+tip_below_tcp_mm: 72.0               # 닫힌 실측 손끝 246 mm - TCP 174 mm, 수직 하향
+min_tip_clearance_mm: 2.0
+surface_contact_tcp_z_mm: {table: 64.2, shelf: 61.0}  # 닫힌 손끝을 댄 TCP 실측값, 가드 기준
+shelf_bounds_xy_mm: {min: [-78.0, -627.0], max: [925.0, -328.0]}
+place_orientation: [0.0, 180.0, 0.0] # 기본: 그리퍼 수직 아래
+user_front: [650.0, 0.0]             # 사용자 앞 (자리 저장 전 기본값)
+
+classes:                             # YOLO 클래스 묶음 (assist_yolo 별칭으로 COCO 대체 가능)
+  dishes: [bowl, plate, rice_bowl, soup_bowl, side_dish, side_dish_bowl]   # 커스텀 YOLO: rice_bowl, side_dish (config/yolo_classes.yaml)
+  cups: [cup]
+  utensils: [spoon, chopsticks, fork]
+  # 그 밖의 커스텀 클래스: water_bottle (물병), tissue (휴지), cloth (행주·걸레)
+
+items:                               # 지지면 위 손끝 높이 mm, RG2 open_width 는 1/10mm 단위
+  default:  {grasp_z: 40.0, place_z: 40.0, pre_lift: 120.0}
+  bowl:     {grasp_z: 47.0, place_z: 47.0, open_width: 1000}
+  rice_bowl: {grasp_z: 50.0, place_z: 50.0, open_width: 1000}   # 림 높이 58 - 잠정 깊이 8
+  soup_bowl: {grasp_z: 47.0, place_z: 47.0, open_width: 1000}   # 림 높이 55 - 잠정 깊이 8
+  side_dish_bowl: {grasp_z: 30.0, place_z: 32.0, open_width: 1000}
+  side_dish: {grasp_z: 30.0, place_z: 32.0, open_width: 1000}
+  plate:    {grasp_z: 14.0, place_z: 14.0, open_width: 600}      # 림 높이 20 - 잠정 깊이 6
+  cup:      {grasp_z: 50.0, place_z: 52.0, open_width: 900}
+  spoon:    {grasp_z: 6.0,  place_z: 6.0, open_width: 300}      # 눕힌 높이 11의 중앙을 기준으로 1 mm 단위 올림
+  chopsticks: {grasp_z: 8.0, place_z: 10.0, open_width: 300}
+  fork:     {grasp_z: 6.0,  place_z: 6.0, open_width: 300}
+  bottle:   {grasp_z: 120.0, place_z: 122.0, open_width: 900, pre_lift: 150.0}
+  rag:      {grasp_z: 10.0, place_z: 12.0, wipe_z: 25.0}
+
+racks:                               # 수저·접시·그릇 거치대 (자리 세팅에서 꺼냄). step = 다음 개 위치 차이
+  spoon:      {pos: [300.0, -400.0, 0.0], count: 4, step: [0.0, 25.0, 0.0]}
+  chopsticks: {pos: [340.0, -400.0, 0.0], count: 4, step: [0.0, 25.0, 0.0]}
+  fork:       {pos: [380.0, -400.0, 0.0], count: 4, step: [0.0, 25.0, 0.0]}   # v2.2 포크 추가 (예전 방식용)
+  plate:      {pos: [300.0, 400.0, 0.0], count: 4, step: [0.0, 0.0, 0.0]}
+  rice_bowl:  {pos: [380.0, 400.0, 0.0], count: 4, step: [0.0, 0.0, 0.0]}
+  soup_bowl:  {pos: [460.0, 400.0, 0.0], count: 4, step: [0.0, 0.0, 0.0]}   # 예전 방식(use_planner=false)용 자리표시
+
+seat_layout:                         # 콕 짚은 자리 기준 오프셋 [u, v] mm (u: 자리→로봇 쪽, v: 왼쪽). 11-26 결정: 개인 = 밥·국그릇·숟가락·포크
+  - {item: spoon,      offset: [20.0, -150.0], from: rack}
+  - {item: fork,       offset: [20.0, 150.0],  from: rack}   # 숟가락 반대편
+  - {item: rice_bowl,  offset: [80.0, -60.0],  from: rack}
+  - {item: soup_bowl,  offset: [80.0, 70.0],   from: rack}
+center_layout:                       # 식탁 가운데 공용 식기 (11-26 결정: 메인 반찬 접시 1개, 빈 접시 → 반찬은 사람이 담음)
+  - {item: plate}
+center_clearance_mm: 150.0           # 가운데 위치: 자리들의 중앙에서 시작해, 자리 식기와 이만큼 떨어질 때까지
+center_pull_max_mm: 300.0            #   로봇 쪽으로 최대 이만큼 당긴다 (못 찾거나 닿지 않으면 BLOCKED center:plate:no_space)
+
+foods:                               # 음식 그릇 ("<음식> 줘", 자리 세팅). source: fixed(pos) | detect(detect_class)
+  kimchi:   {keywords: [김치], class: side_dish, source: fixed, pos: [450.0, 350.0, 0.0]}
+  rice:     {keywords: [밥, 공기밥], class: rice_bowl, source: fixed, pos: [450.0, 300.0, 0.0]}
+  soup:     {keywords: [국, 찌개], class: soup_bowl, source: fixed, pos: [500.0, 350.0, 0.0]}
+  fruit:    {keywords: [과일, 사과], class: bowl, source: detect, detect_class: bowl}
+  side_dish: {keywords: [반찬], class: side_dish, source: fixed, pos: [500.0, 300.0, 0.0]}
+
+clear_station:                       # 정리 위치 (설거지 트레이). 차례로 사용
+  slots: [[300.0, -300.0], [300.0, -230.0], [360.0, -300.0], [360.0, -230.0]]
+
+# ---------------------------------------------------------------- v2.2 세팅·정리 (table_planner, docs/ARCHITECTURE_v2.3.md)
+# 보관 자리는 식탁 오른쪽 선반 위 (2026-11-27 실측: 선반 윗면 = 식탁 -3 mm,
+#   선반 폭 y = -323.94 ~ -623.94 mm (x = 274.81 에서 측정), 길이는 식탁과 나란히 x 방향).
+# 좌표는 '팔이 위에서 수직으로 집을 수 있는 범위(베이스에서 800 mm 이내)' 로 계산한 값 → 실물 교시로 최종 확인.
+#   y=-400 줄은 x 693 mm 까지, y=-550 줄은 x 581 mm 까지 닿음. z_mm = 식탁(table_z_mm) 기준 높이.
+# 내용(무엇이 몇 개)은 DB storage_inventory 가 기준.
+storage:
+  stack_on:                          # 올릴 식기 → 바로 아래에 올 수 있는 식기
+    rice_bowl: [rice_bowl, soup_bowl]
+    soup_bowl: [soup_bowl]
+    plate: [plate]
+  stacks:                            # 그릇을 포개 두는 보관 더미 (선반 안쪽 줄 y=-400). 칸마다 종류 고정 (1.2)
+    stack_A: {type: soup_bowl, pos: [300.0, -400.0], z_mm: -3.0, max: 4}   # 베이스에서 500 mm
+    stack_B: {type: rice_bowl, pos: [450.0, -400.0], z_mm: -3.0, max: 4}   # 602 mm
+    stack_C: {type: plate,     pos: [620.0, -400.0], z_mm: -3.0, max: 4}   # 738 mm (접시가 넓어 간격을 더 둠)
+  holders:                           # 수저통 칸 (세워서 꽂음, 선반 바깥 줄)
+    holder_spoon: {type: spoon, pos: [300.0, -515.0], z_mm: -3.0, max: 4}  # 596 mm
+    holder_fork:  {type: fork,  pos: [300.0, -585.0], z_mm: -3.0, max: 4}  # 657 mm
+  temp_slots:                        # 종류가 애매하거나(밥/국 모름) 컵, 더미가 가득 찼을 때 두는 자리
+    temp_1: {pos: [150.0, -400.0], z_mm: -3.0}   # 427 mm
+    temp_2: {pos: [150.0, -550.0], z_mm: -3.0}   # 570 mm
+    temp_3: {pos: [440.0, -550.0], z_mm: -3.0}   # 704 mm
+    temp_4: {pos: [560.0, -550.0], z_mm: -3.0}   # 785 mm (한계 근처)
+  stack_height_mm:                   # 포갤 때 한 개당 높아지는 양 — 그릇 실측 후 교체
+    rice_bowl: 15.0
+    soup_bowl: 15.0
+    plate: 8.0
+planner_workspace:                   # table_planner 가 '팔이 닿는다' 고 보는 범위 (식탁 + 오른쪽 선반).
+  min: [100.0, -640.0, 0.0]          # waypoints.workspace(손 옆 내려놓기 클리핑용)와 따로 둠
+  max: [800.0, 450.0, 450.0]
+type_match_radius_mm: 60.0           # 정리 때 'bowl' 을 자리 템플릿 위치로 밥/국 구분하는 허용 반경
+contain_radius_mm: {rice_bowl: 55.0, soup_bowl: 55.0, bowl: 55.0, plate: 90.0}
+contained_grasp_z_mm: {rice_bowl: 45.0, soup_bowl: 45.0, bowl: 45.0, plate: 20.0}  # 집기 z_offset, 실물 미보정
+contained_grasp_calibrated: false    # 담당자가 실물 높이를 보정한 뒤에만 허용
+clear_classes: [rice_bowl, soup_bowl, bowl, plate, cup, spoon, fork]   # 정리 대상 (table_planner). 컵은 임시 자리로
+initial_inventory:                   # tools/inventory.py seed 가 DB 에 넣는 시작 재고 (세팅 전 보관 상태)
+  stack_A: [soup_bowl, soup_bowl]
+  stack_B: [rice_bowl, rice_bowl]
+  stack_C: [plate]
+  holder_spoon: [spoon, spoon]
+  holder_fork: [fork, fork]

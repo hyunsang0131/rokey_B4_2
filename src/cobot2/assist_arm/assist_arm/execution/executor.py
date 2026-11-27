@@ -52,8 +52,23 @@ def _error_code(e):
     return 'TASK_FAILED'
 
 
-def _stack_height(tm, item):
-    return float((tm.layout.get('storage', {}) or {}).get('stack_height_mm', {}).get(item, 15.0))
+def stack_top_offset(tm, stack):
+    """Height added above the top item's single-item rim height."""
+    heights = (tm.layout.get('storage', {}) or {}).get('stack_height_mm', {})
+    if not any(isinstance(value, dict) for value in heights.values()):
+        return sum(float(heights.get(item, 15.0)) for item in stack[:-1])
+    if not stack:
+        return 0.0
+    if len(stack) == 1:
+        return 0.0
+    rise = 0.0
+    for below, above in zip(stack, stack[1:]):
+        try:
+            rise += float(heights[above][below])
+        except KeyError as error:
+            raise TaskFailed(f'포갬 높이를 확인할 수 없음: {below} 위 {above}') from error
+    items = tm.layout['items']
+    return float(items[stack[0]]['rim']['height_mm']) + rise - float(items[stack[-1]]['rim']['height_mm'])
 
 
 def _loc_z(tm, name):
@@ -62,6 +77,8 @@ def _loc_z(tm, name):
 
 
 def _blocked_text(reason, mode):
+    if 'utensil_slots_unconfirmed' in reason.split(';'):
+        return '수저를 정해진 칸에 놓아 주세요'
     if reason == CONTAINED_UNCALIBRATED:
         return CONTAINED_NOTICE
     kinds = {r.split(':')[-1] for r in reason.split(';') if r}
@@ -104,6 +121,9 @@ class Executor:
     def execute(self, a):
         tm = self.tm
         tm.state_note(self.mode.upper(), f'{a.item}: {a.src} → {a.dst}')
+        place_z_offset = _loc_z(tm, a.dst)
+        if a.dst_site == 'stack':
+            place_z_offset += stack_top_offset(tm, [*tm.db.inventory(a.dst), a.item])
         # 집기
         t0 = time.monotonic()
         if a.det is not None:                          # 테이블 위 물체 (정리)
@@ -116,7 +136,7 @@ class Executor:
             if not inventory or inventory[-1] != a.item:
                 raise TaskFailed('보관 더미 맨 위의 식기가 계획과 달라요')
             xyz = np.array(list(a.src_xy) + [0.0], float)
-            z_off = _loc_z(tm, a.src) + sum(_stack_height(tm, item) for item in inventory[:-1])
+            z_off = _loc_z(tm, a.src) + stack_top_offset(tm, inventory)
         try:
             tm.pick(a.item, xyz, z_offset=z_off)
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
@@ -129,11 +149,8 @@ class Executor:
         # 놓기
         t1 = time.monotonic()
         skill = {'stack': 'place_stack', 'holder': 'place_holder'}.get(a.dst_site, 'place')
-        z_off = _loc_z(tm, a.dst)
-        if a.dst_site == 'stack':
-            z_off += sum(_stack_height(tm, item) for item in tm.db.inventory(a.dst))
         try:
-            tm.place(a.item, list(a.dst_xy), z_offset=z_off)
+            tm.place(a.item, list(a.dst_xy), z_offset=place_z_offset)
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
             released = not tm.holding                   # 놓은 뒤 물러나다 끊김 → 목적지에 있음
             self._log(skill, a, a.dst, success=released and not isinstance(e, TaskFailed),
@@ -200,7 +217,8 @@ class Executor:
                     point_origin = target
                     if len(dets) > 1:
                         max_actions = len(dets)
-            res = planner.next_action(dets, tm.db.inventory(), seats=seats,
+            inventory = tm.db.inventory(with_confirmed_empty=planner.fixed_utensil_slots)
+            res = planner.next_action(dets, inventory, seats=seats,
                                       holding=tm.holding, mode=self.mode, history=self.history,
                                       use_policy=not (self.mode == 'clear' and target_xy is not None),
                                       allow_contained=getattr(tm, 'contained_grasp_allowed', False),

@@ -20,7 +20,7 @@ from assist_arm.execution.skills import TASKS  # noqa: E402
 from assist_arm.execution.table_planner import TablePlanner, seat_slots  # noqa: E402
 
 CFG = os.path.join(os.path.dirname(__file__), '..', 'config')
-LAYOUT = yaml.safe_load(open(os.path.join(CFG, 'table_layout.yaml')))
+LAYOUT = yaml.safe_load(open(os.path.join(os.path.dirname(__file__), 'fixtures', 'legacy_table_layout.yaml')))
 WP = yaml.safe_load(open(os.path.join(CFG, 'waypoints.yaml')))
 SEAT1 = [600.0, -150.0]
 

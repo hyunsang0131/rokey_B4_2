@@ -163,13 +163,17 @@ class RobotIO:
 
     def check_tip_height(self, xyz):
         x, y, z = xyz
-        bounds = self.layout.get('shelf_bounds_xy_mm', {'min': [-78, -627], 'max': [925, -328]})
-        lo, hi = bounds['min'], bounds['max']
-        surface = 'shelf' if lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1] else 'table'
+        surface = 'shelf' if self.on_shelf((x, y)) else 'table'
         contact = self.layout.get('surface_contact_tcp_z_mm', {'table': 64.2, 'shelf': 61.0})
         minimum = float(contact[surface]) + float(self.layout.get('min_tip_clearance_mm', 2.0))
         if not np.isfinite(xyz).all() or not z >= minimum:
             raise TaskFailed(f'손끝 높이 하한: {surface} TCP z={z:.3f} mm, 최소 {minimum:.3f} mm')
+
+    def on_shelf(self, xy):
+        x, y = xy
+        bounds = self.layout.get('shelf_bounds_xy_mm', {'min': [-78, -627], 'max': [925, -328]})
+        lo, hi = bounds['min'], bounds['max']
+        return lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1]
 
     def movel(self, pos, vel, ref=None, mod=None, t=None):
         self.at_observe = False
@@ -292,12 +296,14 @@ class RobotIO:
                 (self.gripper.close_gripper if close else self.gripper.open_gripper)()
             if not close:
                 self.holding = None               # 여는 명령이 나갔으면 기다리는 중 정지해도 이미 놓은 것
+                self.held_rim = None
             t0 = time.monotonic()
             while self.gripper.get_status()[0] and time.monotonic() - t0 < 5.0:
                 self.check()
                 time.sleep(0.2)
         if not close:
             self.holding = None
+            self.held_rim = None
 
     def home(self):
         self.publish_work_point(None)
@@ -311,20 +317,53 @@ class RobotIO:
     def orient(self, item):
         return list(self.item_cfg(item).get('orientation', self.layout.get('place_orientation', [0, 180, 0])))
 
+    def slot_orientation(self, item, xy):
+        slots = (self.layout.get('storage', {}).get('holders') or {}).values()
+        for cfg in slots:
+            if cfg.get('type') == item and 'orientation' in cfg and np.allclose(xy, cfg['pos'][:2], atol=0.01):
+                return list(cfg['orientation'])
+        return self.orient(item)
+
+    def rim_pose(self, xy, rim):
+        radius = float(rim['radius_mm'])
+        if self.on_shelf(xy):
+            offset = np.array([0.0, float(rim.get('shelf_grip_radius_mm', radius))])
+        else:
+            r = np.linalg.norm(xy)
+            if r == 0.0:
+                raise TaskFailed('테두리 방향을 결정할 수 없음')
+            offset = -radius * np.asarray(xy) / r
+        yaw = -np.rad2deg(np.arctan2(offset[1], offset[0])) % 180.0
+        return offset, [0.0, 180.0, float(yaw)]
+
     def pick(self, item, xyz, z_offset=0.0):
         """xyz: 베이스 좌표(물체 중심 또는 위 표면). 아이템별 grasp_z(테이블 기준) / pre_lift 사용.
         z_offset: 보관 더미 맨 위에서 꺼낼 때 (아래 개수 × 포갬 높이, mm) — v2.2 실행기"""
         c = self.item_cfg(item)
-        z = self.table_z + float(c.get('grasp_z', 40.0)) if c.get('use_table_z', True) else xyz[2]
+        rim = c.get('rim')
+        xy = np.asarray(xyz[:2], dtype=float)
+        opening = c.get('open_width')
+        height = float(c.get('grasp_z', 40.0))
+        held_rim = None
+        if rim:
+            height = float(rim['height_mm']) - float(rim['depth_mm'])
+            held_rim = self.rim_pose(xy, rim)
+            offset, orientation = held_rim
+            xy = xy + offset
+            opening = round((float(rim['thickness_mm']) + 25.0) * 10)
+        else:
+            orientation = self.slot_orientation(item, xy)
+        z = self.table_z + height if c.get('use_table_z', True) else xyz[2]
         z = self.tcp_z_for_tip(z + float(z_offset))
-        grasp = [xyz[0], xyz[1], z] + self.orient(item)
+        grasp = [*xy, z] + orientation
         pre = grasp[:2] + [z + float(c.get('pre_lift', 120.0))] + grasp[3:]
         vf = self.speed('speed_free_mms')
         self.check_tip_height(grasp[:3])
-        if c.get('open_width'):
-            self.grip(False, width=c['open_width'])
+        if opening:
+            self.grip(False, width=opening)
         self.movel(pre, vf)
         self.movel(grasp, vf * 0.4)
+        self.held_rim = held_rim
         try:
             self.grip(True)
         except (SafetyAbort, TaskCancelled):
@@ -336,9 +375,19 @@ class RobotIO:
     def place(self, item, xy, slow=False, z_offset=0.0):
         """z_offset: 더미 위에 포갤 때 (이미 있는 개수 × 포갬 높이, mm). 접촉 감지 하강은 실물 단계에서 추가"""
         c = self.item_cfg(item)
-        tip_z = self.table_z + float(c.get('place_z', c.get('grasp_z', 40.0))) + float(z_offset)
+        rim = c.get('rim')
+        height = float(c.get('place_z', c.get('grasp_z', 40.0)))
+        if rim:
+            height = float(rim['height_mm']) - float(rim['depth_mm'])
+        tip_z = self.table_z + height + float(z_offset)
         z = self.tcp_z_for_tip(tip_z)
-        tgt = [xy[0], xy[1], z] + self.orient(item)
+        held_rim = getattr(self, 'held_rim', None) if getattr(self, 'holding', None) == item else None
+        if held_rim:
+            offset, orientation = held_rim
+            xy = np.asarray(xy, dtype=float) + offset
+        else:
+            orientation = self.slot_orientation(item, xy)
+        tgt = [*xy, z] + orientation
         pre = tgt[:2] + [z + float(c.get('pre_lift', 120.0))] + tgt[3:]
         v = self.speed('speed_near_human_mms') if slow else self.speed('speed_free_mms')
         self.check_tip_height(tgt[:3])

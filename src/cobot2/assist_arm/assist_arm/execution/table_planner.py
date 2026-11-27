@@ -117,6 +117,12 @@ class TablePlanner:
         self.vanish_mm = 50.0
         self.contain_radius = CONTAIN_RADIUS | layout.get('contain_radius_mm', {})
         self.contained_grasp = CONTAINED_GRASP | layout.get('contained_grasp_z_mm', {})
+        self.fixed_utensil_slots = {name: cfg['type'] for name, cfg in self._places('holders').items()
+                                    if 'handle_toward' in cfg}
+
+    def utensil_slots_unconfirmed(self, items, storage):
+        return any(kind in items and storage.get(name) not in ([], [kind])
+                   for name, kind in self.fixed_utensil_slots.items())
 
     def containment(self, dets):
         """Map the detected utensil to its nearest containing dish in this observation."""
@@ -330,6 +336,8 @@ class TablePlanner:
             targets.append((d, k))
         if not targets:
             return PlanResult(DONE)
+        if self.utensil_slots_unconfirmed({d['cls'] for d, _ in targets}, storage):
+            return PlanResult(BLOCKED, reason='utensil_slots_unconfirmed')
         links = self.containment(dets if clear_context is None else clear_context)
         counts = Counter(id(dish) for dish in links.values())
         if not allow_contained and any(id(d) in links or id(d) in counts for d, _ in targets):
@@ -430,6 +438,8 @@ class TablePlanner:
                 need.append((k, item, xy))
         if not need:
             return PlanResult(BLOCKED, reason=';'.join(why)) if why else PlanResult(DONE)
+        if self.utensil_slots_unconfirmed({item for _, item, _ in need}, storage):
+            return PlanResult(BLOCKED, reason='utensil_slots_unconfirmed')
         ranked = {}
         for rank, (k, item, xy) in enumerate(need):
             if not self.reachable(xy):
@@ -471,7 +481,9 @@ class TablePlanner:
                     if pair not in ranked or key < ranked[pair][0]:
                         ranked[pair] = (key, action)
             if not found:
-                why.append(f'{_slot_name(k)}:{item}:out_of_stock')
+                reason = ('utensil_slots_unconfirmed' if item in self.fixed_utensil_slots.values()
+                          else f'{_slot_name(k)}:{item}:out_of_stock')
+                why.append(reason)
         if not ranked:
             return PlanResult(BLOCKED, reason=';'.join(why))
         cands = [action for _, action in sorted(ranked.values(), key=lambda pair: pair[0])]

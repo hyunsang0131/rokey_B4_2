@@ -20,7 +20,7 @@ def test_temp_metrics_for_rule_with_preexisting_stock():
     from tools.rl.benchmark_3b import episode
     from tools.rl.table_env import TableEnv
 
-    env = TableEnv(scenario='ood_inventory')
+    env = TableEnv(layout=LAYOUT, scenario='ood_inventory')
     env.reset(seed=1)
     assert env.storage['temp_1'] == ['cup']
     assert env.temp_metrics() == {'clear_temp': 0, 'end_temp': 0}
@@ -38,7 +38,7 @@ def test_temp_metrics_follow_original_object_instead_of_slot_or_type():
     pytest.importorskip('gymnasium')
     from tools.rl.table_env import TableEnv
 
-    env = TableEnv(scenario='ood_inventory')
+    env = TableEnv(layout=LAYOUT, scenario='ood_inventory')
     env.reset(seed=1)
     env._apply(Action('cup', 'temp_1', [150, -400], 'temp_2', [150, -550], 'temp', kind='relocate'))
     assert env.temp_metrics() == {'clear_temp': 0, 'end_temp': 0}
@@ -135,7 +135,7 @@ def test_table_env_matches_executor_for_same_actions(scenario, seed, tmp_path):
     pytest.importorskip('gymnasium')
     from tools.rl.table_env import TableEnv
 
-    env = TableEnv(scenario=scenario)
+    env = TableEnv(layout=LAYOUT, scenario=scenario)
     env.reset(seed=seed)
     db = DataDB(str(tmp_path / 'parity.db'), quiet=True)
     tm = FakeTM(db, deepcopy(env.detections))
@@ -177,7 +177,7 @@ def test_mixed_partial_optimum_and_expose_rule():
     from tools.rl.oracle import solve
     from tools.rl.table_env import TableEnv
 
-    env = TableEnv(scenario='mixed_partial')
+    env = TableEnv(layout=LAYOUT, scenario='mixed_partial')
     seat = (340, 80)
     rule, path = episode(env, 0, 'rule', demo_seat=seat)
     expose, _ = episode(env, 0, 'expose_rule', demo_seat=seat)
@@ -197,7 +197,7 @@ def test_task3b_features_distinguish_which_stack_is_uncovered():
     from assist_arm.execution.planner_features import TASK3B_FEATURE_VERSION, candidate_width
     from tools.rl.table_env import TableEnv
 
-    env = TableEnv(scenario='mixed_partial', feature_version=TASK3B_FEATURE_VERSION)
+    env = TableEnv(layout=LAYOUT, scenario='mixed_partial', feature_version=TASK3B_FEATURE_VERSION)
     vector, _ = env.reset(seed=0, options={'demo_seat': (340, 80)})
     rows = vector[GLOBAL_WIDTH:].reshape(env.K, candidate_width(TASK3B_FEATURE_VERSION))
     rice = {candidate.src: row for candidate, row in zip(env.candidates, rows)
@@ -212,7 +212,7 @@ def test_containment_overflow_keeps_rule_in_first_slot():
     from assist_arm.execution.planner_features import candidate_width
     from tools.rl.table_env import TableEnv
 
-    env = TableEnv(scenario='ood_full', feature_version=3)
+    env = TableEnv(layout=LAYOUT, scenario='ood_full', feature_version=3)
     overflow = False
     for seed in range(10):
         obs, _ = env.reset(seed=seed)

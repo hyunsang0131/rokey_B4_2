@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS task_log (
 CREATE TABLE IF NOT EXISTS storage_inventory (
   location TEXT NOT NULL, level INTEGER NOT NULL, object_type TEXT NOT NULL, updated_at TEXT,
   PRIMARY KEY (location, level));
+CREATE TABLE IF NOT EXISTS confirmed_storage (
+  location TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS user_pref (
   user TEXT NOT NULL, key TEXT NOT NULL, value TEXT, updated_at TEXT, PRIMARY KEY (user, key));
 CREATE INDEX IF NOT EXISTS idx_tl_episode ON task_log(episode_id);
@@ -295,7 +297,7 @@ class DataDB:
             'error_code': error_code, 'duration_s': duration_s})
 
     # ------------------------------------------------------------ v2.2: 보관 재고 (포개진 그릇은 안 보이므로 DB 가 기준)
-    def inventory(self, location=None):
+    def inventory(self, location=None, *, with_confirmed_empty=()):
         """location 을 주면 그 자리의 [아래 → 위] 종류 목록, 안 주면 {location: [...]}"""
         if location is not None:
             return [r['object_type'] for r in self.query(
@@ -303,6 +305,11 @@ class DataDB:
         out = {}
         for r in self.query('SELECT location, object_type FROM storage_inventory ORDER BY location, level'):
             out.setdefault(r['location'], []).append(r['object_type'])
+        if with_confirmed_empty:
+            confirmed = {r['location'] for r in self.query('SELECT location FROM confirmed_storage')}
+            for name in with_confirmed_empty:
+                if name in confirmed:
+                    out.setdefault(name, [])
         return out
 
     def inventory_push(self, location, object_type):
@@ -330,6 +337,7 @@ class DataDB:
                 c.executemany('INSERT INTO storage_inventory (location, level, object_type, updated_at) '
                               'VALUES (?, ?, ?, ?)',
                               [(location, i, t, now_iso()) for i, t in enumerate(object_types)])
+                c.execute('INSERT OR IGNORE INTO confirmed_storage (location) VALUES (?)', (location,))
             return True
         except Exception as e:  # noqa: BLE001
             self._warn(f'재고 설정 실패: {e}')
