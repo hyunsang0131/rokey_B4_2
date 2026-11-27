@@ -128,3 +128,39 @@ def test_table_env_matches_executor_for_same_actions(seed, tmp_path):
             set_dets = tm.detect_all(tm.planner.clear_classes)
             active = Executor(tm, phase, db.start_episode(phase, 'rl'))
     assert not env.action_masks().any()
+
+
+def test_mixed_partial_optimum_and_expose_rule():
+    pytest.importorskip('gymnasium')
+    from tools.rl.benchmark_3b import episode
+    from tools.rl.oracle import solve
+    from tools.rl.table_env import TableEnv
+
+    env = TableEnv(scenario='mixed_partial')
+    seat = (340, 80)
+    rule, path = episode(env, 0, 'rule', demo_seat=seat)
+    expose, _ = episode(env, 0, 'expose_rule', demo_seat=seat)
+    env.reset(seed=0, options={'demo_seat': seat})
+    assert rule['completed'] and (rule['actions'], rule['relocates']) == (6, 1)
+    assert expose['completed'] and (expose['actions'], expose['relocates']) == (5, 0)
+    shortest = solve(env, path)
+    assert len(shortest) == 5
+    for action in shortest:
+        assert action in env.candidates
+        _, _, done, _, outcome = env.step_action(action)
+    assert done and outcome['status'] == {'set_table': 'DONE'}
+
+
+def test_task3b_features_distinguish_which_stack_is_uncovered():
+    pytest.importorskip('gymnasium')
+    from assist_arm.execution.planner_features import TASK3B_FEATURE_VERSION, candidate_width
+    from tools.rl.table_env import TableEnv
+
+    env = TableEnv(scenario='mixed_partial', feature_version=TASK3B_FEATURE_VERSION)
+    vector, _ = env.reset(seed=0, options={'demo_seat': (340, 80)})
+    rows = vector[GLOBAL_WIDTH:].reshape(env.K, candidate_width(TASK3B_FEATURE_VERSION))
+    rice = {candidate.src: row for candidate, row in zip(env.candidates, rows)
+            if candidate.item == 'rice_bowl' and candidate.dst_site == 'table'}
+    assert rice['stack_A'][-1] == 0
+    assert rice['stack_B'][-1] == 1
+    assert not np.array_equal(rice['stack_A'][CANDIDATE_WIDTH:-1], rice['stack_B'][CANDIDATE_WIDTH:-1])

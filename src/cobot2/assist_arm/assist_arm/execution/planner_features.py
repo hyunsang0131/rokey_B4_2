@@ -8,6 +8,7 @@ from assist_arm.execution.table_planner import _destination_rank
 
 DEFAULT_K = 32
 FEATURE_VERSION = 1
+TASK3B_FEATURE_VERSION = 2
 DISTANCE_MM = 1000.0
 HEIGHT_MM = 100.0
 COUNT_SCALE = 4.0
@@ -27,6 +28,14 @@ GLOBAL_WIDTH = 2 + N_STORAGE * STORAGE_WIDTH + (MAX_SEATS + 2) * N_ITEMS + 1
 CANDIDATE_WIDTH = N_ITEMS + 4 + N_DEST + 6
 
 
+def candidate_width(version):
+    if version == FEATURE_VERSION:
+        return CANDIDATE_WIDTH
+    if version == TASK3B_FEATURE_VERSION:
+        return CANDIDATE_WIDTH + N_STORAGE + 1
+    raise ValueError(f'지원하지 않는 특징 버전: {version}')
+
+
 def _item_index(item):
     return ITEM_INDEX.get(item, ITEM_INDEX['other'])
 
@@ -44,7 +53,7 @@ def _storage_sites(config):
         yield from [(None, {})] * (width - len(sites))
 
 
-def encode(obs, cands, K=DEFAULT_K):
+def encode(obs, cands, K=DEFAULT_K, *, version=FEATURE_VERSION):
     """Encode the first K rule-ordered candidates. Padding stays zero and masked."""
     if K < 1:
         raise ValueError('K must be positive')
@@ -58,7 +67,8 @@ def encode(obs, cands, K=DEFAULT_K):
     seat_index = {key: i for i, key in enumerate(seat_keys)}
     seat_names = {f'seat{key}': i for key, i in seat_index.items()}
 
-    vector = np.zeros(GLOBAL_WIDTH + K * CANDIDATE_WIDTH, dtype=np.float32)
+    width = candidate_width(version)
+    vector = np.zeros(GLOBAL_WIDTH + K * width, dtype=np.float32)
     vector[int(obs['mode'] == 'set_table')] = 1.0
     stock = vector[2:2 + N_STORAGE * STORAGE_WIDTH].reshape(N_STORAGE, STORAGE_WIDTH)
     for index, (name, site_cfg) in enumerate(sites):
@@ -86,9 +96,10 @@ def encode(obs, cands, K=DEFAULT_K):
 
     mask = np.zeros(K, dtype=bool)
     mask[:min(K, len(cands))] = True
-    candidates = vector[GLOBAL_WIDTH:].reshape(K, CANDIDATE_WIDTH)
+    candidates = vector[GLOBAL_WIDTH:].reshape(K, width)
     heights = config.get('stack_height_mm', {})
     reachable = obs.get('reachable')
+    needed = Counter(item for _, item in obs.get('remaining', ()))
     for row, action in zip(candidates, cands[:K]):
         row[_item_index(action.item)] = 1.0
         source = site_index.get(action.src)
@@ -105,7 +116,14 @@ def encode(obs, cands, K=DEFAULT_K):
         stack_type = (config.get('stacks') or {}).get(action.dst, {}).get('type')
         rank = _destination_rank(action.item, action.dst_site, action.dst_top_type, stack_type)
         in_reach = reachable is None or (reachable(action.src_xy) and reachable(action.dst_xy))
-        row[-6:] = (rank / RANK_SCALE, action.kind == 'relocate',
-                    action.source_depth / COUNT_SCALE, action_distance(action) / DISTANCE_MM,
-                    height / HEIGHT_MM, in_reach)
+        row[CANDIDATE_WIDTH - 6:CANDIDATE_WIDTH] = (
+            rank / RANK_SCALE, action.kind == 'relocate', action.source_depth / COUNT_SCALE,
+            action_distance(action) / DISTANCE_MM, height / HEIGHT_MM, in_reach)
+        if version == TASK3B_FEATURE_VERSION and source is not None:
+            row[CANDIDATE_WIDTH + source] = 1.0
+            stock_before = storage.get(action.src, ())
+            if len(stock_before) >= 2:
+                next_item = stock_before[-2]
+                consumed = action.dst_site == 'table' and action.item == next_item
+                row[-1] = needed[next_item] > int(consumed)
     return vector, mask

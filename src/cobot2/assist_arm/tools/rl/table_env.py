@@ -1,6 +1,7 @@
 """Symbolic clear → set_table environment. No ROS or robot connection."""
 
 from collections import Counter
+from itertools import product
 from pathlib import Path
 
 import gymnasium as gym
@@ -9,7 +10,7 @@ import yaml
 from gymnasium import spaces
 
 from assist_arm.execution.planner_features import (
-    CANDIDATE_WIDTH, DEFAULT_K, DISTANCE_MM, GLOBAL_WIDTH, action_distance, encode,
+    DEFAULT_K, DISTANCE_MM, FEATURE_VERSION, GLOBAL_WIDTH, action_distance, candidate_width, encode,
 )
 from assist_arm.execution.table_planner import (
     ACT, BLOCKED, BOWL_TYPES, DONE, SEAT_DONE, EMPTY, History, PlanResult, TablePlanner, seat_slots,
@@ -23,28 +24,37 @@ BURIAL_COST = 1.0
 BLOCKED_COST = 20.0
 COMPLETE_REWARD = 20.0
 SEAT_ANCHORS = ((605.0, -175.0), (615.0, 225.0), (340.0, 80.0))
+RICE, SOUP = 'rice_bowl', 'soup_bowl'
+DEMO_STACKS = ((SOUP, SOUP, RICE, RICE), (SOUP, RICE))
+MIXED_PARTIAL_SHARE = 0.60
 
 
 class TableEnv(gym.Env):
     metadata = {'render_modes': []}
     rule_ordered_candidates = True
+    max_phase_actions = MAX_PHASE_ACTIONS
 
-    def __init__(self, layout=None, K=DEFAULT_K):
+    def __init__(self, layout=None, K=DEFAULT_K, scenario='original', feature_version=FEATURE_VERSION):
         if layout is None:
             layout = yaml.safe_load(LAYOUT_PATH.read_text())
         self.layout = layout
         self.K = K
+        self.feature_version = feature_version
+        if scenario not in ('original', 'mixed_partial', 'training_3b'):
+            raise ValueError(f'Unknown scenario: {scenario}')
+        self.scenario = scenario
         self.action_space = spaces.Discrete(K)
-        self.observation_space = spaces.Box(-np.inf, np.inf, (GLOBAL_WIDTH + K * CANDIDATE_WIDTH,), np.float32)
+        self.observation_space = spaces.Box(
+            -np.inf, np.inf, (GLOBAL_WIDTH + K * candidate_width(feature_version),), np.float32)
         self.planner = TablePlanner(layout, layout['planner_workspace'], policy=self)
 
     @property
     def detections(self):
         return list(self.objects.values())
 
-    def _sample_seats(self):
+    def _sample_seats(self, max_people=3):
         rng = self.np_random
-        n = int(rng.integers(1, 4))
+        n = int(rng.integers(1, max_people + 1))
         for _ in range(100):
             anchors = rng.choice(len(SEAT_ANCHORS), n, replace=False)
             xy = np.array(SEAT_ANCHORS)[anchors] + rng.uniform(-24, 24, (n, 2))
@@ -111,18 +121,49 @@ class TableEnv(gym.Env):
         self.storage = {name: stock[name] for name in sorted(stock) if stock[name]}
         self.objects = objects
 
+    def _mixed_partial(self, demo_seat):
+        if demo_seat is None:
+            self.seats = self._sample_seats(max_people=2)
+            storage = self.planner.storage
+            options = []
+            for rice_a, soup_a in product(range(4), repeat=2):
+                a = (SOUP,) * soup_a + (RICE,) * rice_a
+                b = (SOUP,) * (3 - soup_a) + (RICE,) * (3 - rice_a)
+                compatible = all(bottom in storage['stack_on'].get(top, ())
+                                 for stack in (a, b) for bottom, top in zip(stack, stack[1:]))
+                if (compatible
+                        and 0 < len(a) <= storage['stacks']['stack_A']['max']
+                        and 0 < len(b) <= storage['stacks']['stack_B']['max']
+                        and (len(set(a)) > 1 or len(set(b)) > 1)):
+                    options.append((a, b))
+            a, b = options[self.np_random.integers(len(options))]
+        else:
+            self.seats = {1: {'xy': list(demo_seat), 'state': EMPTY}}
+            a, b = DEMO_STACKS
+        self.seats = {key: dict(seat, state=EMPTY) for key, seat in self.seats.items()}
+        self.storage = {'stack_A': list(a), 'stack_B': list(b), 'stack_C': ['plate'],
+                        'holder_spoon': ['spoon'] * 3, 'holder_fork': ['fork'] * 3}
+        self.objects = {}
+
     def __call__(self, obs, candidates):
         self.policy_obs = obs
         self.candidates = candidates
-        return 0
+        return -1
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
+        demo_seat = (options or {}).get('demo_seat')
+        mixed = demo_seat is not None or self.scenario == 'mixed_partial'
+        if self.scenario == 'training_3b' and demo_seat is None:
+            mixed = self.np_random.random() < MIXED_PARTIAL_SHARE
         for _ in range(100):
-            self._sample_scene()
-            self.mode = 'clear'
+            if mixed:
+                self._mixed_partial(demo_seat)
+            else:
+                self._sample_scene()
+            self.mode = 'set_table' if mixed else 'clear'
             self.history = History()
-            self.set_dets = None
+            self.set_dets = self.detections if mixed else None
             self.phase_actions = 0
             self.phase_status = {}
             self.terminated = False
@@ -131,7 +172,7 @@ class TableEnv(gym.Env):
             self.policy_calls = self.truncation_states = self.dropped_candidates = 0
             if self._plan().status == ACT:
                 return self.vector.copy(), self._info()
-        raise ValueError("첫 정리 동작이 있는 상태를 생성할 수 없습니다")
+        raise ValueError("첫 동작이 있는 상태를 생성할 수 없습니다")
 
     def _plan(self):
         dets = self.detections if self.mode == 'clear' else self.set_dets
@@ -140,12 +181,14 @@ class TableEnv(gym.Env):
         if self.mode == 'clear':
             self.history.prev_dets = [dict(d) for d in dets]
         if result.status == ACT:
+            self.rule_action = result.action
             self.policy_calls += 1
             excess = max(0, len(self.candidates) - self.K)
             self.truncation_states += bool(excess)
             self.dropped_candidates += excess
-            self.vector, self.mask = encode(self.policy_obs, self.candidates, self.K)
+            self.vector, self.mask = encode(self.policy_obs, self.candidates, self.K, version=self.feature_version)
         else:
+            self.rule_action = None
             self.candidates = []
             self.policy_obs = None
             self.mask = np.zeros(self.K, dtype=bool)
@@ -210,7 +253,10 @@ class TableEnv(gym.Env):
             self.mask[:] = False
             return self.vector.copy(), -BLOCKED_COST, True, False, self._info()
 
-        selected = self.candidates[action]
+        return self.step_action(self.candidates[action])
+
+    def step_action(self, selected):
+        """Apply a candidate selected by a comparison planner that sees the full list."""
         distance = action_distance(selected)
         relocated = selected.kind == 'relocate'
         self._apply(selected)
@@ -219,7 +265,7 @@ class TableEnv(gym.Env):
         self.relocates += relocated
         self.distance_mm += distance
         reward = -ACTION_COST - distance / DISTANCE_MM - RELOCATE_COST * relocated
-        result = self._plan() if self.phase_actions < MAX_PHASE_ACTIONS else PlanResult(BLOCKED, reason='max_steps')
+        result = self._plan() if self.phase_actions < self.max_phase_actions else PlanResult(BLOCKED, reason='max_steps')
         if self.mode == 'clear' and result.status != ACT:
             self.phase_status['clear'] = result.status
             if result.status != DONE:
@@ -236,7 +282,7 @@ class TableEnv(gym.Env):
             self.phase_status[self.mode] = result.status
             self.terminated = True
             self.mask[:] = False
-            if result.status == DONE and self.phase_status.get('clear') == DONE:
+            if result.status == DONE and self.phase_status.get('clear', DONE) == DONE:
                 reward += COMPLETE_REWARD
             elif result.status != DONE:
                 reward -= BLOCKED_COST
