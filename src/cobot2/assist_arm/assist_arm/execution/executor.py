@@ -261,7 +261,7 @@ class Executor:
 def run_plan(tm, mode, seats=None, target_xy=None, max_actions=None):
     """정리(mode='clear') 또는 세팅(mode='set_table') 한 번. 반환: DONE / BLOCKED / PERCEPTION_FAIL"""
     use_policy = tm.planner.policy is not None and not (mode == 'clear' and target_xy is not None)
-    planner_kind = 'rl' if use_policy else 'rule'
+    planner_kind = getattr(tm.planner.policy, 'planner_kind', 'rl') if use_policy else 'rule'
     seats = seats if seats is not None else load_seats(tm)
     ep = tm.db.start_episode(mode, planner_kind, people=len(seats) or None)
     ex = Executor(tm, mode, ep)

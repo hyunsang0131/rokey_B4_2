@@ -15,6 +15,7 @@ setup(
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
         (os.path.join('share', package_name, 'tools'), [f for f in glob('tools/*') if os.path.isfile(f)]),
         (os.path.join('share', package_name, 'models'), [f for f in glob('models/*') if os.path.isfile(f)]),
+        (os.path.join('share', package_name, 'policies'), [f for f in glob('policies/*') if os.path.isfile(f)]),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

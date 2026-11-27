@@ -1,5 +1,5 @@
 """Load and run the exported candidate scorer without a training runtime."""
-
+from collections import Counter
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -69,3 +69,24 @@ class NumpyPolicy:
         except ValueError:
             return -1  # a layout outside the supported feature dimensions uses the rule
         return self.predict(vector, mask)
+
+
+def expose_rule(obs, candidates):
+    """드러내기 규칙(비교·예비용, 학습 없음): 세팅에서 바로 놓을 수 있는 후보 중 집고 나면 아직 필요한
+    식기가 맨 위로 드러나는 더미를 먼저 고른다. 없으면 규칙 순서(0번). DB에는 planner='rule' 로 기록."""
+    if obs['mode'] != 'set_table':
+        return 0
+    needed = Counter(item for _, item in obs['remaining'])
+    for index, action in enumerate(candidates):
+        if action.dst_site != 'table' or action.source_depth != 0:
+            continue
+        stack = obs['storage'][action.src]
+        if len(stack) >= 2:
+            uncovered = stack[-2]
+            if needed[uncovered] > int(uncovered == action.item):
+                return index
+    return 0
+
+
+expose_rule.rule_ordered_candidates = True
+expose_rule.planner_kind = 'rule'

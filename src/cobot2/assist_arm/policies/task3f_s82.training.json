@@ -1,0 +1,269 @@
+{
+ "pure_rl": true,
+ "init": "scratch",
+ "imitation_episodes": 0,
+ "seed": 82,
+ "requested_steps": 1000000,
+ "actual_steps": 1000448,
+ "stage": "f",
+ "feature_version": 4,
+ "hyperparameters": {
+  "learning_rate": 0.001,
+  "n_steps": 1024,
+  "batch_size": 256,
+  "n_epochs": 5,
+  "gamma": 0.99,
+  "gae_lambda": 0.95,
+  "ent_coef": 0.01,
+  "clip_range": 0.2
+ },
+ "prior_strength": 0.12,
+ "scene_proportions": {
+  "demo_inventory": 0.4,
+  "contained": 0.25,
+  "mixed_partial": 0.2,
+  "original": 0.15
+ },
+ "validation_seeds": {
+  "demo_inventory": [
+   61000,
+   61639
+  ],
+  "mixed_partial": [
+   62000,
+   62319
+  ],
+  "original": [
+   63000,
+   63319
+  ],
+  "contained": [
+   64000,
+   64319
+  ],
+  "ood_full": [
+   65000,
+   65319
+  ],
+  "ood_inventory": [
+   66000,
+   66319
+  ],
+  "ood_small": [
+   67000,
+   67319
+  ]
+ },
+ "validation_interval": 65536,
+ "reward": {
+  "action": -1.0,
+  "distance_m": -1.0,
+  "relocate": -2.0,
+  "burial": -1.0,
+  "blocked": -20.0,
+  "complete": 20.0,
+  "clear_temp": -0.35
+ },
+ "selected": {
+  "steps": 655360,
+  "score": [
+   true,
+   6,
+   true,
+   true,
+   true,
+   640,
+   -13.0171875,
+   -0.1875,
+   -7.075
+  ],
+  "checks": {
+   "C1_completion": true,
+   "C2_actions": true,
+   "C3_partial": true,
+   "C4_contained": true,
+   "C5_demo": true,
+   "C6_ood": true
+  },
+  "intervals": {
+   "completion": {
+    "demo_inventory": [
+     0.0,
+     0.0
+    ],
+    "original": [
+     0.0,
+     0.0
+    ],
+    "contained": [
+     0.0,
+     0.0
+    ],
+    "ood_full": [
+     0.0,
+     0.0
+    ],
+    "ood_inventory": [
+     0.0,
+     0.0
+    ],
+    "ood_small": [
+     0.0,
+     0.0
+    ]
+   },
+   "actions": {
+    "demo_inventory": [
+     -0.08304839207690252,
+     -0.045076607923097464
+    ],
+    "original": [
+     -0.05448160032694077,
+     0.011700851663839166
+    ],
+    "contained": [
+     0.0,
+     0.0
+    ]
+   }
+  }
+ },
+ "validation_summary": [
+  {
+   "steps": 65536,
+   "passed": 3,
+   "failed": [
+    "C1_completion",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 131072,
+   "passed": 3,
+   "failed": [
+    "C1_completion",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 196608,
+   "passed": 2,
+   "failed": [
+    "C1_completion",
+    "C3_partial",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 262144,
+   "passed": 5,
+   "failed": [
+    "C3_partial"
+   ]
+  },
+  {
+   "steps": 327680,
+   "passed": 3,
+   "failed": [
+    "C3_partial",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 393216,
+   "passed": 3,
+   "failed": [
+    "C3_partial",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 458752,
+   "passed": 5,
+   "failed": [
+    "C3_partial"
+   ]
+  },
+  {
+   "steps": 524288,
+   "passed": 5,
+   "failed": [
+    "C3_partial"
+   ]
+  },
+  {
+   "steps": 589824,
+   "passed": 5,
+   "failed": [
+    "C3_partial"
+   ]
+  },
+  {
+   "steps": 655360,
+   "passed": 6,
+   "failed": []
+  },
+  {
+   "steps": 720896,
+   "passed": 3,
+   "failed": [
+    "C1_completion",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 786432,
+   "passed": 3,
+   "failed": [
+    "C1_completion",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 851968,
+   "passed": 3,
+   "failed": [
+    "C1_completion",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 917504,
+   "passed": 3,
+   "failed": [
+    "C1_completion",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 983040,
+   "passed": 3,
+   "failed": [
+    "C1_completion",
+    "C4_contained",
+    "C6_ood"
+   ]
+  },
+  {
+   "steps": 1000448,
+   "passed": 2,
+   "failed": [
+    "C1_completion",
+    "C3_partial",
+    "C4_contained",
+    "C6_ood"
+   ]
+  }
+ ],
+ "source": "~/data/assist_arm/rl/task3f-s82 (원본 training.json 전체는 저장소 밖)",
+ "final_evaluation": "docs/RL_RESULTS_2026-11-28f.md, ~/data/assist_arm/rl/task3f-final-evaluation.json"
+}

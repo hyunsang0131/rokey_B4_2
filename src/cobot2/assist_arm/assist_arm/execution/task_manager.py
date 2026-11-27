@@ -18,6 +18,7 @@ import json
 import os
 import threading
 import time
+from pathlib import Path
 from xml.etree import ElementTree
 
 import numpy as np
@@ -35,7 +36,7 @@ from assist_arm_msgs.msg import HandTable, TaskRequest
 from assist_arm_msgs.srv import SetSafetyMode
 from assist_arm.common.geometry import load_gripper2cam
 from assist_arm.common.heartbeat import attach_heartbeat
-from assist_arm.execution.planner_policy import NumpyPolicy
+from assist_arm.execution.planner_policy import NumpyPolicy, expose_rule
 from assist_arm.execution.robot_io import RobotIO, SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.common.datadb import DataDB
 from assist_arm.execution.skills import NO_HOME, TASKS, validate_dance
@@ -56,6 +57,44 @@ def has_loopback_virtual_hardware(description):
     params = {p.get('name'): p.text for p in drivers[0].findall('param')}
     return all(params.get(k) == v for k, v in
                {'mode': 'virtual', 'host': '127.0.0.1', 'rt_host': '127.0.0.1'}.items())
+
+
+DEFAULT_POLICY = 'task3f_s82.npz'
+
+
+def default_policy_path():
+    """설치 공간(share/assist_arm/policies) 우선, 없으면 소스 트리."""
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        candidate = Path(get_package_share_directory('assist_arm')) / 'policies' / DEFAULT_POLICY
+        if candidate.exists():
+            return str(candidate)
+    except Exception:  # noqa: BLE001
+        pass
+    return str(Path(__file__).resolve().parents[2] / 'policies' / DEFAULT_POLICY)
+
+
+def select_planner_policy(mode, path, logger):
+    """planner_mode: rl(기본, 검증한 NumPy 정책) | expose_rule(예비, 드러내기 규칙) | rule(기존 규칙).
+    rl 정책을 불러오지 못하면 규칙으로 실행하고 경고한다."""
+    mode = str(mode or 'rl').strip().lower()
+    if mode == 'rule':
+        logger.info('플래너: 규칙')
+        return None
+    if mode == 'expose_rule':
+        logger.info('플래너: 드러내기 규칙 (예비)')
+        return expose_rule
+    if mode != 'rl':
+        logger.warning(f'알 수 없는 planner_mode {mode!r}. 규칙으로 실행합니다.')
+        return None
+    path = path or default_policy_path()
+    try:
+        policy = NumpyPolicy(path)
+    except ValueError as error:
+        logger.warning(f'정책 파일 {path!r}: {error}. 규칙 기반으로 실행합니다.')
+        return None
+    logger.info(f'플래너: RL 정책 {path}')
+    return policy
 
 
 class TaskManager(Node, RobotIO):
@@ -110,6 +149,7 @@ class TaskManager(Node, RobotIO):
         p('dab_sec', 1.5)
         p('open_on_fail', False)
         p('use_planner', True)              # v2.2: 정리·세팅을 table_planner + 실행기로 (False = 예전 방식)
+        p('planner_mode', 'rl')
         p('planner_policy_path', '')
         p('return_to_observe', True)        # 작업이 끝나면 홈 대신 관찰 자세로 돌아가 스냅샷 후 손동작 대기
         p('start_observing', True)          # 시작하자마자 관찰 자세로            # 실패 시 그리퍼 열기 (물건을 떨어뜨릴 수 있어 기본 off)
@@ -129,13 +169,7 @@ class TaskManager(Node, RobotIO):
         self.stop_flag = self.pause_flag = self.cancel_flag = False
         self.busy = False
         self.holding = None                     # 그리퍼가 쥔 종류 (robot_io.pick/grip 이 갱신)
-        policy = None
-        policy_path = self.g('planner_policy_path')
-        if policy_path:
-            try:
-                policy = NumpyPolicy(policy_path)
-            except ValueError as error:
-                self.get_logger().warning(f'정책 파일 {policy_path!r}: {error}. 규칙 기반으로 실행합니다.')
+        policy = select_planner_policy(self.g('planner_mode'), self.g('planner_policy_path'), self.get_logger())
         self.planner = TablePlanner(self.layout, workspace=self.layout.get('planner_workspace',
                                                                            self.wp.get('workspace')),
                                     policy=policy)
