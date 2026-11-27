@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from functools import lru_cache
 
-from assist_arm.execution.table_planner import ACT, DONE, EATING, History, TablePlanner
+from assist_arm.execution.table_planner import ACT, CONTAINABLE, CONTAINERS, DONE, EATING, History, TablePlanner
 
 
 class CandidateCapture:
@@ -62,6 +62,7 @@ def solve(env, incumbent=None, *, protected=False):
     planner = SearchPlanner(env.layout, env.planner.workspace, capture, protected)
     seats = env.seats
     initial = tuple(env.detections)
+    clear_only = getattr(env, 'clear_only', False)
     initial_storage = _stock_key(env.storage)
     targets = tuple(i for i, d in enumerate(initial)
                     if d['cls'] in planner.clear_classes and
@@ -71,7 +72,8 @@ def solve(env, incumbent=None, *, protected=False):
     occupied = planner.seat_occupancy(set_dets, seats)
     planner.stationary_occupancy = occupied
     storable = planner.storable()
-    slots = [(key, item, xy) for key, item, xy in planner.table_slots(seats) if item in storable]
+    slots = ([] if clear_only else
+             [(key, item, xy) for key, item, xy in planner.table_slots(seats) if item in storable])
     missing = {(key, item) for key, item, _ in slots if occupied.get((key, item)) != item}
     if any(not planner.reachable(initial[i]['xyz']) for i in targets) and env.mode == 'clear':
         return None
@@ -80,10 +82,15 @@ def solve(env, incumbent=None, *, protected=False):
         return None
     available = Counter(item for _, items in initial_storage for item in items)
     groups = defaultdict(list)
+    dependencies = bool(planner.containment(initial))
+    sensitive = {*CONTAINERS, *CONTAINABLE}
     if env.mode == 'clear':
         for i in targets:
-            groups[planner.classify(initial[i], seats)].append(i)
-        available.update({item: len(indices) for item, indices in groups.items()})
+            item = planner.classify(initial[i], seats)
+            # Two reachable dishes of the same type can have different tenants.
+            key = (item, i if dependencies and initial[i]['cls'] in sensitive else None)
+            groups[key].append(i)
+            available[item] += 1
     if Counter(item for _, item in missing) - available:
         return None
 
@@ -92,17 +99,27 @@ def solve(env, incumbent=None, *, protected=False):
     remaining = tuple(len(groups[item]) for item in item_order)
     phase_limit = env.max_phase_actions
     lower = sum(remaining) + len(missing)
-    upper = len(incumbent) if incumbent is not None else (phase_limit - 1) * (2 if env.mode == 'clear' else 1)
+    upper = (len(incumbent) if incumbent is not None else
+             (phase_limit - 1) * (2 if env.mode == 'clear' and not clear_only else 1))
     config = planner.storage
     places = [(group, name, cfg) for group in ('stacks', 'holders', 'temp_slots')
               for name, cfg in config[group].items() if planner.reachable(cfg['pos'])]
     stackable = {cfg['type'] for cfg in config['stacks'].values()}
 
     @lru_cache(maxsize=32768)
+    def remaining_counts(remaining):
+        by_item = Counter()
+        for (item, _), count in zip(item_order, remaining):
+            if count:
+                by_item[item] += count
+        return by_item
+
+    @lru_cache(maxsize=32768)
     def clear_capacity(remaining, stock_key):
         """Optimistically allocate space, allowing compatible intermediate tops."""
         stock = dict(stock_key)
-        available_types = {item for item, n in zip(item_order, remaining) if n}
+        order_counts = remaining_counts(remaining)
+        available_types = set(order_counts)
         possible = Counter()
         total = 0
         eligible_slots = []
@@ -138,7 +155,7 @@ def solve(env, incumbent=None, *, protected=False):
                 if reachable_tops:
                     total += free
                     eligible_slots.extend([reachable_tops] * free)
-        if sum(remaining) > total or any(n > possible[item] for item, n in zip(item_order, remaining)):
+        if sum(remaining) > total or any(n > possible[item] for item, n in order_counts.items()):
             return False
         assigned = [None] * len(eligible_slots)
 
@@ -152,7 +169,7 @@ def solve(env, incumbent=None, *, protected=False):
                     return True
             return False
 
-        return all(fit(item, set()) for item, n in zip(item_order, remaining) for _ in range(n))
+        return all(fit(item, set()) for item, n in order_counts.items() for _ in range(n))
 
     @lru_cache(maxsize=4096)
     def needed(placed):
@@ -160,7 +177,7 @@ def solve(env, incumbent=None, *, protected=False):
 
     @lru_cache(maxsize=32768)
     def unblock_lower_bound(remaining, stock_key, placed):
-        demand = needed(placed) - Counter(dict(zip(item_order, remaining)))
+        demand = needed(placed) - remaining_counts(remaining)
         if not demand:
             return 0
         kinds = tuple(demand)
@@ -208,14 +225,15 @@ def solve(env, incumbent=None, *, protected=False):
             return None
         status, actions = plan(mode, remaining, stock_key, placed)
         if status == DONE:
-            return () if mode == 'set_table' else search('set_table', (), stock_key, placed, budget, 0)
+            return () if mode == 'set_table' or clear_only else search('set_table', (), stock_key, placed, budget, 0)
         if status != ACT or budget == 0:
             return None
         seen = set()
         for action in actions:
             # With fixed seats and exact observations, reachable detections
             # classified to the same item have identical storage transitions.
-            identity = (action.item, action.src if action.det is None else 'table', action.dst)
+            source = action.src if action.det is None else source_group[id(action.det)]
+            identity = (action.item, source, action.dst)
             if identity in seen:
                 continue
             seen.add(identity)
