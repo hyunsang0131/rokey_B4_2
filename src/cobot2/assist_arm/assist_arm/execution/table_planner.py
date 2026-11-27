@@ -227,14 +227,15 @@ class TablePlanner:
             out.append(p)
         return out
 
-    def _choose(self, cands, obs):
+    def _choose(self, cands, obs, use_policy=True):
         """후보 중 하나 고르기: RL 정책이 있으면 정책, 없으면 규칙(로봇에 가까운 것부터)"""
-        if self.policy is not None:
+        if use_policy and self.policy is not None:
+            policy_cands = self._protect_destinations(cands)
             if obs['mode'] == 'clear' and getattr(self.policy, 'rule_ordered_candidates', False):
-                cands = sorted(cands, key=self._clear_key)
-            i = int(self.policy(obs, cands))
-            if 0 <= i < len(cands):
-                return cands[i]
+                policy_cands = sorted(policy_cands, key=self._clear_key)
+            i = int(self.policy(obs, policy_cands))
+            if 0 <= i < len(policy_cands):
+                return policy_cands[i]
         if obs['mode'] == 'set_table':
             return cands[0]
         return min(cands, key=self._clear_key)
@@ -242,6 +243,15 @@ class TablePlanner:
     def _clear_key(self, action):
         return (self.destination_rank(action.item, action.dst_site, action.dst_top_type, action.dst),
                 float(np.linalg.norm(action.src_xy)))
+
+    def _protect_destinations(self, candidates):
+        """다른 종류의 빈 더미는 같은 물체의 우선 목적지가 없을 때만 정책에 전달한다."""
+        def source(action):
+            return action.item, action.src, id(action.det)
+
+        ranks = [self.destination_rank(a.item, a.dst_site, a.dst_top_type, a.dst) for a in candidates]
+        preferred = {source(a) for a, rank in zip(candidates, ranks) if rank < 3}
+        return [a for a, rank in zip(candidates, ranks) if rank < 3 or source(a) not in preferred]
 
     def _policy_obs(self, mode, dets, storage, seats, history, slots=None, occupied=None):
         obs = dict(mode=mode, dets=dets, storage=storage, seats=seats, history=history, holding=None,
@@ -256,7 +266,8 @@ class TablePlanner:
         return obs
 
     # ------------------------------------------------------------------ 결정
-    def next_action(self, dets, storage, seats=None, holding=None, mode='clear', history=None) -> PlanResult:
+    def next_action(self, dets, storage, seats=None, holding=None, mode='clear', history=None,
+                    *, use_policy=True) -> PlanResult:
         """dets: detect_all() 결과 [{cls, xyz(mm), ...}] 또는 None(검출 실패)
         storage: {보관 자리 이름: [아래 → 위 종류]} (DB inventory)
         seats: {자리 번호: {'xy': [x, y], 'state': EMPTY|EATING|DONE}}
@@ -269,12 +280,12 @@ class TablePlanner:
         if dets is None:
             return PlanResult(PERCEPTION_FAIL, reason='detect_failed')
         if mode == 'clear':
-            return self._next_clear(dets, storage, seats, history)
+            return self._next_clear(dets, storage, seats, history, use_policy)
         if mode == 'set_table':
-            return self._next_set(dets, storage, seats, history)
+            return self._next_set(dets, storage, seats, history, use_policy)
         raise ValueError(f'모르는 mode: {mode}')
 
-    def _next_clear(self, dets, storage, seats, history):
+    def _next_clear(self, dets, storage, seats, history, use_policy=True):
         lost = self.vanished(dets, history)
         if lost:
             return PlanResult(PERCEPTION_FAIL, reason='vanished:' + ','.join(d['cls'] for d in lost))
@@ -304,7 +315,7 @@ class TablePlanner:
         if not cands:
             return PlanResult(BLOCKED, reason=';'.join(why) or 'no_action')
         obs = self._policy_obs('clear', dets, storage, seats, history)
-        return PlanResult(ACT, self._choose(cands, obs))
+        return PlanResult(ACT, self._choose(cands, obs, use_policy))
 
     def center_xy(self, seats):
         """식탁 가운데 공용 식기 위치: 자리들의 중앙에서 시작해 모든 자리 식기와 center_clearance_mm 이상
@@ -348,7 +359,7 @@ class TablePlanner:
                 out[(k, item)] = cls
         return out
 
-    def _next_set(self, dets, storage, seats, history):
+    def _next_set(self, dets, storage, seats, history, use_policy=True):
         # 먼 자리부터 놓는다 (놓인 그릇 위로 팔이 지나가지 않게, docs 7장)
         order = sorted(seats, key=lambda k: -float(np.linalg.norm(np.array(seats[k]['xy'][:2], float))))
         ok = self.storable()
@@ -421,4 +432,4 @@ class TablePlanner:
             return PlanResult(BLOCKED, reason=';'.join(why))
         cands = [action for _, action in sorted(ranked.values(), key=lambda pair: pair[0])]
         obs = self._policy_obs('set_table', dets, storage, seats, history, table_slots, occupied)
-        return PlanResult(ACT, self._choose(cands, obs))
+        return PlanResult(ACT, self._choose(cands, obs, use_policy))

@@ -513,3 +513,17 @@ def test_grip_close_interrupted_while_waiting_counts_as_holding():
     with pytest.raises(SafetyAbort):
         io.pick('plate', [500.0, 0.0, 0.0])
     assert io.holding == 'plate'
+
+
+def test_point_clear_bypasses_loaded_policy_and_logs_rule(db):
+    tm = FakeTM(db, [det(1, 'soup_bowl', [550, 0]), det(2, 'rice_bowl', [600, 200])])
+
+    def unexpected_policy(obs, candidates):
+        pytest.fail('point clear called the learned policy')
+
+    tm.planner.policy = unexpected_policy
+    assert run_plan(tm, 'clear', seats={}, target_xy=[550, 0], max_actions=1) == 'DONE'
+    assert db.inventory() == {'stack_A': ['soup_bowl']}
+    assert tm.dry_removed == {1}
+    assert db.query('SELECT planner FROM episodes')[0]['planner'] == 'rule'
+    assert tm.planner.policy is unexpected_policy

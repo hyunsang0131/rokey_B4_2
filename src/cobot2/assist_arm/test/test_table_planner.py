@@ -153,9 +153,10 @@ def test_clear_exposes_same_compatible_and_temp_candidates(planner):
     planner.policy = lambda obs, candidates: captured.extend(candidates) or 0
     planner.next_action([det('rice_bowl', 550, 0)],
                         {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl']})
-    assert {a.dst for a in captured} == {'stack_A', 'stack_B', 'stack_C', 'temp_1', 'temp_2', 'temp_3', 'temp_4'}
+    assert {a.dst for a in captured} == {'stack_A', 'stack_B', 'temp_1', 'temp_2', 'temp_3', 'temp_4'}
+    raw = planner.destinations('rice_bowl', {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl']})
+    assert raw[-1][0] == 'stack_C'  # 규칙의 마지막 수단은 유지
     assert captured[0].dst == 'stack_B'
-    assert captured[-1].dst == 'stack_C'                 # 다른 종류의 빈 더미는 마지막 후보
 
 
 @pytest.mark.parametrize(('item', 'below', 'expected'), [
@@ -339,3 +340,23 @@ def test_needed_blocker_goes_straight_to_its_seat(planner):
     r, dsts = _run_set(planner, [], inv, seats)
     assert r.status == DONE and len(dsts) == 9
     assert all(':' in d for d, _ in dsts)                 # 모두 자리·가운데 배치, 임시 이동 없음
+
+
+def test_policy_excludes_rank3_only_when_same_object_has_preferred_destination(planner):
+    captured = []
+
+    def choose(obs, candidates):
+        captured.extend(candidates)
+        return -1
+
+    planner.policy = choose
+    dets = [det('soup_bowl', 500, 0), det('cup', 630, 200)]
+    rule = planner.next_action(dets, {}, use_policy=False).action
+    assert planner.next_action(dets, {}).action == rule
+    assert 'stack_B' not in {a.dst for a in captured if a.item == 'soup_bowl'}
+    assert 'stack_B' not in {a.dst for a in captured if a.item == 'cup'}
+
+    captured.clear()
+    full_temps = {name: ['cup'] for name in planner.storage['temp_slots']}
+    planner.next_action(dets, full_temps)
+    assert any(a.item == 'cup' and a.dst == 'stack_B' for a in captured)

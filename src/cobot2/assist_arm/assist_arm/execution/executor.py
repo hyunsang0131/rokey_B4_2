@@ -174,7 +174,8 @@ class Executor:
                     if not dets and self.n_ok == 0:
                         return self._finish(BLOCKED, 'point:no_object', '가리킨 곳 근처에 그릇이 없어요')
             res = planner.next_action(dets, tm.db.inventory(), seats=seats,
-                                      holding=tm.holding, mode=self.mode, history=self.history)
+                                      holding=tm.holding, mode=self.mode, history=self.history,
+                                      use_policy=not (self.mode == 'clear' and target_xy is not None))
             if dets is not None and self.mode == 'clear':
                 self.history.prev_dets = [dict(d) for d in dets]
             if res.status == ACT:
@@ -211,7 +212,8 @@ class Executor:
 
 def run_plan(tm, mode, seats=None, target_xy=None, max_actions=None):
     """정리(mode='clear') 또는 세팅(mode='set_table') 한 번. 반환: DONE / BLOCKED / PERCEPTION_FAIL"""
-    planner_kind = 'rl' if tm.planner.policy is not None else 'rule'
+    use_policy = tm.planner.policy is not None and not (mode == 'clear' and target_xy is not None)
+    planner_kind = 'rl' if use_policy else 'rule'
     seats = seats if seats is not None else load_seats(tm)
     ep = tm.db.start_episode(mode, planner_kind, people=len(seats) or None)
     ex = Executor(tm, mode, ep)
