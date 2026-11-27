@@ -1,0 +1,45 @@
+"""최소 쉴드: 포갠 식기·손가락 틈 (3f+, Claude). 위험한 동작은 막고 해결 순서는 고르지 않는다."""
+
+from pathlib import Path
+
+import yaml
+
+from assist_arm.execution.table_planner import ACT, BLOCKED, TablePlanner
+
+LAYOUT = yaml.safe_load((Path(__file__).resolve().parents[1] / 'config' / 'table_layout.yaml').read_text())
+EMPTY = {'stack_A': [], 'stack_B': [], 'stack_C': [], **{f'U{i}': [] for i in range(1, 7)}}
+SEATS = {1: {'xy': [340.0, 80.0]}}
+
+
+def det(i, cls, xy, z=0.0):
+    return {'id': i, 'cls': cls, 'xyz': [float(xy[0]), float(xy[1]), float(z)], 'fill': 0.0}
+
+
+def clear(dets):
+    return TablePlanner(LAYOUT, LAYOUT['planner_workspace']).next_action(dets, EMPTY, SEATS, mode='clear')
+
+
+def test_stacked_bowls_with_unknown_height_are_not_picked():
+    r = clear([det(1, 'soup_bowl', (420, 60)), det(2, 'rice_bowl', (423, 62))])
+    assert r.status == BLOCKED and 'stacked_unknown' in r.reason
+
+
+def test_stacked_bowls_pick_the_higher_one_first():
+    for low, high in (('soup_bowl', 'rice_bowl'), ('rice_bowl', 'soup_bowl')):
+        r = clear([det(1, low, (420, 60), 20), det(2, high, (423, 62), 50)])
+        assert r.status == ACT and r.action.item == high
+
+
+def test_plate_under_bowl_is_never_picked_first():
+    r = clear([det(1, 'plate', (420, 60)), det(2, 'rice_bowl', (440, 80))])
+    assert r.status == ACT and r.action.item == 'rice_bowl'
+
+
+def test_rim_grip_needs_clearance_on_the_base_side():
+    bowl = det(1, 'rice_bowl', (420, -40))
+    # 베이스 쪽 테두리 파지점 바로 앞에 숟가락
+    r = clear([bowl, det(2, 'spoon', (370, -35))])
+    assert r.action is None or r.action.item != 'rice_bowl' or r.status == BLOCKED
+    # 옆으로 맞닿은 그릇은 파지점 쪽이 비어 있으면 집는다
+    r = clear([bowl, det(3, 'soup_bowl', (420, 60))])
+    assert r.status == ACT
