@@ -10,8 +10,6 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import yaml
 
-from assist_arm.common.datadb import DataDB
-from assist_arm.execution.executor import run_plan
 from assist_arm.execution.planner_features import TASK3E_FEATURE_VERSION
 from assist_arm.execution.planner_policy import NumpyPolicy
 from assist_arm.execution.table_planner import TablePlanner
@@ -20,8 +18,7 @@ from tools.rl.benchmark_3e import FINAL, FINAL_DEMO_SEEDS, FINAL_POKE_SEED, chec
 from tools.rl.eval_pure import evaluate_scene, summarize_set, verify_metadata
 from tools.rl.evaluate_3b import stats
 from tools.rl.expose_rule import expose_rule
-from tools.rl.poke_eval_3b import STOCKS
-from tools.rl.table_env import LAYOUT_PATH, SEAT_ANCHORS
+from tools.rl.table_env import LAYOUT_PATH, SEAT_ANCHORS, TableEnv, temp_slot_gap
 
 SEEDS = (71, 72, 73)
 
@@ -53,6 +50,10 @@ def freeze_selection(directories, output):
 
 
 def pointed_evaluation(policy):
+    from assist_arm.common.datadb import DataDB
+    from assist_arm.execution.executor import run_plan
+    from tools.rl.poke_eval_3b import STOCKS
+
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'test'))
     from test_executor import FakeTM, det
 
@@ -106,13 +107,28 @@ def shared_optimum_summary(records):
     return stats({label: [r['rows'][label] for r in shared] for label in records[0]['rows']})
 
 
+def evaluate_demo(job):
+    _, seed, seat, _ = job
+    env = TableEnv(scenario='mixed_partial')
+    for _, item, point in env.planner.table_slots({1: {'xy': seat}}):
+        for slot, cfg in env.planner.storage['temp_slots'].items():
+            gap = temp_slot_gap(env.layout, item, point, cfg)
+            if gap <= 0:
+                labels = ('rule', 'expose_rule', 'rl', 'oracle')
+                rows = {name: dict(completed=False, actions=None, relocates=None, clear_temp=None, end_temp=None)
+                        for name in labels}
+                return dict(seed=seed, position=seat, rows=rows, oracle_timeout=False, paths=None,
+                            geometry_infeasible=dict(item=item, center=point, slot=slot, gap_mm=gap))
+    return evaluate_scene(job)
+
+
 def evaluate_final(selection_path, output, workers):
     selection = json.loads(selection_path.read_text())
     runs = [('rl', Path(selection['policy']))]
     policy = NumpyPolicy(selection['policy'])
     with ProcessPoolExecutor(max_workers=workers) as pool:
         jobs = [('mixed_partial', seed, xy, runs) for seed, xy in zip(FINAL_DEMO_SEEDS, SEAT_ANCHORS)]
-        demo = list(pool.map(evaluate_scene, jobs))
+        demo = list(pool.map(evaluate_demo, jobs))
         results = {'demo': demo}
         for name, seeds in FINAL.items():
             jobs = ((name, seed, None, runs) for seed in seeds)
