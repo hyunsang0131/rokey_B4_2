@@ -89,6 +89,7 @@ MOVE_DISH_FAILURES = {
     'destination_out_of_workspace': '목적지에 손이 닿지 않아요',
     'destination_keepout': '목적지가 임시 칸과 겹쳐요',
     'destination_occupied': '목적지 근처에 다른 물체가 있어요',
+    'contains_utensil': '그릇 안 수저를 먼저 빼 주세요',
     'no_space': '선반에 놓을 자리가 없어요',
     'unknown_seat': '저장된 자리 번호가 아니에요',
     'no_seat_slot': '그 자리에 이 종류의 그릇을 놓을 위치가 없어요',

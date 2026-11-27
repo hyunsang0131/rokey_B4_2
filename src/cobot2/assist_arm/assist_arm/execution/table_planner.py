@@ -146,6 +146,15 @@ class TablePlanner:
         return any(kind in items and storage.get(name) not in ([], [kind])
                    for name, kind in self.fixed_utensil_slots.items())
 
+    def footprint_radius(self, cls):
+        """식탁 위 외곽 반경(mm). 테두리 식기는 실측 rim 반경, 수저는 길이 140의 절반, 그 밖은 기본값."""
+        cfg = self._item_cfg(cls)
+        if cfg.get('rim'):
+            return float(cfg['rim']['radius_mm'])
+        if cls in ('spoon', 'fork', 'chopsticks'):
+            return 70.0
+        return float(cfg.get('footprint_radius_mm', 50.0))
+
     def containment(self, dets):
         """Map the detected utensil to its nearest containing dish in this observation."""
         dishes = [d for d in dets if d['cls'] in CONTAINERS]
@@ -327,8 +336,20 @@ class TablePlanner:
             return PlanResult(BLOCKED, reason='destination_out_of_workspace')
         if site == 'table' and self.intersects_table_keepout(item, to_xy):
             return PlanResult(BLOCKED, reason='destination_keepout')
-        if any(other is not det and np.linalg.norm(_xy(other) - to_xy) <= self.radius for other in dets):
-            return PlanResult(BLOCKED, reason='destination_occupied')
+        if any(dish is det for dish in self.containment(dets).values()):
+            return PlanResult(BLOCKED, reason='contains_utensil')
+        if site == 'table':
+            mine = self.footprint_radius(item)
+            margin = float(self.layout.get('move_clearance_mm', 20.0))
+            for other in dets:
+                if other is det:
+                    continue
+                gap = float(np.linalg.norm(_xy(other) - np.asarray(to_xy, float))) - mine \
+                    - self.footprint_radius(other['cls'])
+                if gap < margin:
+                    return PlanResult(BLOCKED, reason='destination_occupied')
+        elif any(other is not det and np.linalg.norm(_xy(other) - to_xy) <= self.radius for other in dets):
+            return PlanResult(BLOCKED, reason='destination_occupied')     # 보관 칸: 기존 중심 거리 검사 유지
         k = self.nearest_seat(src_xy, seats)
         return PlanResult(ACT, Action(item, f'seat{k}' if k is not None else 'table', list(src_xy),
                                       name, to_xy, site, count, top, det))
