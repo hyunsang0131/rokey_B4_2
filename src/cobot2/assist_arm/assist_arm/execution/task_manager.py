@@ -287,7 +287,7 @@ class TaskManager(Node, RobotIO):
     def wipe_at(self, xy, kind, size_mm):
         """걸레를 쥔 채 얼룩 위로 → 툴 +Z(아래) 방향 약한 힘 → 지그재그(액체) / 한 방향 쓸기(가루)."""
         c = self.item_cfg('rag')
-        z_contact = self.table_z + float(c.get('wipe_z', 30.0))
+        z_contact = self.tcp_z_for_tip(self.table_z + float(c.get('wipe_z', 30.0)))
         above = [xy[0], xy[1], z_contact + 60.0] + self.orient('rag')
         pre = [xy[0], xy[1], z_contact + 15.0] + self.orient('rag')
         va = self.speed('speed_final_approach_mms')
@@ -337,7 +337,13 @@ class TaskManager(Node, RobotIO):
 
     # ------------------------------------------------------------------ 메인 루프
     def run(self):
-        self.connect_robot()
+        try:
+            self.connect_robot()
+        except TaskFailed as error:
+            self.get_logger().error(str(error))
+            self.state_note('BLOCKED', str(error))
+            self.say(str(error))
+            return
         try:
             self.home()
             self.grip(False)

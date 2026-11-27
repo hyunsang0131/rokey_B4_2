@@ -98,7 +98,7 @@ def test_clear_stacks_by_type_and_logs(db):
     assert inv['stack_B'] == ['rice_bowl', 'rice_bowl']          # bowl 은 자리 템플릿으로 밥그릇 판정
     assert inv['holder_spoon'] == ['spoon']
     places = [m for m in tm.moves if m[0] == 'place' and m[1] == 'rice_bowl']
-    assert places[0][3] == -2.0 and places[1][3] == 13.0          # 선반(-2 mm), 두 번째는 한 개 높이만큼 위
+    assert places[0][3] == -3.0 and places[1][3] == 12.0          # 선반(-3 mm), 두 번째는 한 개 높이만큼 위
     e = db.query('SELECT * FROM episodes')[0]
     assert e['status'] == 'DONE' and e['success'] == 1 and e['n_actions'] == 3     # 옮긴 물체 3개
     assert len(db.query('SELECT 1 FROM task_log')) == 6                            # pick·place 3쌍
@@ -141,7 +141,7 @@ def test_set_table_uses_inventory(db):
     picked = [m[1] for m in tm.moves if m[0] == 'pick']
     assert sorted(picked) == sorted(need)
     rice_pick = next(m for m in tm.moves if m[0] == 'pick' and m[1] == 'rice_bowl')
-    assert rice_pick[2] == 13.0                                   # 선반(-2) 위 2개 쌓인 더미의 맨 위
+    assert rice_pick[2] == 12.0                                   # 선반(-3) 위 2개 쌓인 더미의 맨 위
     assert len(db.inventory('stack_B')) == 1
 
 
@@ -186,7 +186,7 @@ def test_move_dish_to_shelf_uses_stack_height_and_inventory(db):
     db.inventory_push('stack_B', 'rice_bowl')
     tm = FakeTM(db, [det(1, 'rice_bowl', [550, 0])])
     TASKS['move_dish'](tm, {'point': [550, 0, 0], 'to': 'shelf'})
-    assert tm.moves[-1] == ('place', 'rice_bowl', (450, -400), 13.0)
+    assert tm.moves[-1] == ('place', 'rice_bowl', (450, -400), 12.0)
     assert tm.detect_all(['rice_bowl']) == []
     assert db.inventory('stack_B') == ['rice_bowl', 'rice_bowl']
     assert db.query("SELECT skill, dst, dst_top_type FROM task_log WHERE dst<>''") == [
@@ -278,11 +278,12 @@ def test_service_gripper_uses_blocking_commands_and_reports_failure():
 
 def test_robot_io_rejected_motion_does_not_wait_or_complete():
     io = RobotIO()
-    io.dr = SimpleNamespace(amovel=lambda *args, **kwargs: -1)
+    io.layout = LAYOUT
+    io.dr = SimpleNamespace(DR_BASE=0, DR_TOOL=1, DR_MV_MOD_REL=1, amovel=lambda *args, **kwargs: -1)
     io.check = io.wait_unpaused = lambda: None
     io.publish_work_point = lambda _: None
     with pytest.raises(TaskFailed, match='직선 이동 명령 실패'):
-        io.movel([1.0] * 6, 100.0)
+        io.movel([400, 0, 100, 0, 180, 0], 100.0)
 
 
 @pytest.fixture
@@ -291,11 +292,12 @@ def motion_io(monkeypatch):
     monkeypatch.setattr('assist_arm.execution.robot_io.time.monotonic', lambda: next(ticks))
     monkeypatch.setattr('assist_arm.execution.robot_io.time.sleep', lambda _: None)
     io = RobotIO()
+    io.layout = LAYOUT
     io.pause_flag = io.stop_flag = io.cancel_flag = False
     io.publish_work_point = lambda _: None
     io.get_logger = lambda: SimpleNamespace(info=lambda _: None, warn=lambda _: None)
     io.g = {'motion_position_tolerance_mm': 3.0, 'motion_orientation_tolerance_deg': 2.0,
-            'motion_joint_tolerance_deg': 2.0, 'joint_vel_dps': 60.0}.__getitem__
+            'motion_joint_tolerance_deg': 2.0, 'joint_vel_dps': 60.0, 'dry_move_sec': 0.0}.__getitem__
     io.dr = SimpleNamespace(DR_STATE_IDLE=0, DR_BASE=0, DR_TOOL=1, DR_MV_MOD_REL=1,
                             amovel=lambda *args, **kwargs: 0, amovej=lambda *args, **kwargs: 0,
                             check_motion=lambda: 0)
@@ -327,6 +329,60 @@ def test_movel_tool_relative_uses_start_pose_and_waits_for_feedback(motion_io):
     motion_io.dr.get_current_posx = actual
     motion_io.movel([5, 0, 10, 0, 0, 0], 100.0, ref=1, mod=1)
     assert refs == [0, 0, 0]
+
+
+@pytest.mark.parametrize('detected', [False, True])
+def test_pick_converts_surface_or_detected_tip_z_to_tcp(motion_io, detected):
+    io = motion_io
+    io.layout = deepcopy(LAYOUT)
+    io.layout['items']['spoon']['use_table_z'] = not detected
+    io.table_z = LAYOUT['table_z_mm']
+    io.speed = lambda _: 100.0
+    io.grip = lambda *args, **kwargs: None
+    commands = []
+    io.movel = lambda pos, vel: commands.append(pos)
+    io.pick('spoon', [450, 0, 5])
+    assert commands[1][2] == pytest.approx(77.0 if detected else 70.2)
+    assert commands[0][2] == pytest.approx(commands[1][2] + 120.0)
+
+
+@pytest.mark.parametrize('dry', [False, True])
+def test_tip_guard_uses_support_surface_before_motion(motion_io, dry):
+    io = motion_io
+    commands = []
+    if dry:
+        io.dr = None
+    else:
+        io.dr.amovel = lambda target, **kwargs: commands.append(target) or 0
+        io.dr.get_current_posx = lambda ref: (commands[-1], 0)
+    io.movel([300, -400, 63.0, 0, 180, 0], 100)
+    with pytest.raises(TaskFailed, match='손끝 높이 하한.*table'):
+        io.movel([300, -245, 63.0, 0, 180, 0], 100)
+    with pytest.raises(TaskFailed, match='손끝 높이 하한.*shelf'):
+        io.movel([300, -400, 62.99, 0, 180, 0], 100)
+    assert len(commands) == (0 if dry else 1)
+
+
+def test_low_pick_does_not_open_gripper(motion_io):
+    io = motion_io
+    io.layout = deepcopy(LAYOUT)
+    io.layout['items']['spoon']['use_table_z'] = False
+    io.table_z = LAYOUT['table_z_mm']
+    io.speed = lambda _: 100.0
+    commands = []
+    io.grip = lambda *args, **kwargs: commands.append('grip')
+    io.dr.amovel = lambda *args, **kwargs: commands.append('move')
+    with pytest.raises(TaskFailed, match='손끝 높이 하한'):
+        io.pick('spoon', [400, 0, -20])
+    assert commands == []
+
+
+def test_relative_tip_guard_uses_the_last_dry_pose(motion_io):
+    io = motion_io
+    io.dr = None
+    io.movel([400, 0, 75, 0, 180, 0], 100)
+    with pytest.raises(TaskFailed, match='손끝 높이 하한'):
+        io.movel([0, 0, 10, 0, 0, 0], 100, ref=1, mod='rel')
 
 
 @pytest.mark.parametrize('error,reached', [(0, True), (2, True), (2.01, False), (180, False)])
@@ -394,18 +450,26 @@ def test_idle_without_reaching_fails_executor_step(db, motion_io, rejected_move)
         assert tm.holding is None and db.inventory('holder_spoon') == ['spoon']
 
 
-def test_robot_io_initializes_dsr_library_globals(monkeypatch):
-    init_module, driver_module, dsr_node = SimpleNamespace(), SimpleNamespace(), object()
+@pytest.mark.parametrize('tcp', ['GripperDA_v1', 'wrong_tcp'])
+def test_robot_io_initializes_dsr_library_globals(monkeypatch, tcp):
+    init_module, driver_module, dsr_node = SimpleNamespace(), SimpleNamespace(get_tcp=lambda: tcp), object()
     monkeypatch.setitem(sys.modules, 'DR_init', init_module)
     monkeypatch.setitem(sys.modules, 'DSR_ROBOT2', driver_module)
     monkeypatch.setattr('rclpy.create_node', lambda name, namespace: dsr_node)
     io = RobotIO()
+    io.layout = LAYOUT
     io.create_publisher = lambda *args: None
     io.g = {'dry_run': False, 'gripper_backend': 'none',
             'robot_id': 'dsr01', 'robot_model': 'm0609'}.__getitem__
-    io.connect_robot()
+    if tcp == LAYOUT['tcp_name']:
+        io.connect_robot()
+        assert io.dr is driver_module
+    else:
+        with pytest.raises(TaskFailed, match='TCP 불일치'):
+            io.connect_robot()
+        assert io.dr is None
     assert vars(init_module) == {'__dsr__id': 'dsr01', '__dsr__model': 'm0609', '__dsr__node': dsr_node}
-    assert io.dr is driver_module and io.gripper is None
+    assert io.gripper is None
 
 
 def test_mixed_stack_relocation_then_setting_preserves_inventory(db):
@@ -423,7 +487,7 @@ def test_mixed_stack_relocation_then_setting_preserves_inventory(db):
     ex.execute(action)
     assert ex.history.placed == set()
     assert db.inventory() == {'stack_A': ['soup_bowl'], 'stack_B': ['rice_bowl']}
-    assert tm.moves[0] == ('pick', 'rice_bowl', 13.0)  # 아래 국그릇 높이 15 - 선반 2
+    assert tm.moves[0] == ('pick', 'rice_bowl', 12.0)  # 아래 국그릇 높이 15 - 선반 3
     assert ex.run(seats) == 'DONE'
     assert ex.history.placed == {(1, 'soup_bowl')}
     assert db.inventory() == {'stack_B': ['rice_bowl']}
@@ -614,6 +678,7 @@ class _BusyGripper:
 
 def _io_stopping_during_gripper_wait():
     io = RobotIO()
+    io.layout = LAYOUT
     io.dr, io.gripper, io.holding = object(), _BusyGripper(), None
     io.get_logger = lambda: SimpleNamespace(info=lambda *_: None)
     calls = []

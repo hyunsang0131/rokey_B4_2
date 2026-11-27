@@ -8,6 +8,7 @@ dry_run=True 면 DSR 을 import 하지 않고 로그만 남긴다.
 """
 import json
 import time
+import warnings
 
 import numpy as np
 from geometry_msgs.msg import PointStamped
@@ -79,6 +80,13 @@ class RobotIO:
         setattr(DR_init, '__dsr__model', self.g('robot_model'))
         setattr(DR_init, '__dsr__node', self.dsr_node)
         import DSR_ROBOT2 as dr  # noqa: N813  (DR_init 설정 후에만 import 가능)
+        expected = self.layout.get('tcp_name', 'GripperDA_v1')
+        try:
+            current = dr.get_tcp()
+        except Exception as error:
+            raise TaskFailed(f'TCP 확인 실패: {expected} 설정을 확인해 주세요') from error
+        if current != expected:
+            raise TaskFailed(f'TCP 불일치: 현재 {current!r}, 필요 {expected!r}. 펜던트 설정을 확인해 주세요')
         self.dr = dr
         if backend == 'service':
             self.gripper = ServiceGripper(self)
@@ -149,41 +157,74 @@ class RobotIO:
             pass
 
     # ------------------------------------------------------------------ 동작
+    def tcp_z_for_tip(self, tip_z):
+        """수직 하향에서 손끝의 베이스 z를 컨트롤러 TCP z로 변환한다."""
+        return float(tip_z) + float(self.layout.get('tip_below_tcp_mm', 72.0))
+
+    def check_tip_height(self, xyz):
+        x, y, z = xyz
+        bounds = self.layout.get('shelf_bounds_xy_mm', {'min': [-78, -627], 'max': [925, -328]})
+        lo, hi = bounds['min'], bounds['max']
+        surface = 'shelf' if lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1] else 'table'
+        contact = self.layout.get('surface_contact_tcp_z_mm', {'table': 64.2, 'shelf': 61.0})
+        minimum = float(contact[surface]) + float(self.layout.get('min_tip_clearance_mm', 2.0))
+        if not np.isfinite(xyz).all() or not z >= minimum:
+            raise TaskFailed(f'손끝 높이 하한: {surface} TCP z={z:.3f} mm, 최소 {minimum:.3f} mm')
+
     def movel(self, pos, vel, ref=None, mod=None, t=None):
         self.at_observe = False
         self.check()
         self.wait_unpaused()
-        if mod is None:
-            self.publish_work_point(pos)
-        if self.dr is None:
-            self.get_logger().info(f'(dry) movel {np.round(pos, 1).tolist()} v={vel:.0f}'
-                                   + (f' t={t:.2f}' if t else ''))
-            time.sleep(0.2 * (t or 0.0) + float(self.g('dry_move_sec')))   # dry_run: 이동 시간 흉내
-            return
-        kw = {}
-        if ref is not None:
-            kw['ref'] = ref
-        if mod is not None:
-            kw['mod'] = mod
-        if t is not None:
-            kw['time'] = float(t)
+        dry = self.dr is None
+        base_ref, tool_ref, relative_mode = (0, 1, 'rel') if dry else (
+            self.dr.DR_BASE, self.dr.DR_TOOL, self.dr.DR_MV_MOD_REL)
+        ref = base_ref if ref is None else ref
         target = np.asarray(pos, dtype=float)
+        if target.shape != (6,) or not np.isfinite(target).all():
+            raise TaskFailed('직선 이동 목표 좌표가 유효하지 않음')
         xyz = target[:3]
         rotation = Rotation.from_euler('ZYZ', target[3:], degrees=True)
-        tool_frame = ref is not None and ref == self.dr.DR_TOOL
-        relative = mod is not None and mod == self.dr.DR_MV_MOD_REL
-        feedback_ref = self.dr.DR_BASE if tool_frame else ref
+        tool_frame = ref == tool_ref
+        relative = mod == relative_mode
+        feedback_ref = base_ref if tool_frame else ref
 
         def read_cartesian():
             return self.dr.get_current_posx(ref=feedback_ref)[0]
 
         if relative or tool_frame:
-            start = self._read_motion_pose(read_cartesian)
+            if dry:
+                start = getattr(self, '_dry_motion_pose', None)
+                if start is None:
+                    start = np.asarray(self.posx(), dtype=float)
+            else:
+                start = self._read_motion_pose(read_cartesian)
             start_rotation = Rotation.from_euler('ZYZ', start[3:], degrees=True)
             xyz = start[:3] + (start_rotation.apply(xyz) if tool_frame else xyz)
             rotation = start_rotation * rotation if tool_frame else rotation * start_rotation
             self.check()
             self.wait_unpaused()
+
+        base_xyz = xyz
+        if feedback_ref != base_ref:
+            if dry:
+                raise TaskFailed('dry_run에서 지지면 판정용 기준 좌표를 변환할 수 없음')
+            position = xyz.tolist() + [0.0, 0.0, 0.0]
+            transformed = self._read_motion_pose(
+                lambda: self.dr.coord_transform(position, ref_in=feedback_ref, ref_out=base_ref))
+            base_xyz = transformed[:3]
+        self.check_tip_height(base_xyz)
+        self.check()
+        if mod is None:
+            self.publish_work_point(base_xyz)
+        if dry:
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore', message='Gimbal lock detected.*', category=UserWarning)
+                angles = rotation.as_euler('ZYZ', degrees=True) if relative or tool_frame else target[3:]
+            self._dry_motion_pose = np.r_[base_xyz, angles]
+            self.get_logger().info(f'(dry) movel {np.round(self._dry_motion_pose, 1).tolist()} v={vel:.0f}'
+                                   + (f' t={t:.2f}' if t else ''))
+            time.sleep(0.2 * (t or 0.0) + float(self.g('dry_move_sec')))
+            return
 
         def verify():
             actual = self._read_motion_pose(read_cartesian)
@@ -195,6 +236,11 @@ class RobotIO:
                 return f'직선 이동 오차 {position_error:.3f} mm, {angle_error:.3f}° (목표 {xyz.tolist()})'
             return None
 
+        kw = {'ref': ref}
+        if mod is not None:
+            kw['mod'] = mod
+        if t is not None:
+            kw['time'] = float(t)
         if self.dr.amovel(target.tolist(), vel=[vel, 30.0], acc=[2 * vel, 60.0], **kw) != 0:
             raise TaskFailed('두산 직선 이동 명령 실패')
         self.wait_motion(verify)
@@ -205,6 +251,7 @@ class RobotIO:
         self.wait_unpaused()
         vel = vel or self.g('joint_vel_dps')
         if self.dr is None:
+            self._dry_motion_pose = None
             self.get_logger().info(f'(dry) movej {q}')
             time.sleep(float(self.g('dry_move_sec')))
             return
@@ -269,10 +316,11 @@ class RobotIO:
         z_offset: 보관 더미 맨 위에서 꺼낼 때 (아래 개수 × 포갬 높이, mm) — v2.2 실행기"""
         c = self.item_cfg(item)
         z = self.table_z + float(c.get('grasp_z', 40.0)) if c.get('use_table_z', True) else xyz[2]
-        z += float(z_offset)
+        z = self.tcp_z_for_tip(z + float(z_offset))
         grasp = [xyz[0], xyz[1], z] + self.orient(item)
         pre = grasp[:2] + [z + float(c.get('pre_lift', 120.0))] + grasp[3:]
         vf = self.speed('speed_free_mms')
+        self.check_tip_height(grasp[:3])
         if c.get('open_width'):
             self.grip(False, width=c['open_width'])
         self.movel(pre, vf)
@@ -288,10 +336,12 @@ class RobotIO:
     def place(self, item, xy, slow=False, z_offset=0.0):
         """z_offset: 더미 위에 포갤 때 (이미 있는 개수 × 포갬 높이, mm). 접촉 감지 하강은 실물 단계에서 추가"""
         c = self.item_cfg(item)
-        z = self.table_z + float(c.get('place_z', c.get('grasp_z', 40.0))) + float(z_offset)
+        tip_z = self.table_z + float(c.get('place_z', c.get('grasp_z', 40.0))) + float(z_offset)
+        z = self.tcp_z_for_tip(tip_z)
         tgt = [xy[0], xy[1], z] + self.orient(item)
         pre = tgt[:2] + [z + float(c.get('pre_lift', 120.0))] + tgt[3:]
         v = self.speed('speed_near_human_mms') if slow else self.speed('speed_free_mms')
+        self.check_tip_height(tgt[:3])
         self.movel(pre, v)
         self.movel(tgt, self.speed('speed_final_approach_mms') if slow else v * 0.4)
         self.grip(False)
