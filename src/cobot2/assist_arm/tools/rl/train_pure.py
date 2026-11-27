@@ -1,0 +1,109 @@
+"""Train MaskablePPO from a fresh model with rollout observations and rewards."""
+
+import argparse
+import json
+from pathlib import Path
+from time import monotonic
+
+import torch
+from sb3_contrib import MaskablePPO
+from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.monitor import Monitor
+
+from assist_arm.execution.planner_features import TASK3B_FEATURE_VERSION
+from tools.rl.benchmark_3b import EVAL_SEEDS, VALIDATION_SEEDS, paired, summarize, validation_sets
+from tools.rl.model import CandidatePolicy, export
+from tools.rl.table_env import MIXED_PARTIAL_SHARE, TableEnv
+
+PRIOR = 0.12
+
+
+class Validation(BaseCallback):
+    """Use separate fixed evaluation seeds to select each run's checkpoint."""
+
+    def __init__(self, output, every, metadata):
+        super().__init__()
+        self.output = output
+        self.every = every
+        self.metadata = metadata
+        self.started = monotonic()
+        self.envs = validation_sets(32, TASK3B_FEATURE_VERSION)
+        self.baseline = {name: summarize(paired(env, VALIDATION_SEEDS[name], 'rule'))
+                         for name, env in self.envs.items()}
+        self.best = None
+        self.selected = None
+        self.records = []
+        print('validation rule', json.dumps(self.baseline), flush=True)
+
+    def _on_step(self):
+        return True
+
+    def _on_rollout_start(self):
+        if self.num_timesteps and self.num_timesteps % self.every == 0:
+            self.checkpoint()
+
+    def _on_training_end(self):
+        self.checkpoint()
+
+    def checkpoint(self):
+        def select(obs, mask):
+            return int(self.model.predict(obs, action_masks=mask, deterministic=True)[0])
+
+        rows = {name: summarize(paired(env, VALIDATION_SEEDS[name], 'rl', select))
+                for name, env in self.envs.items()}
+        mixed, original = rows['mixed_partial'], rows['original']
+        base = self.baseline['original']
+        ok = original['completed'] >= base['completed'] and original['actions'] <= base['actions'] + 0.02
+        score = (ok, mixed['completed'], -mixed['relocates'], -mixed['actions'],
+                 original['completed'], -original['actions'])
+        record = dict(steps=self.num_timesteps, elapsed_s=round(monotonic() - self.started, 1),
+                      score=list(score), **rows)
+        self.records.append(record)
+        print(json.dumps(record), flush=True)
+        if self.best is None or score > self.best:
+            self.best, self.selected = score, record
+            self.model.save(self.output / 'policy.zip')
+            export(self.model.policy.action_net, self.output / 'policy.npz')
+        self.metadata.update(actual_steps=self.num_timesteps, selected=self.selected, validation=self.records,
+                             validation_rule=self.baseline)
+        write_metadata(self.output, self.metadata)
+
+
+def write_metadata(output, data):
+    temp = output / 'training.tmp'
+    temp.write_text(json.dumps(data, indent=2) + '\n')
+    temp.replace(output / 'training.json')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--seed', type=int, required=True)
+    parser.add_argument('--steps', type=int, default=1_000_000)
+    parser.add_argument('--learning-rate', type=float, default=0.001)
+    parser.add_argument('--every', type=int, default=32768)
+    args = parser.parse_args()
+    assert all(not (set(a) & set(b)) for a in VALIDATION_SEEDS.values() for b in EVAL_SEEDS.values())
+    args.output.mkdir(parents=True, exist_ok=False)
+    torch.set_num_threads(1)
+    settings = dict(learning_rate=args.learning_rate, n_steps=1024, batch_size=256, n_epochs=5, gamma=0.99,
+                    gae_lambda=0.95, ent_coef=0.01, clip_range=0.2)
+    metadata = dict(pure_rl=True, init='scratch', imitation_episodes=0, seed=args.seed, requested_steps=args.steps,
+                    feature_version=TASK3B_FEATURE_VERSION, hyperparameters=settings, prior_strength=PRIOR,
+                    scene_proportions={'mixed_partial': MIXED_PARTIAL_SHARE, 'original': 1 - MIXED_PARTIAL_SHARE},
+                    validation_seeds={n: [s.start, s.stop - 1] for n, s in VALIDATION_SEEDS.items()},
+                    validation_interval=args.every,
+                    reward={'action': -1.0, 'distance_m': -1.0, 'relocate': -2.0, 'burial': -1.0,
+                            'blocked': -20.0, 'complete': 20.0})
+    write_metadata(args.output, metadata)
+    env = Monitor(TableEnv(scenario='training_3b', feature_version=TASK3B_FEATURE_VERSION))
+    model = MaskablePPO(CandidatePolicy, env, seed=args.seed, device='cpu', verbose=0,
+                        policy_kwargs=dict(net_arch=dict(pi=[], vf=[64, 64]), prior_strength=PRIOR, ortho_init=False),
+                        **settings)
+    callback = Validation(args.output, args.every, metadata)
+    model.learn(total_timesteps=args.steps, callback=callback)
+    print('done', args.seed, round(monotonic() - callback.started, 1), flush=True)
+
+
+if __name__ == '__main__':
+    main()

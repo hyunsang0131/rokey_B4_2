@@ -1,3 +1,4 @@
+# 모방+PPO(순수 RL 아님)
 """CPU MaskablePPO training for task 3b with validation-only checkpoints."""
 
 import argparse
