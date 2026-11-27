@@ -176,6 +176,13 @@ class RobotIO:
         if not np.isfinite(xyz).all() or not z >= minimum:
             raise TaskFailed(f'손끝 높이 하한: {surface} TCP z={z:.3f} mm, 최소 {minimum:.3f} mm')
 
+    def transit_tcp_z(self, xy):
+        """그 xy 의 지지면(식탁·선반) 위로 손끝이 transit_tip_clearance_mm(기본 100) 떠 있는 TCP 높이.
+        이보다 높이 있으면 관절 보간 이동 전에 제자리 상승을 하지 않는다."""
+        surface = 'shelf' if self.on_shelf(xy) else 'table'
+        contact = self.layout.get('surface_contact_tcp_z_mm', {'table': 64.2, 'shelf': 61.0})
+        return float(contact[surface]) + float(self.layout.get('transit_tip_clearance_mm', 100.0))
+
     def on_shelf(self, xy):
         x, y = xy
         bounds = self.layout.get('shelf_bounds_xy_mm', {'min': [-78, -627], 'max': [925, -328]})
@@ -312,9 +319,13 @@ class RobotIO:
                 current = np.asarray(self.posx(), dtype=float)
         else:
             current = self._read_motion_pose(lambda: self.dr.get_current_posx(ref=self.dr.DR_BASE)[0])
-        lift = current.copy() if current[2] < pre[2] - 1e-6 else None
-        if lift is not None:
-            lift[2] = pre[2]
+        # 제자리 수직 상승은 '지금 위치가 이동하기에 너무 낮을 때'만, 그 위치의 이동 높이까지만 한다.
+        # (3f 검증 D: 먼 자리 위에서 다음 식기의 접근 높이까지 올리다 그 높이에서 손이 닿지 않아 차단됨)
+        transit = self.transit_tcp_z(current[:2])
+        lift = None
+        if current[2] < min(pre[2], transit) - 1e-6:
+            lift = current.copy()
+            lift[2] = min(pre[2], transit)
             self.check_tip_height(lift[:3])
 
         if dry:

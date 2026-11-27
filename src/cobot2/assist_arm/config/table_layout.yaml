@@ -3,6 +3,7 @@ table_z_mm: -7.8                     # 실행기 식탁면 베이스 z: 접촉 T
 tcp_name: GripperDA_v1               # 펜던트 공용 TCP, 플랜지 +Z 174 mm. 실행기는 이름만 확인
 tip_below_tcp_mm: 72.0               # 닫힌 실측 손끝 246 mm - TCP 174 mm, 수직 하향
 min_tip_clearance_mm: 2.0
+transit_tip_clearance_mm: 100.0      # 이동 전 제자리 상승 기준: 손끝이 지지면 위 이 높이 미만일 때만 이 높이까지 올림 (그릇 58, 놓은 뒤 접근점 ≥ 126)
 surface_contact_tcp_z_mm: {table: 64.2, shelf: 61.0}  # 닫힌 손끝을 댄 TCP 실측값, 가드 기준
 shelf_bounds_xy_mm: {min: [-78.0, -627.0], max: [925.0, -328.0]}
 place_orientation: [0.0, 180.0, 0.0] # 기본: 그리퍼 수직 아래

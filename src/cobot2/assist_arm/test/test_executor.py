@@ -322,7 +322,7 @@ def test_approach_validates_both_poses_before_vertical_lift(motion_io, bad_targe
     io = motion_io
     pre = [500, 20, 220, 0, 180, 0]
     target = [500, 20, 100, 0, 180, 0]
-    start = [420, -55, 180, 15, 165, 0]
+    start = [420, -55, 120, 15, 165, 0]      # 이동 높이(식탁 64.2+100) 아래 → 이동 높이까지만 상승
     events = []
     io.dr.get_current_posx = lambda ref: (start, 2)
     io.dr.get_current_posj = lambda: [0, 0, 90, 0, 80, 0]
@@ -347,7 +347,7 @@ def test_approach_validates_both_poses_before_vertical_lift(motion_io, bad_targe
         assert events == [('ikin', pre, 2, 0), ('ikin', target, 2, 0)]
     else:
         io.move_approach(pre, target, 100.0)
-        lift = [420, -55, 220, 15, 165, 0]
+        lift = [420, -55, 164.2, 15, 165, 0]
         assert events == [('ikin', pre, 2, 0), ('ikin', target, 2, 0), ('ikin', lift, 2, 0),
                           ('movel', lift, 100.0),
                           ('movejx', pre, {'sol': 2, 'ref': 0, 'vel': 30.0, 'acc': 30.0})]
@@ -835,3 +835,25 @@ def test_emulator_proof_requires_virtual_driver_and_both_loopback_addresses():
     assert not has_loopback_virtual_hardware(description.replace('127.0.0.1', '192.168.1.1', 1))
     assert not has_loopback_virtual_hardware(description.replace('rt_host', 'other'))
     assert not has_loopback_virtual_hardware('<robot')
+
+
+def test_no_lift_when_already_at_transit_height_far_seat():
+    """3f 검증 D 결함: 먼 자리 위(손끝 120 mm)에서 다음 식기의 더 높은 접근점까지 제자리 상승하지 않는다."""
+    from types import SimpleNamespace
+    from assist_arm.execution.robot_io import RobotIO
+    io = RobotIO.__new__(RobotIO)
+    io.layout = {'surface_contact_tcp_z_mm': {'table': 64.2, 'shelf': 61.0}, 'transit_tip_clearance_mm': 100.0,
+                 'min_tip_clearance_mm': 2.0, 'shelf_bounds_xy_mm': {'min': [-78, -627], 'max': [925, -328]}}
+    io.dr = None
+    io.check = io.wait_unpaused = lambda: None
+    io.g = {'approach_joint_vel_dps': 30.0, 'dry_move_sec': 0.0}.__getitem__
+    io.get_logger = lambda: SimpleNamespace(info=lambda *_: None)
+    io.publish_work_point = lambda *_: None
+    lifts = []
+    io.movel = lambda pos, vel: lifts.append(pos)
+    io._dry_motion_pose = __import__("numpy").array([655.0, 85.0, 190.2, 0, 180, 0])      # 수저를 놓은 뒤 접근점
+    io.move_approach([300.0, -400.0, 265.7, 0, 180, 0], [300.0, -400.0, 145.7, 0, 180, 0], 100.0)
+    assert lifts == []
+    io._dry_motion_pose = __import__("numpy").array([655.0, 85.0, 75.0, 0, 180, 0])       # 너무 낮은 위치 → 이동 높이까지만
+    io.move_approach([300.0, -400.0, 265.7, 0, 180, 0], [300.0, -400.0, 145.7, 0, 180, 0], 100.0)
+    assert len(lifts) == 1 and lifts[0][2] == pytest.approx(164.2)
