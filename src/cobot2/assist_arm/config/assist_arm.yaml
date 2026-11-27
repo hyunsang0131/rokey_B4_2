@@ -171,6 +171,7 @@ task_manager:
     speed_final_approach_mms: 40.0
     dance_max_speed_mms: 150.0
     joint_vel_dps: 60.0
+    approach_joint_vel_dps: 30.0
     motion_position_tolerance_mm: 3.0
     motion_orientation_tolerance_deg: 2.0
     motion_joint_tolerance_deg: 2.0

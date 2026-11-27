@@ -297,7 +297,8 @@ def motion_io(monkeypatch):
     io.publish_work_point = lambda _: None
     io.get_logger = lambda: SimpleNamespace(info=lambda _: None, warn=lambda _: None)
     io.g = {'motion_position_tolerance_mm': 3.0, 'motion_orientation_tolerance_deg': 2.0,
-            'motion_joint_tolerance_deg': 2.0, 'joint_vel_dps': 60.0, 'dry_move_sec': 0.0}.__getitem__
+            'motion_joint_tolerance_deg': 2.0, 'joint_vel_dps': 60.0,
+            'approach_joint_vel_dps': 30.0, 'dry_move_sec': 0.0}.__getitem__
     io.dr = SimpleNamespace(DR_STATE_IDLE=0, DR_BASE=0, DR_TOOL=1, DR_MV_MOD_REL=1,
                             amovel=lambda *args, **kwargs: 0, amovej=lambda *args, **kwargs: 0,
                             check_motion=lambda: 0)
@@ -314,6 +315,65 @@ def test_movel_verifies_position_and_equivalent_zyz_orientation(motion_io, posit
     else:
         with pytest.raises(TaskFailed, match='목표 자세 미도달'):
             motion_io.movel(target, 100.0)
+
+
+@pytest.mark.parametrize('bad_target_joint', [None, [0, 0, 90, 0, 14.9, 0], [0, 0, 151, 0, 80, 0]])
+def test_approach_validates_both_poses_before_vertical_lift(motion_io, bad_target_joint):
+    io = motion_io
+    pre = [500, 20, 220, 0, 180, 0]
+    target = [500, 20, 100, 0, 180, 0]
+    start = [420, -55, 180, 15, 165, 0]
+    events = []
+    io.dr.get_current_posx = lambda ref: (start, 2)
+    io.dr.get_current_posj = lambda: [0, 0, 90, 0, 80, 0]
+    io.dr.get_current_solution_space = lambda: 2
+
+    def ikin(pose, sol, ref):
+        events.append(('ikin', pose, sol, ref))
+        return bad_target_joint if pose == target and bad_target_joint else [0, 0, 90, 0, 15, 0]
+
+    def amovejx(pose, **kwargs):
+        events.append(('movejx', pose, kwargs))
+        io.dr.get_current_posx = lambda ref: (pose, 2)
+        return 0
+
+    io.dr.ikin = ikin
+    io.dr.fkin = lambda joints, ref: events[-1][1]
+    io.dr.amovejx = amovejx
+    io.movel = lambda pose, vel: events.append(('movel', pose, vel))
+    if bad_target_joint:
+        with pytest.raises(TaskFailed, match='자세 불가: 조작점'):
+            io.move_approach(pre, target, 100.0)
+        assert events == [('ikin', pre, 2, 0), ('ikin', target, 2, 0)]
+    else:
+        io.move_approach(pre, target, 100.0)
+        lift = [420, -55, 220, 15, 165, 0]
+        assert events == [('ikin', pre, 2, 0), ('ikin', target, 2, 0), ('ikin', lift, 2, 0),
+                          ('movel', lift, 100.0),
+                          ('movejx', pre, {'sol': 2, 'ref': 0, 'vel': 30.0, 'acc': 30.0})]
+
+
+def test_approach_rejects_an_ik_boundary_projection_before_motion(motion_io):
+    io = motion_io
+    io.dr.get_current_posx = lambda ref: ([300, 0, 390, 0, 170, 0], 2)
+    io.dr.get_current_solution_space = lambda: 2
+    io.dr.ikin = lambda pose, sol, ref: [-23.279, 63.757, 0, 0, 116.243, -23.279]
+    io.dr.fkin = lambda joints, ref: [644.296, -270.395, 184.455, 0, 180, 0]
+    io.dr.amovejx = lambda *args, **kwargs: pytest.fail('unreachable pose moved')
+    with pytest.raises(TaskFailed, match='자세 불가: 접근점 IK 해가 목표와 불일치'):
+        io.move_approach([655, -275, 190.2, 0, 180, 0], [655, -275, 70.2, 0, 180, 0], 100.0)
+
+
+def test_dry_approach_logs_ik_skip_and_tracks_feedback(motion_io):
+    io = motion_io
+    io.dr = None
+    io.wp = {}
+    logs = []
+    io.get_logger = lambda: SimpleNamespace(info=logs.append)
+    pre = [500, 20, 220, 0, 180, 0]
+    io.move_approach(pre, [500, 20, 100, 0, 180, 0], 100.0)
+    assert io._dry_motion_pose.tolist() == pre
+    assert any('IK 검사 생략' in line for line in logs)
 
 
 def test_movel_tool_relative_uses_start_pose_and_waits_for_feedback(motion_io):
@@ -341,6 +401,7 @@ def test_pick_converts_surface_or_detected_tip_z_to_tcp(motion_io, detected):
     io.grip = lambda *args, **kwargs: None
     commands = []
     io.movel = lambda pos, vel: commands.append(pos)
+    io.move_approach = lambda pre, target, vel: commands.append(pre)
     io.pick('spoon', [450, 0, 5])
     assert commands[1][2] == pytest.approx(77.0 if detected else 70.2)
     assert commands[0][2] == pytest.approx(commands[1][2] + 120.0)
@@ -407,7 +468,7 @@ def test_idle_without_reaching_fails_executor_step(db, motion_io, rejected_move)
     io = motion_io
     io.layout, io.table_z, io.holding = tm.layout, 0.0, None
     io.speed = lambda _: 100.0
-    actual = [0] * 6
+    actual = [520, 200, 250, 0, 180, 0]
     targets, gripper = [], []
 
     def command(target, **kwargs):
@@ -417,7 +478,17 @@ def test_idle_without_reaching_fails_executor_step(db, motion_io, rejected_move)
             actual = target
         return 0
 
-    io.dr.amovel = command
+    io.dr.amovel = io.dr.amovejx = command
+    io.dr.get_current_solution_space = lambda: 2
+    ik_pose = []
+
+    def ikin(pose, solution, ref):
+        ik_pose[:] = pose
+        return [0, 0, 90, 0, 80, 0]
+
+    io.dr.ikin = ikin
+    io.dr.fkin = lambda joints, ref: ik_pose
+    io.dr.get_current_posj = lambda: [0, 0, 90, 0, 80, 0]
     io.dr.get_current_posx = lambda ref: (actual, 0)
     io.gripper = SimpleNamespace(open_gripper=lambda: gripper.append('open'),
                                  close_gripper=lambda: gripper.append('close'),
@@ -706,6 +777,7 @@ def test_grip_close_interrupted_while_waiting_counts_as_holding():
     io.table_z = 0.0
     io.speed = lambda name: 100.0
     io.movel = lambda *args, **kwargs: None
+    io.move_approach = lambda *args: None
     with pytest.raises(SafetyAbort):
         io.pick('plate', [500.0, 0.0, 0.0])
     assert io.holding == 'plate'

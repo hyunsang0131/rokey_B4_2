@@ -31,6 +31,7 @@ def test_rim_pick_and_place_preserve_the_item_center():
     io.holding = None
     moves, grips = [], []
     io.movel = lambda pos, speed: moves.append(pos)
+    io.move_approach = lambda pre, target, speed: moves.append(pre)
     io.grip = lambda close, width=None: grips.append((close, width))
     io.pick('plate', [480, -477, 0], -3)
     held_offset, held_orientation = io.held_rim

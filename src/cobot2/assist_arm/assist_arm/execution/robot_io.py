@@ -18,6 +18,13 @@ from assist_arm.common.geometry import transform_to_base
 from od_msg.srv import SrvDepthPosition
 
 
+# M0609 dsr_description2/urdf/m0609.urdf, rounded inward to whole degrees.
+_JOINT_LIMITS_DEG = np.array([360, 360, 150, 360, 360, 360])
+_WRIST_MARGIN_DEG = 15.0
+_IK_POSITION_TOL_MM = 0.1
+_IK_ORIENTATION_TOL_DEG = 0.1
+
+
 class SafetyAbort(Exception):
     """/safety/stop — 시나리오 즉시 중단, 로봇은 자동으로 다시 움직이지 않음"""
 
@@ -175,6 +182,19 @@ class RobotIO:
         lo, hi = bounds['min'], bounds['max']
         return lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1]
 
+    def _cartesian_error(self, actual, xyz, rotation, position_tol, orientation_tol):
+        position_error = np.linalg.norm(actual[:3] - xyz)
+        actual_rotation = Rotation.from_euler('ZYZ', actual[3:], degrees=True)
+        angle_error = np.rad2deg((rotation.inv() * actual_rotation).magnitude())
+        if position_error <= position_tol + 1e-9 and angle_error <= orientation_tol + 1e-9:
+            return None
+        return f'{position_error:.3f} mm, {angle_error:.3f}° (목표 {xyz.tolist()})'
+
+    def _verify_cartesian(self, read, xyz, rotation):
+        return self._cartesian_error(self._read_motion_pose(read), xyz, rotation,
+                                     self.g('motion_position_tolerance_mm'),
+                                     self.g('motion_orientation_tolerance_deg'))
+
     def movel(self, pos, vel, ref=None, mod=None, t=None):
         self.at_observe = False
         self.check()
@@ -231,14 +251,7 @@ class RobotIO:
             return
 
         def verify():
-            actual = self._read_motion_pose(read_cartesian)
-            position_error = np.linalg.norm(actual[:3] - xyz)
-            actual_rotation = Rotation.from_euler('ZYZ', actual[3:], degrees=True)
-            angle_error = np.rad2deg((rotation.inv() * actual_rotation).magnitude())
-            if not (position_error <= self.g('motion_position_tolerance_mm') + 1e-9
-                    and angle_error <= self.g('motion_orientation_tolerance_deg') + 1e-9):
-                return f'직선 이동 오차 {position_error:.3f} mm, {angle_error:.3f}° (목표 {xyz.tolist()})'
-            return None
+            return self._verify_cartesian(read_cartesian, xyz, rotation)
 
         kw = {'ref': ref}
         if mod is not None:
@@ -247,6 +260,103 @@ class RobotIO:
             kw['time'] = float(t)
         if self.dr.amovel(target.tolist(), vel=[vel, 30.0], acc=[2 * vel, 60.0], **kw) != 0:
             raise TaskFailed('두산 직선 이동 명령 실패')
+        self.wait_motion(verify)
+
+    def _approach_ik(self, pose, solution, label):
+        try:
+            joints = np.asarray(self.dr.ikin(pose.tolist(), solution, ref=self.dr.DR_BASE), dtype=float)
+        except Exception as e:
+            self.check()
+            raise TaskFailed(f'자세 불가: {label} IK 조회 실패 ({e})') from e
+        if joints.shape != (6,) or not np.isfinite(joints).all():
+            raise TaskFailed(f'자세 불가: {label} IK 응답이 유효하지 않음 (해 공간 {solution})')
+        over = np.flatnonzero(np.abs(joints) > _JOINT_LIMITS_DEG)
+        if over.size:
+            axis = over[0]
+            raise TaskFailed(f'자세 불가: {label} {axis + 1}축 {joints[axis]:.2f}° '
+                             f'(한계 ±{_JOINT_LIMITS_DEG[axis]}°)')
+        if abs(joints[4]) < _WRIST_MARGIN_DEG:
+            raise TaskFailed(f'자세 불가: {label} 5축 {joints[4]:.2f}° '
+                             f'(최소 절댓값 {_WRIST_MARGIN_DEG:g}°)')
+        # 이 드라이버의 ikin은 작업 범위 밖에서도 가장자리 관절값을 반환할 수 있다.
+        try:
+            projected = self._read_motion_pose(lambda: self.dr.fkin(joints.tolist(), ref=self.dr.DR_BASE))
+        except TaskFailed as e:
+            raise TaskFailed(f'자세 불가: {label} 순기구학 검증 실패 ({e})') from e
+        rotation = Rotation.from_euler('ZYZ', pose[3:], degrees=True)
+        error = self._cartesian_error(projected, pose[:3], rotation, _IK_POSITION_TOL_MM,
+                                      _IK_ORIENTATION_TOL_DEG)
+        if error:
+            raise TaskFailed(f'자세 불가: {label} IK 해가 목표와 불일치 ({error})')
+        return joints
+
+    def move_approach(self, pre, target, lift_vel):
+        """조작점과 접근점을 검사한 뒤, 필요 시 수직 상승하고 관절 보간으로 접근한다."""
+        pre, target = np.asarray(pre, dtype=float), np.asarray(target, dtype=float)
+        if (pre.shape != (6,) or target.shape != (6,) or not np.isfinite([pre, target]).all()
+                or not np.array_equal(pre[[0, 1, 3, 4, 5]], target[[0, 1, 3, 4, 5]])
+                or pre[2] < target[2]):
+            raise TaskFailed('자세 불가: 접근점과 조작점은 같은 xy와 자세의 수직 구간이어야 함')
+        self.check_tip_height(target[:3])
+        self.check_tip_height(pre[:3])
+        self.check()
+        self.wait_unpaused()
+        vel = float(self.g('approach_joint_vel_dps'))
+        if not np.isfinite(vel) or not 0 < vel <= 150:
+            raise TaskFailed('자세 불가: 접근 관절 속도는 0 초과 150°/s 이하여야 함')
+
+        dry = self.dr is None
+        if dry:
+            current = getattr(self, '_dry_motion_pose', None)
+            if current is None:
+                current = np.asarray(self.posx(), dtype=float)
+        else:
+            current = self._read_motion_pose(lambda: self.dr.get_current_posx(ref=self.dr.DR_BASE)[0])
+        lift = current.copy() if current[2] < pre[2] - 1e-6 else None
+        if lift is not None:
+            lift[2] = pre[2]
+            self.check_tip_height(lift[:3])
+
+        if dry:
+            self.get_logger().info('(dry) 접근·조작점 IK 검사 생략')
+        else:
+            try:
+                solution = self.dr.get_current_solution_space()
+            except Exception as e:
+                self.check()
+                raise TaskFailed(f'자세 불가: 현재 해 공간 조회 실패 ({e})') from e
+            if not isinstance(solution, int) or not 0 <= solution <= 7:
+                raise TaskFailed('자세 불가: 현재 해 공간 조회 실패')
+            pre_j = self._approach_ik(pre, solution, '접근점')
+            target_j = self._approach_ik(target, solution, '조작점')
+            if pre_j[4] * target_j[4] < 0:
+                raise TaskFailed('자세 불가: 수직 조작 구간이 5축 특이점을 가로지름')
+            if lift is not None:
+                lift_j = self._approach_ik(lift, solution, '현재 위치 수직 상승점')
+                current_j = self._read_motion_pose(self.dr.get_current_posj)
+                if abs(current_j[4]) < _WRIST_MARGIN_DEG or current_j[4] * lift_j[4] < 0:
+                    raise TaskFailed('자세 불가: 수직 상승 구간의 5축 특이점 여유 부족')
+
+        if lift is not None:
+            self.movel(lift.tolist(), lift_vel)
+        self.at_observe = False
+        self.check()
+        self.wait_unpaused()
+        self.publish_work_point(pre[:3])
+        if dry:
+            self._dry_motion_pose = pre
+            self.get_logger().info(f'(dry) movejx {np.round(pre, 1).tolist()} v={vel:g}°/s')
+            time.sleep(float(self.g('dry_move_sec')))
+            return
+
+        rotation = Rotation.from_euler('ZYZ', pre[3:], degrees=True)
+
+        def verify():
+            return self._verify_cartesian(lambda: self.dr.get_current_posx(ref=self.dr.DR_BASE)[0],
+                                          pre[:3], rotation)
+
+        if self.dr.amovejx(pre.tolist(), vel=vel, acc=vel, ref=self.dr.DR_BASE, sol=solution) != 0:
+            raise TaskFailed('두산 관절 보간 접근 명령 실패')
         self.wait_motion(verify)
 
     def movej(self, q, vel=None):
@@ -358,10 +468,9 @@ class RobotIO:
         grasp = [*xy, z] + orientation
         pre = grasp[:2] + [z + float(c.get('pre_lift', 120.0))] + grasp[3:]
         vf = self.speed('speed_free_mms')
-        self.check_tip_height(grasp[:3])
+        self.move_approach(pre, grasp, vf)
         if opening:
             self.grip(False, width=opening)
-        self.movel(pre, vf)
         self.movel(grasp, vf * 0.4)
         self.held_rim = held_rim
         try:
@@ -390,8 +499,7 @@ class RobotIO:
         tgt = [*xy, z] + orientation
         pre = tgt[:2] + [z + float(c.get('pre_lift', 120.0))] + tgt[3:]
         v = self.speed('speed_near_human_mms') if slow else self.speed('speed_free_mms')
-        self.check_tip_height(tgt[:3])
-        self.movel(pre, v)
+        self.move_approach(pre, tgt, v)
         self.movel(tgt, self.speed('speed_final_approach_mms') if slow else v * 0.4)
         self.grip(False)
         self.movel(pre, v)
