@@ -22,7 +22,8 @@ from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERC
                                                 CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History)
 
 REASON_KO = {'out_of_workspace': '손이 닿지 않아', 'no_space': '놓을 자리가 없어',
-             'out_of_stock': '그릇이 모자라', 'holding': '들고 있는 것이 있어'}
+             'out_of_stock': '그릇이 모자라', 'holding': '들고 있는 것이 있어',
+             'keepout': '임시 칸과 겹쳐'}
 
 
 def load_seats(tm, done=None):

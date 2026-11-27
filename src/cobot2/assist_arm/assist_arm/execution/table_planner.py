@@ -91,6 +91,19 @@ def seat_slots(layout, seat_xy, rack_only=True):
     return out
 
 
+def temp_slot_gap(layout, item, xy, slot, jitter_mm=0.0):
+    """Signed XY gap from a temp circle to an item's tabletop footprint."""
+    delta = np.abs(np.asarray(xy, float) - np.asarray(slot['pos'][:2], float))
+    radius = float(slot['diameter_mm']) / 2.0
+    if item in ('spoon', 'fork', 'chopsticks'):
+        # Placement yaw 0 has the utensil along base Y. Use the full head width for its footprint.
+        delta = np.maximum(delta - [17.5 + jitter_mm, 70.0 + jitter_mm], 0.0)
+        return float(np.linalg.norm(delta)) - radius
+    item_radius = layout.get('items', {}).get(item, {}).get('rim', {}).get('radius_mm', 50.0)
+    delta = np.maximum(delta - jitter_mm, 0.0)
+    return float(np.linalg.norm(delta)) - radius - float(item_radius)
+
+
 def _xy(det):
     return np.array(det['xyz'][:2], float)
 
@@ -119,6 +132,13 @@ class TablePlanner:
         self.contained_grasp = CONTAINED_GRASP | layout.get('contained_grasp_z_mm', {})
         self.fixed_utensil_slots = {name: cfg['type'] for name, cfg in self._places('holders').items()
                                     if 'handle_toward' in cfg}
+        self.table_keepout_margin = float(layout.get('table_keepout_margin_mm', 20.0))
+        self.table_keepouts = tuple(cfg for cfg in self._places('temp_slots').values()
+                                    if cfg.get('z_mm', 0.0) == 0 and 'diameter_mm' in cfg)
+
+    def intersects_table_keepout(self, item, xy, jitter_mm=0.0):
+        return any(temp_slot_gap(self.layout, item, xy, cfg, jitter_mm) < self.table_keepout_margin
+                   for cfg in self.table_keepouts)
 
     def utensil_slots_unconfirmed(self, items, storage):
         return any(kind in items and storage.get(name) not in ([], [kind])
@@ -243,6 +263,8 @@ class TablePlanner:
             name = f'point:{to_xy}'
         if not self.reachable(to_xy):
             return PlanResult(BLOCKED, reason='destination_out_of_workspace')
+        if site == 'table' and self.intersects_table_keepout(item, to_xy):
+            return PlanResult(BLOCKED, reason='destination_keepout')
         if any(other is not det and np.linalg.norm(_xy(other) - to_xy) <= self.radius for other in dets):
             return PlanResult(BLOCKED, reason='destination_occupied')
         k = self.nearest_seat(src_xy, seats)
@@ -378,9 +400,11 @@ class TablePlanner:
         toward = -c / (np.linalg.norm(c) + 1e-6)
         slots = [np.array(xy, float) for k in seats for _, xy in seat_slots(self.layout, seats[k]['xy'], rack_only=False)]
         clearance = float(self.layout.get('center_clearance_mm', 150.0))
+        items = [it['item'] for it in self.layout.get('center_layout', [])] or ['plate']
         for d in np.arange(0.0, float(self.layout.get('center_pull_max_mm', 300.0)) + 1e-6, 20.0):
             p = c + d * toward
-            if self.reachable(p) and all(float(np.linalg.norm(p - q)) >= clearance for q in slots):
+            if (self.reachable(p) and all(float(np.linalg.norm(p - q)) >= clearance for q in slots)
+                    and not any(self.intersects_table_keepout(item, p) for item in items)):
                 return [float(p[0]), float(p[1])]
         return None
 
@@ -428,6 +452,9 @@ class TablePlanner:
                     continue
                 if xy is None:                       # 가운데 자리를 못 찾음 (자리 식기와 겹치거나 닿지 않음)
                     why.append(f'{k}:{item}:no_space')
+                    continue
+                if self.intersects_table_keepout(item, xy):
+                    why.append(f'{_slot_name(k)}:{item}:keepout')
                     continue
                 there = occupied.get((k, item))
                 if there == item:                    # 이미 놓여 있음 (이전 세팅·사람이 놓음) → 건너뜀

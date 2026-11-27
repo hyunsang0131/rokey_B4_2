@@ -87,6 +87,7 @@ def clear_dish(tm, args):
 MOVE_DISH_FAILURES = {
     'source_out_of_workspace': '그릇이 손이 닿지 않는 곳에 있어요',
     'destination_out_of_workspace': '목적지에 손이 닿지 않아요',
+    'destination_keepout': '목적지가 임시 칸과 겹쳐요',
     'destination_occupied': '목적지 근처에 다른 물체가 있어요',
     'no_space': '선반에 놓을 자리가 없어요',
     'unknown_seat': '저장된 자리 번호가 아니에요',

@@ -13,7 +13,7 @@ from assist_arm.execution.planner_features import (
     DEFAULT_K, DISTANCE_MM, FEATURE_VERSION, TASK3E_FEATURE_VERSION, action_distance, candidate_width, global_width, encode,
 )
 from assist_arm.execution.table_planner import (
-    ACT, BLOCKED, BOWL_TYPES, DONE, SEAT_DONE, EMPTY, History, PlanResult, TablePlanner, seat_slots,
+    ACT, BLOCKED, BOWL_TYPES, DONE, SEAT_DONE, EMPTY, History, PlanResult, TablePlanner, seat_slots, temp_slot_gap,
 )
 
 LAYOUT_PATH = Path(__file__).resolve().parents[2] / 'config' / 'table_layout.yaml'
@@ -31,19 +31,6 @@ TASK3C_PROPORTIONS = {'contained': 0.4, 'mixed_partial': 0.3, 'original': 0.3}
 CONTAINED_SEATS = ((600.0, -170.0), (600.0, 230.0))
 SEAT_JITTER_MM = 24.0
 ITEM_JITTER_MM = 9.0
-
-
-def temp_slot_gap(layout, item, xy, slot, jitter_mm=0.0):
-    """Signed XY gap from a temp circle to an item's tabletop footprint."""
-    delta = np.abs(np.asarray(xy, float) - np.asarray(slot['pos'][:2], float))
-    radius = float(slot['diameter_mm']) / 2.0
-    if item in ('spoon', 'fork', 'chopsticks'):
-        # Placement yaw 0 has the utensil along base Y. Use the full head width for its footprint.
-        delta = np.maximum(delta - [17.5 + jitter_mm, 70.0 + jitter_mm], 0.0)
-        return float(np.linalg.norm(delta)) - radius
-    item_radius = layout.get('items', {}).get(item, {}).get('rim', {}).get('radius_mm', 50.0)
-    delta = np.maximum(delta - jitter_mm, 0.0)
-    return float(np.linalg.norm(delta)) - radius - float(item_radius)
 
 
 class TableEnv(gym.Env):
