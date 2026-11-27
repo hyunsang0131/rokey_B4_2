@@ -261,6 +261,11 @@ class TableEnv(gym.Env):
             self.phase_status = {}
             self.terminated = False
             self.actions = self.relocates = self.buried_depth = 0
+            self.clear_temp = 0
+            temp_slots = self.planner.storage.get('temp_slots') or {}
+            self.initial_temp_stock = {slot: [slot in temp_slots] * len(stock)
+                                       for slot, stock in self.storage.items()}
+            self.initial_temp_detections = set()
             self.distance_mm = 0.0
             self.policy_calls = self.truncation_states = self.dropped_candidates = 0
             if self._plan().status == ACT:
@@ -295,18 +300,33 @@ class TableEnv(gym.Env):
             source = self.storage[action.src]
             assert source[-1] == action.item
             source.pop()
+            was_in_temp = self.initial_temp_stock[action.src].pop()
             if not source:
                 del self.storage[action.src]
+                del self.initial_temp_stock[action.src]
         else:
-            self.objects.pop(action.det['id'])
+            det_id = action.det['id']
+            self.objects.pop(det_id)
+            was_in_temp = det_id in self.initial_temp_detections
+            self.initial_temp_detections.discard(det_id)
         if action.dst_site in ('stack', 'holder', 'temp'):
             self.storage.setdefault(action.dst, []).append(action.item)
+            self.initial_temp_stock.setdefault(action.dst, []).append(was_in_temp)
+            self.clear_temp += action.dst_site == 'temp' and action.kind != 'relocate'
         elif action.det is None and action.kind == 'move':
             prefix = action.dst.split(':', 1)[0]
             seat = int(prefix[4:]) if prefix.startswith('seat') else prefix
             det_id = f'placed:2:{len(self.history.placed)}'
             self.history.placed.add((seat, action.item))
             self.objects[det_id] = {'id': det_id, 'cls': action.item, 'xyz': [*action.dst_xy, 0.0], 'fill': 0.0}
+            if was_in_temp:
+                self.initial_temp_detections.add(det_id)
+
+    def temp_metrics(self):
+        temp_slots = self.planner.storage.get('temp_slots') or {}
+        return dict(clear_temp=self.clear_temp,
+                    end_temp=sum(not original for slot in temp_slots
+                                 for original in self.initial_temp_stock.get(slot, ())))
 
     def _buried_depth(self):
         storable = self.planner.storable()
@@ -334,7 +354,8 @@ class TableEnv(gym.Env):
     def _info(self):
         return dict(mode=self.mode, status=dict(self.phase_status), actions=self.actions, relocates=self.relocates,
                     distance_mm=self.distance_mm, buried_depth=self.buried_depth, policy_calls=self.policy_calls,
-                    truncated_states=self.truncation_states, dropped_candidates=self.dropped_candidates)
+                    truncated_states=self.truncation_states, dropped_candidates=self.dropped_candidates,
+                    **self.temp_metrics())
 
     def step(self, action):
         if self.terminated:
@@ -358,7 +379,7 @@ class TableEnv(gym.Env):
         self.relocates += relocated
         self.distance_mm += distance
         reward = -ACTION_COST - distance / DISTANCE_MM - RELOCATE_COST * relocated
-        if self.mode == 'clear' and selected.dst_site == 'temp':
+        if self.mode == 'clear' and selected.dst_site == 'temp' and not relocated:
             reward -= self.clear_temp_cost
         result = self._plan() if self.phase_actions < self.max_phase_actions else PlanResult(BLOCKED, reason='max_steps')
         if self.mode == 'clear' and result.status != ACT and not self.clear_only:

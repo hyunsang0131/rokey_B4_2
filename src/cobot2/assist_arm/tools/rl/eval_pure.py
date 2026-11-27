@@ -10,7 +10,7 @@ import signal
 import numpy as np
 
 from assist_arm.execution.planner_policy import NumpyPolicy
-from tools.rl.benchmark_3b import B_EVAL_SEEDS, EVAL_SEEDS, episode, pareto, summarize
+from tools.rl.benchmark_3b import B_EVAL_SEEDS, EVAL_SEEDS, MOVE_METRICS, episode, pareto, summarize
 from tools.rl.evaluate_3b import DEMO_SEEDS, _trajectory, stats
 from tools.rl.oracle import solve
 from tools.rl.table_env import SEAT_ANCHORS, TableEnv
@@ -83,6 +83,10 @@ def evaluate_scene(task):
         raise RuntimeError(f'oracle excluded known completion: {name} {seed}')
     rows['oracle'] = dict(completed=shortest is not None, actions=None if shortest is None else len(shortest),
                           relocates=None if shortest is None else sum(a.kind == 'relocate' for a in shortest))
+    if shortest is not None:
+        for action in shortest:
+            env._apply(action)
+    rows['oracle'].update(env.temp_metrics() if shortest is not None else dict(clear_temp=None, end_temp=None))
     paths['oracle'] = shortest
     save_path = demo is not None or name == 'contained_demo'
     sequences = None
@@ -108,18 +112,19 @@ def mean_ci(values):
 def summarize_set(records):
     labels = tuple(records[0]['rows'])
     paired = [r for r in records if not r['oracle_timeout']]
-    trimmed = {p: [s['rows'][p] for s in paired] for p in labels}
+    measured = [r for r in paired if r['rows']['oracle']['completed']]
+    trimmed = {p: [s['rows'][p] for s in measured] for p in labels}
     raw = {p: [s['rows'][p] for s in records] for p in labels if p != 'oracle'}
     comparative = stats(trimmed)
     for p, outcomes in trimmed.items():
-        for metric in ('actions', 'relocates'):
+        for metric in MOVE_METRICS:
             comparative[p][metric + '_interval'] = mean_ci(
                 [x[metric] for x in outcomes if x[metric] is not None])
             comparative[p][metric + '_delta'] = mean_ci(
                 [x[metric] - y[metric] for x, y in zip(outcomes, trimmed['rule'])
                  if x[metric] is not None and y[metric] is not None])
         if p != 'oracle':
-            for metric in ('actions', 'relocates'):
+            for metric in MOVE_METRICS:
                 comparative[p][metric + '_delta_full'] = mean_ci(
                     [x[metric] - y[metric] for x, y in zip(raw[p], raw['rule'])])
     keys = ('rank3_wrong', 'loaded_dish_first', 'rule_outside_first', 'truncated_states', 'dropped_candidates')

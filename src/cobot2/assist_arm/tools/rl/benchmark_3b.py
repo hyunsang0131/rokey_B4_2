@@ -14,6 +14,7 @@ B_VALIDATION_SEEDS = {'mixed_partial': range(74000, 74320), 'original': range(75
 B_EVAL_SEEDS = EVAL_SEEDS | {'contained': range(84000, 85000), 'ood_full': range(86000, 86300),
                            'ood_inventory': range(87000, 87300), 'ood_small': range(88000, 88300)}
 B_POKE_SEED = 89000
+MOVE_METRICS = ('actions', 'relocates', 'clear_temp', 'end_temp')
 
 
 def episode(env, seed, planner, sel=None, demo_seat=None):
@@ -45,9 +46,11 @@ def paired(env, seeds, planner, sel=None):
 def summarize(items):
     valid = [row for row in items if row['actions'] is not None]
     completed = sum(row['completed'] for row in items)
-    return dict(count=len(items), completed=completed, measured=len(valid),
-                actions=float(np.mean([row['actions'] for row in valid])) if valid else None,
-                relocates=float(np.mean([row['relocates'] for row in valid])) if valid else None)
+    summary = dict(count=len(items), completed=completed, measured=len(valid))
+    for key in MOVE_METRICS:
+        values = [row[key] for row in valid if row.get(key) is not None]
+        summary[key] = float(np.mean(values)) if values else None
+    return summary
 
 
 def pareto(new, baseline):

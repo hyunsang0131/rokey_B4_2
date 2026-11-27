@@ -15,6 +15,43 @@ from assist_arm.common.datadb import DataDB
 from assist_arm.execution.executor import Executor
 
 
+def test_temp_metrics_for_rule_with_preexisting_stock():
+    pytest.importorskip('gymnasium')
+    from tools.rl.benchmark_3b import episode
+    from tools.rl.table_env import TableEnv
+
+    env = TableEnv(scenario='ood_inventory')
+    env.reset(seed=1)
+    assert env.storage['temp_1'] == ['cup']
+    assert env.temp_metrics() == {'clear_temp': 0, 'end_temp': 0}
+
+    info, moves = episode(env, 1, 'rule')
+    deposits = [(move.item, move.dst) for move in moves if move.dst_site == 'temp']
+    assert deposits == [('soup_bowl', 'temp_3')]
+    assert any(move.src == 'temp_3' and move.item == 'soup_bowl' for move in moves)
+    assert env.storage['temp_1'] == ['cup']
+    assert 'temp_3' not in env.storage
+    assert (info['clear_temp'], info['end_temp']) == (1, 0)
+
+
+def test_temp_metrics_follow_original_object_instead_of_slot_or_type():
+    pytest.importorskip('gymnasium')
+    from tools.rl.table_env import TableEnv
+
+    env = TableEnv(scenario='ood_inventory')
+    env.reset(seed=1)
+    env._apply(Action('cup', 'temp_1', [150, -400], 'temp_2', [150, -550], 'temp', kind='relocate'))
+    assert env.temp_metrics() == {'clear_temp': 0, 'end_temp': 0}
+
+    other_cup = {'id': 'new-cup', 'cls': 'cup', 'xyz': [500, 0, 0]}
+    env.objects['new-cup'] = other_cup
+    env._apply(Action('cup', 'table', [500, 0], 'temp_1', [150, -400], 'temp', det=other_cup))
+    env._apply(Action('cup', 'temp_2', [150, -550], 'seat1:cup', [500, 0], 'table'))
+    assert env.temp_metrics() == {'clear_temp': 1, 'end_temp': 1}
+    env._apply(Action('cup', 'temp_1', [150, -400], 'seat2:cup', [500, 100], 'table'))
+    assert env.temp_metrics() == {'clear_temp': 1, 'end_temp': 0}
+
+
 def test_clear_policy_candidates_are_in_rule_order():
     observed = []
 
