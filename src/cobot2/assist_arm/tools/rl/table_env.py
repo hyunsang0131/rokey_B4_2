@@ -346,6 +346,7 @@ class TableEnv(gym.Env):
         bowls = [d for d in dets if d['cls'] in (RICE, SOUP)]
         plates = [d for d in dets if d['cls'] == 'plate']
         kinds = [k for k in ('shift', 'stack', 'tight', 'cup') if rng.random() < 0.5] or ['shift']
+        self.exception_kinds = tuple(kinds)
         allowed = set()
         if 'shift' in kinds:
             sigma = float(rng.uniform(40.0, 100.0))
