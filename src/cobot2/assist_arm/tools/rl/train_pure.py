@@ -11,11 +11,12 @@ from sb3_contrib import MaskablePPO
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
 
-from assist_arm.execution.planner_features import TASK3B_FEATURE_VERSION, TASK3C_FEATURE_VERSION
+from assist_arm.execution.planner_features import TASK3B_FEATURE_VERSION, TASK3C_FEATURE_VERSION, TASK3E_FEATURE_VERSION
 from tools.rl.benchmark_3b import (
     B_EVAL_SEEDS, B_POKE_SEED, B_VALIDATION_SEEDS, EVAL_SEEDS, VALIDATION_SEEDS, paired, paired_delta, pareto, summarize,
 )
 from tools.rl.model import CandidatePolicy, export
+from tools.rl import benchmark_3e
 from tools.rl.table_env import MIXED_PARTIAL_SHARE, TASK3C_PROPORTIONS, TableEnv
 
 PRIOR = 0.12
@@ -24,14 +25,15 @@ PRIOR = 0.12
 class Validation(BaseCallback):
     """Use separate fixed evaluation seeds to select each run's checkpoint."""
 
-    def __init__(self, output, every, metadata, validation_seeds):
+    def __init__(self, output, every, metadata, validation_seeds, layout=None, time_limit=None):
         super().__init__()
         self.output = output
         self.every = every
         self.metadata = metadata
         self.started = monotonic()
+        self.time_limit = time_limit
         self.validation_seeds = validation_seeds
-        self.envs = {name: TableEnv(scenario=name, feature_version=metadata['feature_version'])
+        self.envs = {name: TableEnv(layout=layout, scenario=name, feature_version=metadata['feature_version'])
                      for name in validation_seeds}
         self.baseline_episodes = {name: paired(env, validation_seeds[name], 'rule')
                                   for name, env in self.envs.items()}
@@ -44,7 +46,7 @@ class Validation(BaseCallback):
         print('validation rule', json.dumps(self.baseline), flush=True)
 
     def _on_step(self):
-        return True
+        return self.time_limit is None or monotonic() - self.started < self.time_limit
 
     def _on_rollout_start(self):
         if self.num_timesteps and self.num_timesteps % self.every == 0:
@@ -65,7 +67,13 @@ class Validation(BaseCallback):
         ok = original['completed'] >= base['completed'] and original['actions'] <= base['actions'] + 0.02
         score = (ok, mixed['completed'], -mixed['relocates'], -mixed['actions'],
                  original['completed'], -original['actions'])
-        if 'contained' in rows:
+        if self.metadata['stage'] == 'e':
+            delta = paired_delta(episodes['contained'], self.baseline_episodes['contained'])
+            demo = benchmark_3e.demo_run('rl', select)
+            flags = benchmark_3e.checks(rows, self.baseline, self.expose, demo, delta)
+            score = benchmark_3e.validation_score(flags, rows)
+            rows.update(contained_delta=delta, demo=demo, checks=flags)
+        elif 'contained' in rows:
             contained = rows['contained']
             delta = paired_delta(episodes['contained'], self.baseline_episodes['contained'])
             contained_ok = bool(contained['completed'] >= self.baseline['contained']['completed']
@@ -101,40 +109,49 @@ def main():
     parser.add_argument('--steps', type=int, default=1_000_000)
     parser.add_argument('--learning-rate', type=float, default=0.001)
     parser.add_argument('--every', type=int, default=32768)
-    parser.add_argument('--stage', choices=('a', 'b'), default='a')
+    parser.add_argument('--stage', choices=('a', 'b', 'e'), default='a')
     parser.add_argument('--clear-temp-cost', type=float, default=0.0)
     args = parser.parse_args()
     stage_b = args.stage == 'b'
-    version = TASK3C_FEATURE_VERSION if stage_b else TASK3B_FEATURE_VERSION
-    validation = B_VALIDATION_SEEDS if stage_b else VALIDATION_SEEDS
-    evaluation = B_EVAL_SEEDS if stage_b else EVAL_SEEDS
-    evaluation_ranges = tuple(evaluation.values()) + ((range(B_POKE_SEED, B_POKE_SEED + 200),) if stage_b else ())
+    stage_e = args.stage == 'e'
+    contained_mix = stage_b or stage_e
+    version = {'a': TASK3B_FEATURE_VERSION, 'b': TASK3C_FEATURE_VERSION, 'e': TASK3E_FEATURE_VERSION}[args.stage]
+    validation = benchmark_3e.VALIDATION if stage_e else B_VALIDATION_SEEDS if stage_b else VALIDATION_SEEDS
+    evaluation = benchmark_3e.FINAL if stage_e else B_EVAL_SEEDS if stage_b else EVAL_SEEDS
+    evaluation_ranges = tuple(evaluation.values())
+    if stage_b:
+        evaluation_ranges += (range(B_POKE_SEED, B_POKE_SEED + 200),)
+    if stage_e:
+        evaluation_ranges += (range(benchmark_3e.FINAL_POKE_SEED, benchmark_3e.FINAL_POKE_SEED + 200),
+                              benchmark_3e.FINAL_DEMO_SEEDS)
     if (any(set(a) & set(b) for a in validation.values() for b in evaluation_ranges)
             or any(args.seed in span for span in (*validation.values(), *evaluation_ranges))):
         parser.error('학습·검증·평가 시드가 겹칩니다')
-    if stage_b and ((args.steps + 1023) // 1024) * 1024 > 1_500_000:
+    if contained_mix and ((args.steps + 1023) // 1024) * 1024 > 1_500_000:
         parser.error('PPO 롤아웃 단위로 반올림한 스텝은 150만 이하여야 합니다')
-    if not math.isfinite(args.clear_temp_cost) or args.clear_temp_cost < 0 or (not stage_b and args.clear_temp_cost):
-        parser.error('임시 자리 비용은 단계 B의 0 이상 유한값이어야 합니다')
+    if not math.isfinite(args.clear_temp_cost) or args.clear_temp_cost < 0 or (not contained_mix and args.clear_temp_cost):
+        parser.error('임시 자리 비용은 담김 장면을 쓰는 단계의 0 이상 유한값이어야 합니다')
+    if stage_e and args.clear_temp_cost != 0.35:
+        parser.error('작업 3e의 정리 중 임시 칸 비용은 0.35입니다')
     args.output.mkdir(parents=True, exist_ok=False)
     torch.set_num_threads(1)
     settings = dict(learning_rate=args.learning_rate, n_steps=1024, batch_size=256, n_epochs=5, gamma=0.99,
                     gae_lambda=0.95, ent_coef=0.01, clip_range=0.2)
     metadata = dict(pure_rl=True, init='scratch', imitation_episodes=0, seed=args.seed, requested_steps=args.steps,
                     stage=args.stage, feature_version=version, hyperparameters=settings, prior_strength=PRIOR,
-                    scene_proportions=TASK3C_PROPORTIONS if stage_b else
+                    scene_proportions=TASK3C_PROPORTIONS if contained_mix else
                     {'mixed_partial': MIXED_PARTIAL_SHARE, 'original': 1 - MIXED_PARTIAL_SHARE},
                     validation_seeds={n: [s.start, s.stop - 1] for n, s in validation.items()},
                     validation_interval=args.every,
                     reward={'action': -1.0, 'distance_m': -1.0, 'relocate': -2.0, 'burial': -1.0,
                             'blocked': -20.0, 'complete': 20.0, 'clear_temp': -args.clear_temp_cost})
     write_metadata(args.output, metadata)
-    env = Monitor(TableEnv(scenario=f'training_3{"c" if stage_b else "b"}', feature_version=version,
+    env = Monitor(TableEnv(scenario=f'training_3{"c" if contained_mix else "b"}', feature_version=version,
                            clear_temp_cost=args.clear_temp_cost))
     model = MaskablePPO(CandidatePolicy, env, seed=args.seed, device='cpu', verbose=0,
                         policy_kwargs=dict(net_arch=dict(pi=[], vf=[64, 64]), prior_strength=PRIOR, ortho_init=False),
                         **settings)
-    callback = Validation(args.output, args.every, metadata, validation)
+    callback = Validation(args.output, args.every, metadata, validation, time_limit=1080 if stage_e else None)
     model.learn(total_timesteps=args.steps, callback=callback)
     print('done', args.seed, round(monotonic() - callback.started, 1), flush=True)
 
