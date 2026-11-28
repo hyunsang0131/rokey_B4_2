@@ -28,6 +28,7 @@ SEAT1 = [600.0, -150.0]
 class FakeTM:
     """executor 가 쓰는 task_manager 기능만 흉내 (로봇·ROS 없음)"""
     contained_grasp_allowed = True
+    unmeasured_stack_grasp_allowed = True
 
     def __init__(self, db, dets, fail_pick=0, abort_at=None):
         self.db, self.layout = db, LAYOUT
@@ -857,3 +858,52 @@ def test_no_lift_when_already_at_transit_height_far_seat():
     io._dry_motion_pose = __import__("numpy").array([655.0, 85.0, 75.0, 0, 180, 0])       # 너무 낮은 위치 → 이동 높이까지만
     io.move_approach([300.0, -400.0, 265.7, 0, 180, 0], [300.0, -400.0, 145.7, 0, 180, 0], 100.0)
     assert len(lifts) == 1 and lifts[0][2] == pytest.approx(164.2)
+
+
+def _zdet(i, cls, xy, z):
+    return {**det(i, cls, xy), 'xyz': [xy[0], xy[1], z]}
+
+
+def _real_layout_tm(db, dets):
+    """실측 포갬 높이가 들어 있는 실제 config/table_layout.yaml 로 실행기를 돌린다."""
+    tm = FakeTM(db, dets)
+    tm.layout = yaml.safe_load(open(os.path.join(CFG, 'table_layout.yaml')))
+    tm.planner = TablePlanner(tm.layout, workspace=tm.layout['planner_workspace'])
+    return tm
+
+
+@pytest.mark.parametrize('top,below,lift', [('soup_bowl', 'rice_bowl', 50.0), ('rice_bowl', 'soup_bowl', 8.0),
+                                            ('rice_bowl', 'rice_bowl', 18.5), ('soup_bowl', 'soup_bowl', 26.5)])
+def test_table_stack_top_is_picked_at_measured_height(db, top, below, lift):
+    """사람이 식탁에 포개 둔 그릇: 위 그릇을 먼저, 실측 포갬 높이만큼 올려서 집는다 (2026-11-28 실측)."""
+    tm = _real_layout_tm(db, [_zdet(1, below, [600, 0], 0.0), _zdet(2, top, [602, 1], 40.0)])
+    assert run_plan(tm, 'clear', seats={}) == 'DONE'
+    picks = [move for move in tm.moves if move[0] == 'pick']
+    assert picks[0] == ('pick', top, pytest.approx(lift))
+    assert picks[1] == ('pick', below, 0.0)
+
+
+@pytest.mark.parametrize('top,lift', [('rice_bowl', 5.0), ('soup_bowl', 6.0)])
+def test_bowl_on_plate_is_picked_at_measured_height(db, top, lift):
+    tm = _real_layout_tm(db, [det(1, 'plate', [600, 0]), det(2, top, [625, 10])])
+    assert run_plan(tm, 'clear', seats={}) == 'DONE'
+    picks = [move for move in tm.moves if move[0] == 'pick']
+    assert picks[0] == ('pick', top, pytest.approx(lift))
+    assert picks[1] == ('pick', 'plate', 0.0)
+
+
+def test_unmeasured_table_stack_stops_before_motion_on_real_robot(db):
+    """종류를 모르는 그릇이 접시 위에 있으면 포갬 높이를 모른다 → 실물에서는 움직이기 전에 멈추고 안내한다."""
+    tm = _real_layout_tm(db, [det(1, 'plate', [600, 0]), det(2, 'bowl', [610, 0])])
+    tm.unmeasured_stack_grasp_allowed = False
+    assert run_plan(tm, 'clear', seats={}) == 'BLOCKED'
+    assert not [move for move in tm.moves if move[0] == 'pick']
+    assert tm.said[-1] == '포개진 그릇의 위 그릇을 먼저 내려 주세요'
+    assert 'stack_top_unmeasured' in db.query('SELECT reason FROM episodes')[0]['reason']
+
+
+def test_unmeasured_table_stack_still_runs_in_simulated_modes(db):
+    tm = _real_layout_tm(db, [det(1, 'plate', [600, 0]), det(2, 'bowl', [610, 0])])
+    assert run_plan(tm, 'clear', seats={}) == 'DONE'
+    picks = [move for move in tm.moves if move[0] == 'pick']
+    assert picks[0] == ('pick', 'bowl', 0.0)

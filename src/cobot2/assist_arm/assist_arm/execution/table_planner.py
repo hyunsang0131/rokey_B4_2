@@ -33,6 +33,7 @@ CONTAIN_RADIUS = {kind: (90.0 if kind == 'plate' else 55.0) for kind in CONTAINE
 CONTAINED_GRASP = {kind: (20.0 if kind == 'plate' else 45.0) for kind in CONTAINERS}
 CONTAINED_UNCALIBRATED = 'contained_utensil:uncalibrated'
 CONTAINED_NOTICE = '그릇 안 수저를 먼저 빼 주세요'
+STACK_UNMEASURED_NOTICE = '포개진 그릇의 위 그릇을 먼저 내려 주세요'   # 포갬 높이 미측정 조합 (실물)
 
 
 @dataclass
@@ -57,6 +58,7 @@ class Action:
     gap_before: float = 0.0
     gap_after: float = 0.0
     was_top: bool = False
+    stack_lift_unmeasured: bool = False   # 식탁 위 포갬의 위 식기인데 포갬 높이를 실측하지 않은 조합
 
 
 @dataclass
@@ -171,6 +173,8 @@ class TablePlanner:
         dz_min = float(self.layout.get('stack_top_dz_mm', 5.0))
         under, unknown = set(), set()
         self._stack_tops = set()
+        self._stack_below = {}                       # 위 식기 id → 바로 아래 식기 (집기 높이 계산용)
+        # allow_unmeasured_stack: 실행기가 실물에서 False 로 둔다. 시뮬레이터·학습은 기본 True 로 후보가 바뀌지 않는다.
         for i, a in enumerate(dishes):
             for b in dishes[i + 1:]:
                 ra, rb = self.footprint_radius(a['cls']), self.footprint_radius(b['cls'])
@@ -180,14 +184,35 @@ class TablePlanner:
                 if (a['cls'] == 'plate') != (b['cls'] == 'plate'):
                     under.add(id(a if a['cls'] == 'plate' else b))
                     self._stack_tops.add(id(b if a['cls'] == 'plate' else a))
+                    self._stack_below[id(b if a['cls'] == 'plate' else a)] = a if a['cls'] == 'plate' else b
                     continue
                 za, zb = float(a['xyz'][2]), float(b['xyz'][2])
                 if abs(za - zb) >= dz_min:
                     under.add(id(a if za < zb else b))
                     self._stack_tops.add(id(b if za < zb else a))
+                    self._stack_below[id(b if za < zb else a)] = a if za < zb else b
                 else:
                     unknown.update((id(a), id(b)))
         return under, unknown
+
+    def stack_lift(self, top, below):
+        """식탁 위 포갬에서 위 식기가 혼자 놓였을 때보다 얼마나 높은지(mm). 실측 없는 조합이면 None.
+        stack_height_mm(아래 테두리 → 위 테두리)와 각 식기 테두리 높이로 계산한다 (executor.stack_top_offset 과 같은 식)."""
+        heights = self.storage.get('stack_height_mm', {}) or {}
+        items = self.layout.get('items', {})
+        try:
+            rise = float(heights[top][below])
+            return float(items[below]['rim']['height_mm']) + rise - float(items[top]['rim']['height_mm'])
+        except (KeyError, TypeError):
+            return None
+
+    def _table_stack_lift(self, dish, seats):
+        """dish 가 식탁 위 포갬의 위 식기면 (높이, 미측정 여부). 아니면 (0, False)."""
+        below = getattr(self, '_stack_below', {}).get(id(dish)) if dish is not None else None
+        if below is None:
+            return 0.0, False
+        lift = self.stack_lift(self.classify(dish, seats), self.classify(below, seats))
+        return (0.0, True) if lift is None else (lift, False)
 
     def grip_gap(self, det, item, dets, exclude=(), center=None):
         """베이스 쪽 테두리 파지점(center 가 주어지면 그 위치 기준)과 이웃 외곽 사이 최소 간격(mm).
@@ -643,12 +668,17 @@ class TablePlanner:
             if not reachable_dst:
                 why.append(f'{item}:place_out_of_reach')
                 continue
+            lift, unmeasured = self._table_stack_lift(dish if dish is not None else d, seats)
+            if unmeasured and not getattr(self, 'allow_unmeasured_stack', True):
+                why.append(f'{item}:stack_top_unmeasured')   # 실물: 포갬 높이 미측정 → 이 식기만 건너뜀
+                continue
+            base_z = self.contained_grasp[dish['cls']] if dish is not None else 0.0
             for name, site, xy, n, top in reachable_dst:
                 cands.append(Action(item=item, src=f'seat{k}' if k is not None else 'table', src_xy=list(_xy(d)),
                                     dst=name, dst_xy=xy, dst_site=site, dst_count=n, dst_top_type=top, det=d,
                                     contained_in=dish['cls'] if dish is not None else '',
                                     contained_count=counts[id(dish)] if dish is not None else 0,
-                                    pick_z_offset=self.contained_grasp[dish['cls']] if dish is not None else 0.0,
+                                    pick_z_offset=base_z + lift, stack_lift_unmeasured=unmeasured,
                                     was_top=id(d) in getattr(self, '_stack_tops', ())))
         if not cands:
             return PlanResult(BLOCKED, reason=';'.join(why) or 'no_action')

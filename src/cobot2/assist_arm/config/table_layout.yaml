@@ -105,8 +105,9 @@ storage:
     temp_1: {pos: [150.0, -245.0], z_mm: 0.0, diameter_mm: 140}
     temp_2: {pos: [320.0, -245.0], z_mm: 0.0, diameter_mm: 140}
   stack_height_mm:                   # 위 → 아래 순서, 아래 테두리에서 위 테두리까지
-    rice_bowl: {rice_bowl: 18.5, soup_bowl: 11.0}
-    soup_bowl: {soup_bowl: 26.5}
+    rice_bowl: {rice_bowl: 18.5, soup_bowl: 11.0, plate: 43.0}   # 접시 위 밥그릇 전체 63 mm (중앙, 3 cm 옆 62)
+    soup_bowl: {soup_bowl: 26.5, rice_bowl: 47.0, plate: 41.0}  # 밥그릇 위 국그릇 전체 105 mm, 접시 위 61 mm (3 cm 옆 60)
+    # 2026-11-28 실측. stack_on 에 없는 조합(밥그릇·접시 위 국그릇 등)은 보관에 쓰지 않고, 사람이 식탁에 포개 둔 위 식기를 집는 높이에만 쓴다
     plate: {plate: 8.0}              # 기존 임시 증가량. 이번 시연에서 접시는 1개
 
 reach_model:                         # 플래너 도달 판정 (수직 하향 해석 IK). M0609 URDF 링크 길이, TCP 174.

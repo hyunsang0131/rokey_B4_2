@@ -19,8 +19,9 @@ def test_pairwise_stack_top_height():
     assert stack_top_offset(tm, ['soup_bowl'] * 3) == 53
     assert stack_top_offset(tm, ['soup_bowl', 'rice_bowl']) == 8
     assert stack_top_offset(tm, ['soup_bowl', 'soup_bowl', 'rice_bowl']) == 34.5
+    assert stack_top_offset(tm, ['rice_bowl', 'soup_bowl']) == 50        # 2026-11-28 실측 105 mm (보관에는 stack_on 으로 금지)
     with pytest.raises(TaskFailed, match='포갬 높이'):
-        stack_top_offset(tm, ['rice_bowl', 'soup_bowl'])
+        stack_top_offset(tm, ['rice_bowl', 'plate'])                     # 미측정 조합
 
 
 def test_rim_pick_and_place_preserve_the_item_center():

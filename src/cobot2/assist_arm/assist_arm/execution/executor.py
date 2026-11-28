@@ -19,7 +19,8 @@ import yaml
 
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
-                                                CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History)
+                                                CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History,
+                                                STACK_UNMEASURED_NOTICE)
 
 REASON_KO = {'out_of_workspace': '손이 닿지 않아', 'no_space': '놓을 자리가 없어',
              'out_of_stock': '그릇이 모자라', 'holding': '들고 있는 것이 있어',
@@ -82,6 +83,8 @@ def _blocked_text(reason, mode):
         return '수저를 정해진 칸에 놓아 주세요'
     if reason == CONTAINED_UNCALIBRATED:
         return CONTAINED_NOTICE
+    if any(r.endswith(':stack_top_unmeasured') for r in reason.split(';')):
+        return STACK_UNMEASURED_NOTICE
     kinds = {r.split(':')[-1] for r in reason.split(';') if r}
     why = ', '.join(sorted({REASON_KO.get(k, k) for k in kinds}))
     what = '정리' if mode == 'clear' else '세팅'
@@ -133,6 +136,8 @@ class Executor:
             xyz = np.array(a.det['xyz'], float)
             if a.contained_in and not getattr(tm, 'contained_grasp_allowed', False):
                 raise TaskFailed(CONTAINED_NOTICE)
+            if a.stack_lift_unmeasured and not getattr(tm, 'unmeasured_stack_grasp_allowed', False):
+                raise TaskFailed(STACK_UNMEASURED_NOTICE)   # 포갬 높이를 모르면 실물에서 집지 않는다
             z_off = a.pick_z_offset
         else:                                          # 보관 자리 맨 위 (세팅)
             inventory = tm.db.inventory(a.src)
@@ -237,6 +242,7 @@ class Executor:
                     if len(dets) > 1:
                         max_actions = len(dets)
             inventory = tm.db.inventory(with_confirmed_empty=planner.fixed_utensil_slots)
+            planner.allow_unmeasured_stack = bool(getattr(tm, 'unmeasured_stack_grasp_allowed', False))
             res = planner.next_action(dets, inventory, seats=seats,
                                       holding=tm.holding, mode=self.mode, history=self.history,
                                       use_policy=not (self.mode == 'clear' and target_xy is not None),

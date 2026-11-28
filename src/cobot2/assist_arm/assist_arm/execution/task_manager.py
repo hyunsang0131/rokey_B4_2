@@ -222,6 +222,12 @@ class TaskManager(Node, RobotIO):
                 or (self._contained_virtual and self.g('robot_id') == 'dsr01'
                     and self.count_publishers('/robot_description') == 1))
 
+    @property
+    def unmeasured_stack_grasp_allowed(self):
+        """식탁 위 포갬의 위 식기인데 포갬 높이를 실측하지 않은 조합: dry_run·루프백 가상 로봇에서만 집는다."""
+        return (self.g('dry_run') or (self._contained_virtual and self.g('robot_id') == 'dsr01'
+                                       and self.count_publishers('/robot_description') == 1))
+
     def _on_robot_description(self, msg):
         self._contained_virtual = has_loopback_virtual_hardware(msg.data)
 
