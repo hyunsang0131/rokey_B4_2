@@ -17,6 +17,8 @@ import time
 import numpy as np
 import yaml
 
+from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils, check_shelf_stacks, merge_reobserve,
+                                                needs_reobserve, utensil_grip_point)
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
                                                 CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History,
@@ -24,7 +26,8 @@ from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERC
 
 REASON_KO = {'out_of_workspace': '손이 닿지 않아', 'no_space': '놓을 자리가 없어',
              'out_of_stock': '그릇이 모자라', 'holding': '들고 있는 것이 있어',
-             'keepout': '임시 칸과 겹쳐'}
+             'keepout': '임시 칸과 겹쳐', 'uncertain': '잘 안 보여', 'utensil_under': '수저가 겹쳐 있어',
+             'utensil_stack_unknown': '수저가 겹쳐 있어'}
 
 
 def load_seats(tm, done=None):
@@ -78,6 +81,24 @@ def _loc_z(tm, name):
     return float(tm.planner.location(name).get('z_mm', 0.0))
 
 
+def _flag(tm, name):
+    """인식 v2 기능 스위치 (기본 꺼짐). 가짜 tm 에 없으면 False."""
+    try:
+        return bool(tm.g(name))
+    except Exception:      # noqa: BLE001
+        return False
+
+
+def utensil_zone(layout):
+    """보관 칸 U1~U6 를 감싸는 선반 수저 구역 (손잡이 끝 +49 mm, 머리 끝 −91 mm, 폭 ±17.5 mm)."""
+    holders = (layout.get('storage', {}) or {}).get('holders') or {}
+    xs = [cfg['pos'][0] for cfg in holders.values()]
+    ys = [cfg['pos'][1] for cfg in holders.values()]
+    if not xs:
+        return None
+    return ((min(xs) - 17.5, max(xs) + 17.5), (min(ys) - 91.0, max(ys) + 49.0))
+
+
 def _blocked_text(reason, mode):
     if 'utensil_slots_unconfirmed' in reason.split(';'):
         return '수저를 정해진 칸에 놓아 주세요'
@@ -85,6 +106,10 @@ def _blocked_text(reason, mode):
         return CONTAINED_NOTICE
     if any(r.endswith(':stack_top_unmeasured') for r in reason.split(';')):
         return STACK_UNMEASURED_NOTICE
+    if reason.startswith('shelf_stack_mismatch'):
+        return '선반 그릇 더미가 기록과 달라요. 확인해 주세요'
+    if reason == 'shelf_utensil_overflow':
+        return '선반 수저 구역에 수저가 너무 많아요'
     kinds = {r.split(':')[-1] for r in reason.split(';') if r}
     why = ', '.join(sorted({REASON_KO.get(k, k) for k in kinds}))
     what = '정리' if mode == 'clear' else '세팅'
@@ -115,6 +140,8 @@ class Executor:
         self.tm, self.mode, self.ep = tm, mode, episode_id
         self.history = History()
         self.n_ok, self.n_fail, self.max_fail = 0, 0, max_fail
+        self.shelf_blocked = 0          # 인식 v2: 겹침·애매로 집지 않는 선반 수저 수
+        self.shelf_dirty = False        # 위에 걸친 수저를 집었으면 선반을 다시 본다
 
     # ------------------------------------------------------------------ 기록 보조
     def _log(self, skill, a, dst='', success=True, code='OK', t0=None):
@@ -132,6 +159,7 @@ class Executor:
             place_z_offset += stack_top_offset(tm, [*tm.db.inventory(a.dst), a.item])
         # 집기
         t0 = time.monotonic()
+        handle_yaw = None
         if a.det is not None:                          # 테이블 위 물체 (정리)
             xyz = np.array(a.det['xyz'], float)
             if a.contained_in and not getattr(tm, 'contained_grasp_allowed', False):
@@ -139,14 +167,21 @@ class Executor:
             if a.stack_lift_unmeasured and not getattr(tm, 'unmeasured_stack_grasp_allowed', False):
                 raise TaskFailed(STACK_UNMEASURED_NOTICE)   # 포갬 높이를 모르면 실물에서 집지 않는다
             z_off = a.pick_z_offset
+            handle_yaw = a.det.get('yaw')              # 인식 v2: 식탁 수저의 손잡이 방향 (없으면 None)
         else:                                          # 보관 자리 맨 위 (세팅)
             inventory = tm.db.inventory(a.src)
             if not inventory or inventory[-1] != a.item:
                 raise TaskFailed('보관 더미 맨 위의 식기가 계획과 달라요')
             xyz = np.array(list(a.src_xy) + [0.0], float)
             z_off = _loc_z(tm, a.src) + stack_top_offset(tm, inventory)
+            shelf = (getattr(tm, 'shelf_poses', None) or {}).get(a.src)
+            if shelf is not None:                      # 인식 v2: 선반 수저를 실제 인식 위치·방향으로 집는다
+                xyz = np.array(list(utensil_grip_point(shelf)) + [0.0], float)
+                handle_yaw = shelf.get('yaw')
+                if shelf.get('stack_state') == STACK_TOP:
+                    self.shelf_dirty = True            # 아래 수저가 드러나므로 다음에 선반을 다시 본다
         try:
-            tm.pick(a.item, xyz, z_offset=z_off)
+            tm.pick(a.item, xyz, z_offset=z_off, **({'handle_yaw': handle_yaw} if handle_yaw is not None else {}))
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
             self._log('pick', a, success=False, code=_error_code(e), t0=t0)
             if tm.holding == a.item:                    # 쥔 뒤 들어올리다 끊김 → 이미 출발지를 떠남
@@ -216,10 +251,16 @@ class Executor:
         recheck = 0
         set_dets = None                                # 세팅: 시작할 때 한 번 본 식탁 (이미 놓인 것·막힌 자리)
         point_origin = None
+        shelf_synced = False
         for _ in range(max_steps):
             tm.check()
             if tm.holding:                             # 6.4 들고 있으면 복구 먼저
                 tm.recover_holding()
+            if self.mode == 'set_table' and _flag(tm, 'shelf_perception') and (not shelf_synced or self.shelf_dirty):
+                reason = self._sync_shelf(stack_check=not shelf_synced)
+                shelf_synced, self.shelf_dirty = True, False
+                if reason:
+                    return self._finish(BLOCKED, reason)
             dets = None
             if self.mode == 'clear' or set_dets is None:
                 tm.observe_table()
@@ -227,6 +268,12 @@ class Executor:
                     dets = tm.detect_all(planner.clear_classes)
                 except TaskFailed:
                     dets = None
+                if dets and _flag(tm, 'perception_v2') and needs_reobserve(dets) and hasattr(tm, 'observe_table_alt'):
+                    tm.observe_table_alt()             # 애매·위아래 모름이 있으면 다른 자세에서 한 번 더 본다
+                    try:
+                        dets = merge_reobserve(dets, tm.detect_all_alt(planner.clear_classes))
+                    except TaskFailed:
+                        pass
                 if self.mode == 'set_table':
                     set_dets = dets
             else:
@@ -270,8 +317,37 @@ class Executor:
                 recheck += 1
                 tm.at_observe = False                 # 다시 관찰 (6.7)
                 continue
+            if res.status == BLOCKED and self.shelf_blocked and 'out_of_stock' in res.reason:
+                return self._finish(res.status, res.reason, '선반 수저가 겹쳐 있어요. 겹친 수저를 떼어 주세요')
             return self._finish(res.status, res.reason)
         return self._finish(BLOCKED, 'max_steps', '너무 오래 걸려서 멈출게요')
+
+    def _sync_shelf(self, stack_check):
+        """인식 v2: 선반 수저 구역을 보고 종류별 가상 칸(U1~U6)에 배정해 DB 재고를 맞춘다. 선반 그릇 더미는
+        DB 기록과 대조만 한다(맨 위 종류·높이). 반환: '' 또는 BLOCKED 사유."""
+        tm = self.tm
+        layout = tm.layout
+        storage = layout.get('storage', {}) or {}
+        holders = storage.get('holders') or {}
+        dets = tm.detect_shelf(['spoon', 'fork'], 'shelf_utensil_view_j')
+        inventory, poses, blocked, reason = assign_shelf_utensils(dets, holders, utensil_zone(layout))
+        if reason == 'shelf_utensil_overflow':
+            return reason
+        for name, items in inventory.items():
+            tm.db.inventory_set(name, items)
+        tm.shelf_poses = poses
+        self.shelf_blocked = blocked
+        if stack_check and _flag(tm, 'shelf_stack_check'):
+            classes = ['rice_bowl', 'soup_bowl', 'plate', 'bowl']
+            seen = tm.detect_shelf(classes, 'shelf_stack_ab_view_j') + tm.detect_shelf(classes, 'shelf_stack_c_view_j')
+            stacks = storage.get('stacks') or {}
+            z_mm = float(next(iter(stacks.values()), {}).get('z_mm', 0.0)) if stacks else 0.0
+            surface = float(layout.get('table_z_mm', 0.0)) + z_mm
+            problems = check_shelf_stacks(seen, stacks, tm.db.inventory(), layout.get('items', {}),
+                                          storage.get('stack_height_mm', {}), surface)
+            if problems:
+                return 'shelf_stack_mismatch:' + ';'.join(problems)
+        return ''
 
     def _finish(self, status, reason='', text=None):
         if text is None:

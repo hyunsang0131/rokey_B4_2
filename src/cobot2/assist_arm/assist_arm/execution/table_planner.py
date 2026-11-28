@@ -193,6 +193,26 @@ class TablePlanner:
                     self._stack_below[id(b if za < zb else a)] = a if za < zb else b
                 else:
                     unknown.update((id(a), id(b)))
+        # 인식 v2: 인식이 위아래(stack_state)를 알려 주면 그것을 쓴다. 키가 없으면(시뮬레이터·기존 인식) 위 기하 판정 그대로
+        for a in dishes:
+            state = a.get('stack_state')
+            if state == 2:
+                under.add(id(a))
+                unknown.discard(id(a))
+            elif state == 3:
+                unknown.add(id(a))
+            elif state == 1:
+                unknown.discard(id(a))
+                self._stack_tops.add(id(a))
+                ra = self.footprint_radius(a['cls'])
+                below = [b for b in dishes if b is not a and b.get('stack_state') in (2, None)
+                         and float(np.linalg.norm(_xy(a) - _xy(b))) + 0.5 * min(ra, self.footprint_radius(b['cls']))
+                         < max(ra, self.footprint_radius(b['cls']))]
+                if below:
+                    b = min(below, key=lambda o: float(np.linalg.norm(_xy(a) - _xy(o))))
+                    self._stack_below[id(a)] = b
+                    under.add(id(b))
+                    unknown.discard(id(b))
         return under, unknown
 
     def stack_lift(self, top, below):
@@ -631,6 +651,13 @@ class TablePlanner:
                 why.append(f'{item}:contains_utensil')
                 continue
             # 쉴드(3f+): 위에 식기가 얹힌 식기·위아래를 모르는 포갬·손가락 틈 없는 테두리는 집지 않는다
+            # 인식 v2 쉴드: 애매한 물체, 다른 수저 아래·위아래 모르게 겹친 수저는 집지 않는다 (키가 있을 때만)
+            if d.get('uncertain'):
+                why.append(f'{item}:uncertain')
+                continue
+            if d['cls'] in CONTAINABLE and d.get('stack_state') in (2, 3):
+                why.append(f"{item}:{'utensil_under' if d['stack_state'] == 2 else 'utensil_stack_unknown'}")
+                continue
             if id(d) in under:
                 why.append(f'{item}:under_dish')
                 continue

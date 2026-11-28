@@ -121,6 +121,10 @@ class TaskManager(Node, RobotIO):
             p(f'enable_{t}', True)
         # 인지
         p('detection_service', '/assist/get_3d_position')
+        # 인식 v2 (노션 '인식 v2 출력 형식 제안'). 은상 인식이 all2:/shelf2: 를 지원할 때 켠다. 기본은 모두 꺼짐
+        p('perception_v2', False)          # 식탁 all2: (포갬 상태·애매함·손잡이 방향) + 애매하면 다시 보기
+        p('shelf_perception', False)       # 세팅 전 선반 수저 구역을 보고 가상 칸 U1~U6 배정 (shelf2:spoon,fork)
+        p('shelf_stack_check', False)      # 세팅 전 선반 그릇 더미 맨 위를 DB 와 대조 (shelf2:rice_bowl,…)
         p('cup_class', 'cup')
         p('detect_retries', 3)
         p('settle_sec', 0.5)

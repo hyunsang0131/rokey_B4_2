@@ -15,6 +15,7 @@ from geometry_msgs.msg import PointStamped
 from scipy.spatial.transform import Rotation
 
 from assist_arm.common.geometry import transform_to_base
+from assist_arm.execution.perception_v2 import grip_yaw_for_handle, parse_v2
 from od_msg.srv import SrvDepthPosition
 
 
@@ -490,7 +491,7 @@ class RobotIO:
             self.movel(end, float(cfg.get('push_speed_mms', 20.0)))
         self.movel([*end[:2], pre[2], 0.0, 180.0, yaw], self.speed('speed_free_mms'))
 
-    def pick(self, item, xyz, z_offset=0.0):
+    def pick(self, item, xyz, z_offset=0.0, handle_yaw=None):
         """xyz: 베이스 좌표(물체 중심 또는 위 표면). 아이템별 grasp_z(테이블 기준) / pre_lift 사용.
         z_offset: 보관 더미 맨 위에서 꺼낼 때 (아래 개수 × 포갬 높이, mm) — v2.2 실행기"""
         c = self.item_cfg(item)
@@ -505,6 +506,8 @@ class RobotIO:
             offset, orientation = held_rim
             xy = xy + offset
             opening = round((float(rim['thickness_mm']) + 25.0) * 10)
+        elif handle_yaw is not None:                 # 인식 v2: 수저 손잡이 방향을 알면 그 방향에 맞춰 집는다
+            orientation = [0.0, 180.0, grip_yaw_for_handle(handle_yaw)]
         else:
             orientation = self.slot_orientation(item, xy)
         z = self.table_z + height if c.get('use_table_z', True) else xyz[2]
@@ -624,6 +627,8 @@ class RobotIO:
         """→ [{'cls', 'xyz'(base), 'score', 'fill'}]. 관찰 자세(table_view)에서 멈춘 상태로 호출."""
         if self.use_fake_detections():
             return self._fake_detections(classes)
+        if self.flag('perception_v2'):
+            return self._detect_v2('all2:', classes)
         flat = self._call_detect('all:' + ','.join(classes))
         cur = self.posx()
         out = []
@@ -633,14 +638,55 @@ class RobotIO:
                         'score': s, 'fill': fill})
         return out
 
-    def _fake_detections(self, classes):
-        """dry_run 테스트용: 옮긴 위치를 반영하고 치운 물체는 제외한다."""
+    def flag(self, name):
+        """선택 파라미터 (없으면 False). 인식 v2 기능은 모두 기본 꺼짐."""
+        try:
+            return bool(self.g(name))
+        except Exception:      # noqa: BLE001 — 선언되지 않은 파라미터
+            return False
+
+    def _detect_v2(self, prefix, classes):
+        """인식 v2 (all2:/shelf2:) → 베이스 좌표 dict 목록 (perception_v2.parse_v2)."""
+        flat = self._call_detect(prefix + ','.join(classes))
+        cur = self.posx()
+        return parse_v2(flat, list(classes), lambda c: transform_to_base(c, self.T_g2c, cur))
+
+    def detect_shelf(self, classes, view):
+        """선반 관찰 자세(view: waypoints 이름)로 가서 shelf2: 로 본다. 가짜 검출이면 waypoints 의 dry_shelf_detections."""
+        self.movej(self.wp[view])
+        self.at_observe = False
+        time.sleep(float(self.g('settle_sec')))
+        if self.use_fake_detections():
+            return self._fake_detections(classes, source='dry_shelf_detections')
+        return self._detect_v2('shelf2:', classes)
+
+    def observe_table_alt(self):
+        """다시 보기용 두 번째 식탁 관찰 자세 (waypoints.table_view_alt_j)."""
+        self.movej(self.wp['table_view_alt_j'])
+        self.at_observe = False
+        time.sleep(float(self.g('settle_sec')))
+
+    def detect_all_alt(self, classes):
+        if self.use_fake_detections():
+            return self._fake_detections(classes, source='dry_detections_alt')
+        return self._detect_v2('all2:', classes)
+
+    def _fake_detections(self, classes, source='dry_detections'):
+        """dry_run 테스트용: 옮긴 위치를 반영하고 치운 물체는 제외한다. 인식 v2 항목(yaw_deg·size·stack_state·
+        uncertain)이 있으면 그대로 넘긴다 (yaw_deg 는 베이스 기준 손잡이 방향)."""
         out = []
-        for d in list(self.wp.get('dry_detections', [])) + list(self.dry_placed.values()):
+        extra = list(self.dry_placed.values()) if source == 'dry_detections' else []
+        for d in list(self.wp.get(source, []) or []) + extra:
             if d['cls'] in classes and d.get('id') not in self.dry_removed:
                 xyz = self.dry_relocations.get(d.get('id'), d['xyz'])
-                out.append({'cls': d['cls'], 'xyz': np.array(xyz, float), 'score': 0.9,
-                            'fill': d.get('fill', -1), 'id': d.get('id')})
+                det = {'cls': d['cls'], 'xyz': np.array(xyz, float), 'score': d.get('score', 0.9),
+                       'fill': d.get('fill', -1), 'id': d.get('id')}
+                for key in ('size', 'stack_state', 'uncertain'):
+                    if key in d:
+                        det[key] = d[key]
+                if 'yaw_deg' in d:
+                    det['yaw'] = d['yaw_deg']
+                out.append(det)
         return out
 
     def observe_table(self):
