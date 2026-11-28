@@ -70,7 +70,7 @@ def test_one_item_per_fixed_utensil_slot_and_measured_gap():
     assert min(b - a - 12 for a, b in zip(xs, xs[1:])) == 38
     assert min(b - a - 35 for a, b in zip(xs, xs[1:])) == 15
     assert all(slot['pos'][1] == -539 and slot['handle_toward'] == [0, 1] for slot in storage['holders'].values())
-    assert storage['temp_slots']['temp_2']['pos'] == [320, -245]
+    assert storage['temp_slots']['temp_2']['pos'] == [350, -245]      # 2026-11-28 +30 mm
 
 
 def test_guest_footprints_protect_temp_slots_through_scene_jitter():

@@ -90,9 +90,9 @@ storage:
     soup_bowl: [soup_bowl]
     plate: [plate]
   stacks:
-    stack_A: {type: soup_bowl, pos: [150.0, -400.0], z_mm: -3.0, max: 3}
+    stack_A: {type: soup_bowl, pos: [130.0, -400.0], z_mm: -3.0, max: 3}   # 2026-11-28 −20 mm: 밥그릇 더미와 간격 25 → 45 mm
     stack_B: {type: rice_bowl, pos: [300.0, -400.0], z_mm: -3.0, max: 3}
-    stack_C: {type: plate, pos: [480.0, -477.0], z_mm: -3.0, max: 3}
+    stack_C: {type: plate, pos: [490.0, -477.0], z_mm: -3.0, max: 3}   # 2026-11-28 +10 mm: 밥그릇 더미와 간격 28 → 38 mm
   # pos is the grip point 35% along the utensil from the table-side handle end.
   holders:
     U1: {type: spoon, pos: [90.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
@@ -102,8 +102,8 @@ storage:
     U5: {type: fork, pos: [290.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
     U6: {type: fork, pos: [340.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
   temp_slots:
-    temp_1: {pos: [150.0, -245.0], z_mm: 0.0, diameter_mm: 140}
-    temp_2: {pos: [320.0, -245.0], z_mm: 0.0, diameter_mm: 140}
+    temp_1: {pos: [180.0, -245.0], z_mm: 0.0, diameter_mm: 140}   # 2026-11-28 +30 mm (사용자 요청)
+    temp_2: {pos: [350.0, -245.0], z_mm: 0.0, diameter_mm: 140}   # 2026-11-28 +30 mm (사용자 요청)
   stack_height_mm:                   # 위 → 아래 순서, 아래 테두리에서 위 테두리까지
     rice_bowl: {rice_bowl: 18.5, soup_bowl: 11.0, plate: 43.0}   # 접시 위 밥그릇 전체 63 mm (중앙, 3 cm 옆 62)
     soup_bowl: {soup_bowl: 26.5, rice_bowl: 47.0, plate: 41.0}  # 밥그릇 위 국그릇 전체 105 mm, 접시 위 61 mm (3 cm 옆 60)
