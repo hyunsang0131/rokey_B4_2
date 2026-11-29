@@ -29,7 +29,8 @@ from std_msgs.msg import Bool, String
 
 from assist_arm_msgs.msg import Gesture, UserLandmarks
 from assist_arm_msgs.srv import RegisterGesture
-from assist_arm.common.features import (DEFAULT_LABELS, FEATURE_VERSION, GESTURE_ALIASES, SEQ_FEATURE_DIM,
+from assist_arm.common.features import (DEFAULT_LABELS, FEATURE_VERSION, FEATURE_VERSION_RS, GESTURE_ALIASES,
+                                        MOTION_LABELS, RULE_ALIASES, SEQ_FEATURE_DIM,
                                         SEQ_LEN, STATIC_DIM, SeqFeaturizer, rule_gesture, shape_feature,
                                         static_feature)
 from assist_arm.common.heartbeat import attach_heartbeat
@@ -40,6 +41,7 @@ class ModelClassifier:
         self.labels = labels
         self.kind = None
         self.space = 'image'
+        self.version = FEATURE_VERSION
         ext = os.path.splitext(path)[1].lower()
         if ext == '.onnx':
             import onnxruntime as ort
@@ -51,6 +53,7 @@ class ModelClassifier:
             self.clf = joblib.load(path)
             self.kind = 'sklearn'
             self.space = getattr(self.clf, 'feature_space_', 'image')   # 예전 모델은 이미지 좌표
+            self.version = int(getattr(self.clf, 'feature_version_', FEATURE_VERSION))
             if hasattr(self.clf, 'classes_'):
                 self.labels = [str(c) for c in self.clf.classes_]
         else:
@@ -75,9 +78,10 @@ class ModelClassifier:
 class SeqModel:
     """GRU 시퀀스 ONNX (입력 (1, T, F)) — 최근 T 프레임의 frame_feature 로 '모션' 분류"""
 
-    def __init__(self, path, labels, space='image'):
+    def __init__(self, path, labels, space='image', version=FEATURE_VERSION):
         import onnxruntime as ort
         self.space = space
+        self.version = version
         self.sess = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
         inp = self.sess.get_inputs()[0]
         self.name = inp.name
@@ -151,8 +155,19 @@ class GestureNode(Node):
         p('seq_labels_path', '~/data/assist_arm/models/gesture_seq_labels.json')
         p('model_path', '~/data/assist_arm/models/gesture_static.joblib')       # 정지 자세 (.joblib/.onnx), 없으면 건너뜀
         p('labels_path', '')            # 정지 자세 ONNX 용 라벨 json
+        # v2.3 G4: RealSense 전용 모델 (특징 v3 = 깊이 3D). 있으면 RealSense 입력에 우선, 없으면 위 모델(v2) 공용
+        p('rs_model_path', '~/data/assist_arm/models/gesture_static_rs.joblib')
+        p('rs_seq_model_path', '~/data/assist_arm/models/gesture_seq_rs.onnx')
+        p('rs_seq_labels_path', '~/data/assist_arm/models/gesture_seq_rs_labels.json')
         p('priority', ['seq', 'knn', 'model', 'rule'])   # 위에서부터 쓸 수 있는 것 사용
-        p('confirm_frames', 15)         # 15fps 기준 약 1초
+        p('confirm_frames', 15)         # 15fps 기준 약 1초 — 움직이는 동작(motion_labels)
+        p('confirm_frames_static', 8)   # 멈춘 동작: 프레임 판단 모델(정지 자세)이면 0.5초 연속으로 확정
+        p('confirm_frames_static_seq', 15)  # 멈춘 동작인데 움직임 모델(seq)로 판단한 경우는 1초 (창에 이전 동작이 섞여서)
+        p('motion_labels', ['wipe', 'drink'])   # 1초 연속이어야 확정: 손등 흔들기(움직임), 🤙 물(엄지 척=정지와 엄지가 겹쳐서
+                                                #   정지가 0.5초로 먼저 확정되게 — 안전 우선)
+        p('motion_min_conf', 0.7)           # RealSense: 움직임 모델이 이 확신도 이상으로 움직이는 동작이라 할 때만 그쪽을 씀
+        p('grip_gap_occupied_mm', 50.0)  # RealSense: 엄지-손가락 사이 깊이 차이가 이보다 작으면 실제 컵 (hold_cup)
+        p('use_grip_gap', False)        # 위 시점에서는 손가락 사이가 손바닥과 겹쳐 오판 → 기본 끔 (값은 계속 계산·표시)
         p('min_confidence', 0.6)
         p('use_knn', True)
         p('knn_store_path', '~/data/assist_arm/knn_gestures.npz')
@@ -174,21 +189,19 @@ class GestureNode(Node):
         if mp and os.path.exists(mp):
             self.model = ModelClassifier(mp, labels)
             self.get_logger().info(f'정지 자세 모델: {mp} ({self.model.kind}) labels={self.model.labels}')
-        self.seq = None
-        sp, sl = os.path.expanduser(g('seq_model_path')), os.path.expanduser(g('seq_labels_path'))
-        if sp and os.path.exists(sp) and os.path.exists(sl):
-            with open(sl) as f:
-                meta = json.load(f)
-            if isinstance(meta, list):          # 예전 형식: 라벨 목록만 → 이미지 좌표 특징
-                meta = {'labels': meta, 'feature_space': 'image'}
-            if int(meta.get('feature_version', 1)) != FEATURE_VERSION:
-                self.get_logger().error(f'모션 모델이 예전 특징 형식(v{meta.get("feature_version", 1)})이라 안 씀 — '
-                                        f'Colab 노트북으로 다시 학습하세요 (v{FEATURE_VERSION})')
+        self.seq = self.load_seq(g('seq_model_path'), g('seq_labels_path'), FEATURE_VERSION)
+        self.rs_model, self.rs_seq = None, None
+        rp = os.path.expanduser(g('rs_model_path'))
+        if rp and os.path.exists(rp):
+            m = ModelClassifier(rp, labels)
+            if m.version == FEATURE_VERSION_RS:
+                self.rs_model = m
+                self.get_logger().info(f'RealSense 정지 자세 모델 (v3 깊이 3D): {rp} labels={m.labels}')
             else:
-                self.seq = SeqModel(sp, meta['labels'], 'canonical')
-            self.get_logger().info(f'모션(GRU) 모델: {sp} T={self.seq.T} 특징={self.seq.space} labels={self.seq.labels}')
+                self.get_logger().error(f'{rp} 는 특징 v{m.version} — RealSense 전용은 v3 여야 함 (안 씀)')
+        self.rs_seq = self.load_seq(g('rs_seq_model_path'), g('rs_seq_labels_path'), FEATURE_VERSION_RS)
         self.priority = list(g('priority'))
-        avail = [k for k in self.priority if (k == 'seq' and self.seq) or (k == 'model' and self.model)
+        avail = [k for k in self.priority if (k == 'seq' and (self.seq or self.rs_seq)) or (k == 'model' and (self.model or self.rs_model))
                  or (k == 'knn' and self.knn is not None) or k == 'rule']
         self.get_logger().info(f'분류 순서: {avail} (kNN 은 등록 샘플이 있을 때만)')
 
@@ -214,29 +227,66 @@ class GestureNode(Node):
                             callback_group=cbg)
         attach_heartbeat(self)
 
+    def load_seq(self, sp, sl, version):
+        sp, sl = os.path.expanduser(sp), os.path.expanduser(sl)
+        if not (sp and os.path.exists(sp) and os.path.exists(sl)):
+            return None
+        with open(sl) as f:
+            meta = json.load(f)
+        if isinstance(meta, list):          # 예전 형식: 라벨 목록만 → 이미지 좌표 특징
+            meta = {'labels': meta, 'feature_space': 'image'}
+        if int(meta.get('feature_version', 1)) != version:
+            self.get_logger().error(f'모션 모델 {sp} 특징 v{meta.get("feature_version", 1)} ≠ v{version} 이라 안 씀 — '
+                                    f'Colab 노트북으로 다시 학습하세요')
+            return None
+        seq = SeqModel(sp, meta['labels'], 'canonical', version)
+        self.get_logger().info(f'모션(GRU) 모델 v{version}: {sp} T={seq.T} labels={seq.labels}')
+        return seq
+
+    def models_for(self, src):
+        """(정지 모델, 모션 모델): RealSense 는 v3 전용이 있으면 그것, 없으면 공용(v2)"""
+        if src == 'realsense':
+            return self.rs_model or self.model, self.rs_seq or self.seq
+        return self.model, self.seq
+
     def on_state(self, m):
         s = m.data.split(' ', 1)[0]
         self.busy = s not in ('IDLE', 'HOME', 'OBSERVING', 'SAFETY_STOP')
 
     def classify(self, feats, pts, src='webcam'):
         """feats: {'world': 63 | None, 'image': 63 | None} — 분류기마다 학습 때 쓴 특징 공간을 사용."""
+        model, seq = self.models_for(src)
+
         def pick(space):
+            if space == 'canonical' and model.version >= FEATURE_VERSION_RS:
+                return feats['canonical3']
             return feats.get(space) if feats.get(space) is not None else feats.get('image')
+        # RealSense + 정지 자세 모델(v3) + 움직임 모델 둘 다 있으면 2갈래 판단:
+        #   움직임 모델이 움직이는 동작(MOTION_LABELS, 예: 손등 흔들기)을 확신하면 그것, 아니면 프레임 판단(정지 자세 모델)
+        if src == 'realsense' and self.rs_model is not None and seq is not None and pts is not None:
+            qlab, qc = seq.predict(src)
+            if qlab in MOTION_LABELS and qc >= float(self.get_parameter('motion_min_conf').value):
+                return GESTURE_ALIASES.get(qlab, qlab), qc, 'seq'
+            lab, c = self.rs_model.predict(pick(self.rs_model.space))
+            # 손등 흔들기도 '손등이 보이는 편 손' 모양이 뚜렷해서 프레임 판단이 정확함 (확정은 motion_labels 라 1초 연속)
+            return GESTURE_ALIASES.get(lab, lab), c, 'sklearn3d'
         # priority 순서대로 쓸 수 있는 분류기 사용. 녹화 라벨(poke, clear...)은 시스템 라벨로 변환
         for k in self.priority:
-            if k == 'seq' and self.seq is not None:
-                lab, c = self.seq.predict(src)
+            if k == 'seq' and seq is not None:
+                lab, c = seq.predict(src)
                 if lab is not None:
                     return GESTURE_ALIASES.get(lab, lab), c, 'seq'
             elif k == 'knn' and self.knn is not None and len(self.knn) and pts is not None:
                 lab, c = self.knn.predict(feats['canonical'])
                 return GESTURE_ALIASES.get(lab, lab), c, 'knn'
-            elif k == 'model' and self.model is not None and pts is not None:
-                lab, c = self.model.predict(pick(self.model.space))
-                return GESTURE_ALIASES.get(lab, lab), c, self.model.kind
+            elif k == 'model' and model is not None and pts is not None:
+                lab, c = model.predict(pick(model.space))
+                return GESTURE_ALIASES.get(lab, lab), c, model.kind + ('3d' if model.version >= FEATURE_VERSION_RS else '')
             elif k == 'rule' and pts is not None:
                 lab, c = rule_gesture(pts, self._handed, float(self.get_parameter('palm_sign').value))
-                return lab, c, 'rule'
+                if src == 'realsense' and lab == 'stop':
+                    return 'idle', c, 'rule'                       # RealSense 손바닥 = 휴지 (정지 아님) → 규칙으론 판단 안 함
+                return RULE_ALIASES.get(lab, 'idle'), c, 'rule'    # 규칙은 안전 정지만 (엄지 척, 웹캠은 손바닥도)
         return 'idle', 1.0, 'none'
 
     def on_lm(self, msg, src='webcam'):
@@ -258,12 +308,16 @@ class GestureNode(Node):
         world = (np.asarray(msg.hand_world, np.float32).reshape(21, 3)
                  if msg.hand_valid and msg.hand_world_valid else None)
         hd = msg.handedness or 'Right'
-        if self.seq is not None:
-            fz = self.featurizers.setdefault(src, SeqFeaturizer())
-            self.seq.push(fz.step(pts, hd, world, now), src)
-        feats = {'world': None, 'image': None, 'canonical': None}
+        cam = (np.asarray(msg.hand_cam, np.float32).reshape(21, 3)       # RealSense 깊이 3D (mm), v2.3 G1
+               if msg.hand_valid and msg.hand_cam_valid and len(msg.hand_cam) == 63 else None)
+        _, seq = self.models_for(src)
+        if seq is not None:
+            fz = self.featurizers.setdefault((src, seq.version), SeqFeaturizer(seq.version))
+            seq.push(fz.step(pts, hd, world, now, cam), src)
+        feats = {'world': None, 'image': None, 'canonical': None, 'canonical3': None}
         if pts is not None:
             feats['canonical'] = static_feature(pts, hd, world)       # 손 기준 좌표 (버전 2, 카메라 무관)
+            feats['canonical3'] = static_feature(pts, hd, world, cam, FEATURE_VERSION_RS)   # 깊이 3D (없으면 v2 와 같음)
             feats['image'] = shape_feature(pts, hd, None, 'image')[0]  # 예전 모델 호환
             if world is not None:
                 feats['world'] = shape_feature(pts, hd, world, 'world')[0]
@@ -272,12 +326,25 @@ class GestureNode(Node):
                 if self._rec_buf is not None:
                     self._rec_buf.append(feats['canonical'])
         out.label, out.confidence, out.source = self.classify(feats, pts, src)
+        if (src == 'realsense' and out.label in ('cup_grasp', 'hold_cup') and msg.grip_gap_valid
+                and self.get_parameter('use_grip_gap').value):
+            # 손 모양만으로는 빈손 C자와 컵 쥔 손이 거의 같음 → 깊이로 최종 결정 (손가락 사이에 물체가 있나)
+            th = float(self.get_parameter('grip_gap_occupied_mm').value)
+            out.label = 'hold_cup' if msg.grip_gap_mm < th else 'cup_grasp'
+            out.source += '+depth'
         if stop_only and out.label != 'stop':
             out.label, out.confidence = 'idle', 1.0        # 이동 중/RealSense 담당 중 웹캠은 '멈춰'만
         lab = out.label if out.confidence >= self.min_conf else 'idle'
         hist = self.hist[src]
         hist.append(lab)
-        out.confirmed = (len(hist) == hist.maxlen and len(set(hist)) == 1 and lab != 'idle')
+        if lab in self.get_parameter('motion_labels').value:
+            need = hist.maxlen
+        elif out.source.startswith('seq'):
+            need = min(hist.maxlen, int(self.get_parameter('confirm_frames_static_seq').value))
+        else:
+            need = min(hist.maxlen, int(self.get_parameter('confirm_frames_static').value))
+        recent = list(hist)[-need:]
+        out.confirmed = (len(recent) == need and len(set(recent)) == 1 and lab != 'idle')
         out.source = f'{out.source}@{src}'
         if src == 'webcam' and rs_active and lab == 'idle':
             return          # RealSense 가 담당 중이면 웹캠의 idle 은 내보내지 않음 (확정 판정 섞이지 않게)

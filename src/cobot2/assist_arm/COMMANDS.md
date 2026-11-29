@@ -62,6 +62,10 @@ docker start yolo-detection && docker exec -it yolo-detection bash
 | `ROS_DOMAIN_ID=77 ros2 launch assist_arm dry_run.launch.py` | 전부, task_manager 는 로그만 | 안 움직임 |
 | `ros2 launch assist_arm bringup_all.launch.py` | 전부 | **움직임** |
 
+손동작 실시간 확인 화면 (RealSense·웹캠 + 관절 점 + 인식된 동작 이름, `--observe` 면 관찰 신호도 같이 보냄):
+`python3 ~/cobot2_ws/src/cobot2/assist_arm/tools/gesture_viewer.py --observe`
+(노드 안의 `show_debug:=true` 창은 여러 스레드에서 그려서 Wayland 에서 안 뜨고 웹캠 처리까지 멈출 수 있음 → 이 화면 사용)
+
 `bringup_all` / `dry_run` 인자:
 - `tasks:=clear,bring,water,seat` (기본 P0+P1) — `clear` `bring` `water` `seat` `music` `wipe` 또는 `all`
 - `decision:=true` 먼저 제안 켜기 (기본 꺼짐), `voice:=true` 음성 명령 (get_keyword 와 동시 사용 금지)
@@ -83,9 +87,12 @@ docker start yolo-detection && docker exec -it yolo-detection bash
 source /opt/ros/jazzy/setup.bash
 ~/venvs/assist_mp/bin/python ~/cobot2_ws/src/cobot2/assist_arm/tools/live_record.py --source realsense --person <이름>
 ```
-- 키: `1~9` 동작 (1 idle, 2 poke, 3 clear, 4 meal_done, 5 cup_grab, 6 stop, 7 point_seat, 8 v_sign, 9 hold_cup),
-  `space` 2초 녹화, `a` 자동, `u` 방금 것 삭제, `n` 관절 번호, `q` 종료
-  - 5 cup_grab = 빈손 C자 = "물 줘" 요청 / 9 hold_cup = 실제 컵을 쥐고 있음 (명령 아님, '마시는 중')
+- 키 (2026-11-27 새 구성): `1` idle 평소 손, `2` poke 검지 콕(선택), `x` point2 두 손가락 붙여(옮길 곳), `c` point3 세 손가락 붙여(자리),
+  `3` v_sign V(전체 치우기), `z` clear 손등 흔들기(얼룩 닦기), `6` meal_done 엄지 척(안전 정지), `5` drink 🤙(물),
+  `9` hold_cup 진짜 컵 쥔 손(명령 아님, 학습 때 idle 로 합침), `0` stop 손바닥 활짝(휴지)
+  제어: `space` 2초 녹화, `a` 자동, `u` 방금 것 삭제, `n` 관절 번호, `q` 종료
+  - 예전 라벨 beckon·wipe·point_seat·cup_grab 은 학습에서 자동으로 빠짐 (파일은 그대로)
+  - 판단: 멈춘 동작은 프레임 판단 모델(`gesture_static_rs.joblib`, 노트북 1~2분 학습) 0.5초 확정, 손등 흔들기는 1초
 - 저장: 관절 `~/data/assist_arm/gestures/<동작>/*.npz`, 영상 `~/data/assist_arm/clips/<동작>/*.mp4`, DB 에도 자동 기록
 - 권장: 동작마다 30~50개+, 각도·거리·왼손/오른손·사람 바꿔가며, idle 은 2배 (컵 옆에 손 두기 등 '아닌' 동작 포함)
 
@@ -104,6 +111,8 @@ TORCH_HOME=~/data/assist_arm/models/rtm python3 ~/cobot2_ws/src/cobot2/assist_ar
 source ~/cobot2_ws/install/setup.bash
 # 손 모양 (노트북, 수십 초) → ~/data/assist_arm/models/gesture_static.joblib (intent_node 가 자동 사용)
 python3 ~/cobot2_ws/src/cobot2/assist_arm/tools/train_gesture_sklearn.py [--sources realsense webcam]
+# RealSense 만 (v2.3 특징 v3 = 깊이 3D + z 속도) → gesture_static_rs.joblib (gesture_node 가 RealSense 입력에 자동 사용, 웹캠은 위 v2 모델)
+python3 ~/cobot2_ws/src/cobot2/assist_arm/tools/train_gesture_sklearn.py --sources realsense
 # 카메라별 교차 평가 (웹캠으로 학습 → RealSense 로 테스트 등)
 python3 ~/cobot2_ws/src/cobot2/assist_arm/tools/eval_cross_source.py [--fake]
 ```

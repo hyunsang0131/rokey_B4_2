@@ -1,0 +1,1 @@
+{"labels": ["idle", "clear", "drink", "meal_done", "point2", "point3", "poke", "stop", "v_sign"], "feature_version": 3, "ensemble": [["tcn", 192, 0.1], ["tcn", 128, 0.3], ["tcn", 192, 0.3], ["tcn", 192, 0.1], ["tcn", 128, 0.1]], "cv_macro_f1": 0.9944143854121559}

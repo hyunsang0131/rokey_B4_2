@@ -78,7 +78,7 @@ request_router:
     table_layout_file: ''
     music_library_file: ''
     poke_followup_sec: 3.0
-    poke_default: bring_dish
+    poke_default: none            # 2026-11-27: 콕 = 선택만 (bring_dish 면 콕만 해도 내 앞으로)
     same_poke_mm: 60.0
     combo_window_sec: 5.0
     water_require_both: true
@@ -146,6 +146,8 @@ task_manager:
     use_planner: true         # v2.2: 정리·세팅을 table_planner + 실행기로 (false = 예전 방식: 가까운 순서·고정 정리 자리)
     dry_fake_detections: true
     enable_bring_dish: true
+    enable_move_dish: true       # 콕 → 두 손가락 콕: 그 그릇을 거기로
+    enable_bring_tissue: true    # 손짓(엄지 빼고 굽혔다 펴기) → 휴지
     enable_clear_dish: true
     enable_clear_empty: true
     enable_clear_all: true

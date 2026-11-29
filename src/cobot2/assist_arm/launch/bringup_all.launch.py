@@ -14,7 +14,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
 
-TASK_GROUPS = {'clear': ['clear_dish', 'clear_empty', 'clear_all'], 'bring': ['bring_dish'],
+TASK_GROUPS = {'clear': ['clear_dish', 'clear_empty', 'clear_all'], 'bring': ['bring_dish', 'move_dish', 'bring_tissue'],
                'water': ['pour_water'], 'seat': ['seat_setting'], 'music': ['music'], 'wipe': ['wipe_table']}
 ALL_TASKS = [t for g in TASK_GROUPS.values() for t in g]
 ALWAYS = ['observe_table', 'scan_scene', 'express']      # 관찰·스냅샷·제안 모션은 항상
@@ -33,8 +33,14 @@ def setup(ctx):
         print(f'[bringup_all] 모르는 tasks: {unknown} (가능: {list(TASK_GROUPS)} / all)')
     tm = {'dry_run': _b(ctx, 'dry_run'), **{f'enable_{t}': (t in enabled or t in ALWAYS) for t in ALL_TASKS + ALWAYS}}
     dbg = {'show_debug': _b(ctx, 'show_debug')}
+    rs_dry = {}
+    if _b(ctx, 'dry_run'):   # 로봇 없이: RealSense 손 → 테이블 좌표 계산에 waypoints.yaml 의 dry_posx(가짜 관찰 자세) 사용
+        import yaml
+        wp = os.path.join(get_package_share_directory('assist_arm'), 'config', 'waypoints.yaml')
+        with open(wp) as f:
+            rs_dry = {'dry_posx': [float(v) for v in (yaml.safe_load(f) or {}).get('dry_posx', [0.0])]}
     nodes = [
-        Node(package='assist_arm', executable='hand_perception', output='screen', parameters=[P, dbg]),
+        Node(package='assist_arm', executable='hand_perception', output='screen', parameters=[P, dbg, rs_dry]),
         Node(package='assist_arm', executable='object_perception', output='screen', parameters=[P, dbg]),
         Node(package='assist_arm', executable='intent_node', output='screen',
              parameters=[P, {'enabled': _b(ctx, 'voice')}] if _b(ctx, 'voice') else [P]),

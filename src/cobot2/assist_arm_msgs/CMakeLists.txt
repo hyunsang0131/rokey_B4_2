@@ -5,6 +5,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(builtin_interfaces REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/UserLandmarks.msg"
@@ -13,9 +14,19 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SafetyStatus.msg"
   "msg/TaskRequest.msg"
   "msg/HandTable.msg"
+  "msg/AssistRequest.msg"
+  "msg/HandLandmarks.msg"
+  "msg/WatchState.msg"
+  "msg/SafetyState.msg"
+  "msg/RobotState.msg"
+  "msg/DetectedObject.msg"
+  "msg/Suggestion.msg"
+  "msg/SuggestionFeedback.msg"
+  "msg/CupLevel.msg"
+  "srv/GetSnapshot.srv"
   "srv/RegisterGesture.srv"
   "srv/SetSafetyMode.srv"
-  DEPENDENCIES std_msgs geometry_msgs
+  DEPENDENCIES std_msgs geometry_msgs builtin_interfaces
 )
 
 ament_export_dependencies(rosidl_default_runtime)

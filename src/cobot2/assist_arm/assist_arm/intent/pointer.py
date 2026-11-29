@@ -14,6 +14,8 @@
   /user/fingertip   geometry_msgs/PointStamped  검지 끝(landmark 8) 테이블 좌표 (frame 'base', mm)
   /user/hand_table  assist_arm_msgs/HandTable    손 21점 + 팔(Pose 13~16) 테이블 좌표 → safety_monitor 근접 일시정지
   /user/poke        geometry_msgs/PointStamped  검지를 편 채(point) 끝이 dwell_radius_mm 안에 dwell_sec 머물면 1회
+  /user/poke2       geometry_msgs/PointStamped  두 손가락(검지+중지)으로 같은 방식 → 콕 다음이면 '그 그릇을 여기로 옮기기'
+  /user/poke_seat   geometry_msgs/PointStamped  세 손가락(붙여서)으로 같은 방식 → 자리 하나 (자리 세팅)
                                                  (손가락이 rearm_mm 이상 움직여야 다음 poke)
 주의: 호모그래피는 '테이블 평면 위' 점에만 정확. 손가락이 테이블에 닿거나 가까울 때 쓰는 것이 전제.
       팔꿈치처럼 테이블에서 떠 있는 점은 대략값 (근접 감시용으로만 사용, 여유 margin 을 크게).
@@ -29,8 +31,8 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from std_msgs.msg import Bool
 
-from assist_arm_msgs.msg import HandTable, UserLandmarks
-from assist_arm.common.features import INDEX_TIP, PALM_IDS, is_pointing
+from assist_arm_msgs.msg import Gesture, HandTable, UserLandmarks
+from assist_arm.common.features import INDEX_TIP, PALM_IDS, PointHint
 from assist_arm.common.heartbeat import attach_heartbeat
 
 ARM_IDS = (13, 14, 15, 16)   # 왼/오른 팔꿈치, 왼/오른 손목 (MediaPipe Pose)
@@ -70,6 +72,7 @@ class FingerPointer(Node):
             self.get_logger().error(f'캘리브레이션 없음: {path} → python3 ~/cobot2_ws/src/cobot2/assist_arm/tools/calibrate_pointer.py 먼저')
             self.table_z = 0.0
         self.hist = {'webcam': [], 'realsense': []}      # 소스별 [(t, 좌표)]
+        self.n_point = {}                                 # 소스별 지금 가리키는 손가락 수
         self.armed = True
         self.last_poke = None
         self.observing = False
@@ -77,6 +80,10 @@ class FingerPointer(Node):
         self.tip_pub = self.create_publisher(PointStamped, '/user/fingertip', 10)
         self.hand_pub = self.create_publisher(HandTable, '/user/hand_table', 10)
         self.poke_pub = self.create_publisher(PointStamped, '/user/poke', 10)
+        self.poke2_pub = self.create_publisher(PointStamped, '/user/poke2', 10)   # 두 손가락 = 옮길 곳
+        self.seat_pub = self.create_publisher(PointStamped, '/user/poke_seat', 10)   # 새끼손가락 = 자리
+        self.hint = PointHint('webcam')               # 웹캠 손가락 수: 모델 결과 우선 (RealSense 는 rs_hand_node 가 판단)
+        self.create_subscription(Gesture, '/user/gesture', self.hint.on_gesture, 10)
         self.create_subscription(UserLandmarks, '/user/landmarks', self.on_lm, 10)
         self.create_subscription(HandTable, '/rs/hand_table', self.on_rs, 10)
         self.create_subscription(Bool, '/assist/observing', lambda m: setattr(self, 'observing', m.data), 10)
@@ -102,7 +109,8 @@ class FingerPointer(Node):
         tm.header = m.header
         tm.point = m.fingertip
         self.tip_pub.publish(tm)
-        self._dwell(tip, m.gesture_hint.startswith('pointing'), m.header, 'realsense')
+        hint = m.gesture_hint.split('|')[0]
+        self._dwell(tip, {'pointing': 1, 'pointing2': 2, 'pointing3': 3}.get(hint, 0), m.header, 'realsense')
 
     def _pt(self, xy):
         return Point(x=float(xy[0]), y=float(xy[1]), z=self.table_z)
@@ -135,11 +143,11 @@ class FingerPointer(Node):
         if hand is None:
             self.hand_pub.publish(out)
             return
+        n_point = self.hint.n_point(hand)
         tip = xy[INDEX_TIP]
         out.fingertip = self._pt(tip)
         out.palm = self._pt(xy[PALM_IDS].mean(axis=0))
-        pointing = is_pointing(hand)
-        out.gesture_hint = 'pointing' if pointing else 'other'
+        out.gesture_hint = {1: 'pointing', 2: 'pointing2', 3: 'pointing3'}.get(n_point, 'other')
         self.hand_pub.publish(out)          # safety 용: 항상 웹캠 기준
         if self.active_source() != 'webcam':
             self.hist['webcam'] = []
@@ -148,9 +156,15 @@ class FingerPointer(Node):
         tm.header = out.header
         tm.point = out.fingertip
         self.tip_pub.publish(tm)
-        self._dwell(np.array([tip[0], tip[1], self.table_z]), pointing, out.header, 'webcam')
+        self._dwell(np.array([tip[0], tip[1], self.table_z]), n_point if n_point in (1, 2, 3) else 0, out.header,
+                    'webcam')
 
-    def _dwell(self, tip, pointing, header, source):
+    def _dwell(self, tip, n_point, header, source):
+        """n_point: 1 (검지) → /user/poke, 2 (두 손가락) → /user/poke2, 3 (세 손가락) → /user/poke_seat, 0 → 아님"""
+        pointing = n_point > 0
+        if pointing and n_point != self.n_point.get(source):
+            self.hist[source].clear()                     # 손가락 수가 바뀌면 머문 시간 다시 셈
+        self.n_point[source] = n_point
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         now = time.monotonic()
         if self.last_poke is not None and np.linalg.norm(tip[:2] - self.last_poke[:2]) > g('rearm_mm'):
@@ -170,8 +184,10 @@ class FingerPointer(Node):
             pm.header = header
             pm.header.frame_id = 'base'
             pm.point = Point(x=float(c[0]), y=float(c[1]), z=float(c[2]))
-            self.poke_pub.publish(pm)
-            self.get_logger().info(f'poke ({c[0]:.0f}, {c[1]:.0f}, {c[2]:.0f}) [{source}]')
+            pub, name = {2: (self.poke2_pub, 'poke2'), 3: (self.seat_pub, 'poke_seat')}.get(
+                n_point, (self.poke_pub, 'poke'))
+            pub.publish(pm)
+            self.get_logger().info(f'{name} ({c[0]:.0f}, {c[1]:.0f}, {c[2]:.0f}) [{source}]')
             self.armed, self.last_poke = False, c
             hist.clear()
 

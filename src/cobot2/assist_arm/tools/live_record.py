@@ -10,8 +10,10 @@
 
 화면: 양손 21관절(번호·뼈대, 왼손 파랑/오른손 초록) + 상체 관절, FPS, 손 인식 여부, 선택 동작, 동작별 개수
 키 (영상 창을 클릭한 뒤)
-  1~9   동작 선택: 1 idle  2 poke  3 clear  4 meal_done  5 cup_grab(빈손 C자=물 요청)  6 stop  7 point_seat  8 v_sign
-        9 hold_cup(실제 컵을 쥐고 있음 = 명령 아님)
+  동작 선택 (2026-11-27 새 구성, common/features.py 표):
+        1 idle(평소 손)  2 poke(검지 콕=선택)  x point2(두 손가락 붙여=옮길 곳)  c point3(세 손가락 붙여=자리)
+        3 v_sign(V=전체 치우기)  z clear(손등 흔들기=얼룩 닦기)  6 meal_done(엄지 척=안전 정지)
+        5 drink(🤙 엄지·새끼=물)  9 hold_cup(진짜 컵 쥔 손, 명령 아님)  0 stop(손바닥 활짝=휴지)
   space 1초 카운트다운 후 2초 녹화 → 30프레임(≈15fps)으로 저장 (모델 입력과 같은 시간 간격)
   a     자동 연속 녹화 켜기/끄기
   u     방금 녹화 지우기
@@ -33,7 +35,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))          # assist_arm 패키지 (ROS 빌드 없이)
 from assist_arm.common.datadb import DataDB  # noqa: E402
-from assist_arm.common.features import FEATURE_VERSION, RECORD_HINTS, RECORD_LABELS  # noqa: E402
+from assist_arm.common.features import FEATURE_VERSION, FEATURE_VERSION_RS, RECORD_HINTS, RECORD_KEYS, RECORD_LABELS  # noqa: E402
 from assist_arm.common.mp_loader import HandTracker, PoseTracker  # noqa: E402
 
 HAND_EDGES = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11),
@@ -260,7 +262,7 @@ def main():
                         hds = [x for x in hd if x]
                         db.add_gesture_sample(session_id, lab, last[0], n_frames=len(hand), fps=rate,
                                               handedness=max(set(hds), key=hds.count) if hds else '',
-                                              preprocess_ver=FEATURE_VERSION)
+                                              preprocess_ver=FEATURE_VERSION_RS if a.source == 'realsense' else FEATURE_VERSION)
                         db.add_clip(session_id, last[1], label=lab, duration_s=ts[-1] - ts[0])
                     cnt = counts()
                     print(f'저장 {lab}: {stem} (손 {sum(hv)}/{a.seq_len}, {rate:.1f}fps)')
@@ -281,8 +283,8 @@ def main():
         y = 22
         for i, lab in enumerate(labels):
             sel = i == cur
-            cv2.putText(vis, f'{i + 1} {lab}: {cnt[lab]}', (8, y), 0, 0.55, (0, 255, 0) if sel else (230, 230, 230),
-                        2 if sel else 1)
+            cv2.putText(vis, f'{RECORD_KEYS[i]} {lab}: {cnt[lab]}', (8, y), 0, 0.55,
+                        (0, 255, 0) if sel else (230, 230, 230), 2 if sel else 1)
             y += 22
         msg = {'ready': 'space=record  a=auto  u=undo  q=quit', 'countdown': 'ready...',
                'record': 'RECORDING', 'rest': 'next...'}[state] + ('  [auto]' if auto else '')
@@ -302,8 +304,8 @@ def main():
         k = cv2.waitKey(1) & 0xFF
         if k in (ord('q'), 27):
             break
-        if ord('1') <= k < ord('1') + len(labels) and state in ('ready', 'rest'):
-            cur = k - ord('1')
+        if 0 <= k < 256 and chr(k) in RECORD_KEYS[:len(labels)] and state in ('ready', 'rest'):
+            cur = RECORD_KEYS.index(chr(k))
         elif k == ord(' ') and state == 'ready':
             state, t_state = 'countdown', now
         elif k == ord('a'):

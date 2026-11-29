@@ -73,7 +73,9 @@ def main():
         src = os.path.join(HERE, '..')
         for f, arc in ((os.path.join(src, 'assist_arm', 'common', 'features.py'), 'features.py'),
                        (os.path.join(HERE, 'gesture_dataset.py'), 'gesture_dataset.py'),
-                       (os.path.join(HERE, 'colab_gesture_seq_gru.ipynb'), 'colab_gesture_seq_gru.ipynb')):
+                       (os.path.join(HERE, 'colab_gesture_seq_gru.ipynb'), 'colab_gesture_seq_gru.ipynb'),
+                       (os.path.join(HERE, 'gesture_seq_bench.py'), 'gesture_seq_bench.py'),
+                       (os.path.join(HERE, 'colab_gesture_seq_bench.ipynb'), 'colab_gesture_seq_bench.ipynb')):
             z.write(f, 'assist_arm/' + arc)
         n_vid = 0
         if a.with_videos:

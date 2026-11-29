@@ -20,7 +20,11 @@ FEATURE_DIM = 63
 #   point     검지만 펴기                            → finger_pointer 가 1초 머물면 poke 이벤트
 #   thumbs_up 엄지 척                                → 식사 끝 (테이블 전체 정리)
 #   v_sign    검지+중지                              → 음악/율동
-DEFAULT_LABELS = ['idle', 'stop', 'push', 'cup_grasp', 'point', 'thumbs_up', 'v_sign']
+#   beckon    엄지 빼고 네 손가락 굽혔다 펴기 (이리 와) → 휴지 가져다주기
+#   wipe      손바닥 편 채 테이블 위를 문지르기     → 행주로 얼룩 찾아 닦기
+#   point2    손가락 두 개 붙여서 가리키기               → 콕(한 손가락) 다음이면 그 그릇을 여기로 옮기기
+#   point3    손가락 세 개 붙여서 테이블 밖 가리키기     → 콕 다음이면 그 그릇 아예 치우기
+DEFAULT_LABELS = ['idle', 'stop', 'push', 'cup_grasp', 'point', 'thumbs_up', 'v_sign', 'point3']
 
 
 def hand_feature(pts, handedness='Right'):
@@ -100,16 +104,47 @@ def rule_gesture(pts, handedness='Right', palm_sign=1.0, open_th=1.75, curl_lo=1
         return 'idle', 0.5
     if ext['index'] and bent['middle'] and bent['ring'] and bent['pinky']:
         return 'point', 0.7
+    if ext['pinky'] and bent['index'] and bent['middle'] and bent['ring']:
+        return 'point_seat', 0.7                                  # 새끼손가락만 = 자리
     if ext['index'] and ext['middle'] and bent['ring'] and bent['pinky']:
-        return 'v_sign', 0.7
+        if fingers_together(pts, ('index', 'middle')):
+            return 'point2', 0.7                                  # 붙인 두 손가락 = 옮길 곳
+        return 'v_sign', 0.7                                      # 벌린 V자 = 음악
+    if ext['index'] and ext['middle'] and ext['ring'] and bent['pinky'] and \
+            fingers_together(pts, ('index', 'middle', 'ring')):
+        return 'point3', 0.7
     if np.all((vals > curl_lo) & (vals < curl_hi)) and gap > c_gap_min:
         return 'cup_grasp', 0.7
     return 'idle', 0.5
 
 
 def is_pointing(pts, open_th=1.75, bent_th=1.3):
+    return pointing_fingers(pts, open_th, bent_th) == 1
+
+
+TOGETHER_TH = 0.4      # 붙인 손가락: 이웃 손가락 끝 거리 < 손 크기 × 0.4 (V자는 벌어져서 더 큼)
+
+
+def fingers_together(pts, names, th=TOGETHER_TH):
+    p = np.asarray(pts, dtype=np.float32).reshape(21, 3)[:, :2]
+    hs = hand_size(pts)
+    return all(np.linalg.norm(p[TIP[a]] - p[TIP[b]]) / hs < th for a, b in zip(names, names[1:]))
+
+
+SEAT_POINT = 4          # pointing_fingers: 새끼손가락만 = 자리 가리키기
+
+
+def pointing_fingers(pts, open_th=1.75, bent_th=1.3):
+    """가리키는 손가락 수: 검지만 1, 검지+중지 붙여서 2, 검지+중지+약지 붙여서 3 (나머지는 굽힘),
+    새끼손가락만 SEAT_POINT(4, 자리), 아니면 0. 두 손가락을 벌리면(V자) 0 → 음악 v_sign 과 구분"""
     r = finger_curl_ratios(pts)
-    return r['index'] > open_th and all(r[f] < bent_th for f in ('middle', 'ring', 'pinky'))
+    order = ('index', 'middle', 'ring', 'pinky')
+    if r['pinky'] > open_th and all(r[f] < bent_th for f in order[:3]):
+        return SEAT_POINT
+    for n in (1, 2, 3):
+        if all(r[f] > open_th for f in order[:n]) and all(r[f] < bent_th for f in order[n:]):
+            return n if n == 1 or fingers_together(pts, order[:n]) else 0
+    return 0
 
 
 def is_grasping(pts, curl_th=1.35):
@@ -117,6 +152,30 @@ def is_grasping(pts, curl_th=1.35):
     r = finger_curl_ratios(pts)
     bent = sum(1 for f in ('index', 'middle', 'ring', 'pinky') if r[f] < curl_th)
     return bent >= 3
+
+
+MODEL_POINT = {'point': 1, 'point2': 2, 'point3': 3}     # 시스템 라벨 → 손가락 수 (3 = 자리)
+
+
+class PointHint:
+    """'가리키는 손가락 수'를 학습 모델 결과(/user/gesture)로 판단. 규칙(pointing_fingers)은 RealSense 위 시점에서
+    6할 정도만 맞아서, 모델 결과가 max_age 초 안에 있으면 그것을 쓰고 없으면 규칙으로 대체.
+    cam: 'realsense' / 'webcam' — 그 카메라에서 나온 모델 결과만 씀 (규칙 결과 'rule@..' 는 무시)"""
+
+    def __init__(self, cam, max_age=0.5):
+        import time
+        self._now = time.monotonic
+        self.cam, self.max_age, self.last = cam, max_age, None
+
+    def on_gesture(self, m):
+        src = getattr(m, 'source', '')
+        if src.endswith('@' + self.cam) and not src.startswith(('rule', 'none')):
+            self.last = (self._now(), m.label)
+
+    def n_point(self, pts):
+        if self.last is not None and self._now() - self.last[0] < self.max_age:
+            return MODEL_POINT.get(self.last[1], 0)
+        return pointing_fingers(pts)
 
 
 # ---------------------------------------------------------------------- 학습·추론 공통 특징 (버전 2)
@@ -133,15 +192,32 @@ SEQ_FEATURE_DIM = STATIC_DIM + 5
 MAX_SPEED = 20.0                   # 초당 손 크기, 이상치 자르기
 
 # 녹화 라벨 → 시스템 라벨 (request_router / safety_monitor 가 쓰는 이름)
-GESTURE_ALIASES = {'poke': 'point', 'point_seat': 'point', 'clear': 'push', 'meal_done': 'thumbs_up',
-                   'cup_grab': 'cup_grasp'}
-RECORD_LABELS = ['idle', 'poke', 'clear', 'meal_done', 'cup_grab', 'stop', 'point_seat', 'v_sign', 'hold_cup']
-# cup_grab : 빈손으로 컵 잡는 시늉 (C자) = '물 줘' 요청 제스처
-# hold_cup : 실제 컵을 쥐고/들고 있음 (마시는 중) = 명령 아님 → decision_node 가 '마시는 중' 으로만 사용
-RECORD_HINTS = {'idle': 'no command: rest, move, touch things', 'poke': 'index finger, hold 1s on a spot',
-                'clear': 'push away with back of hand', 'meal_done': 'thumbs up', 'cup_grab': 'EMPTY hand C-shape (ask water)',
-                'stop': 'open palm to camera', 'point_seat': 'point at a seat', 'v_sign': 'V sign',
-                'hold_cup': 'hold the REAL cup (drinking)'}
+# ===== 손동작 구성 (2026-11-27 새 구성, 호연) — 녹화 라벨(폴더 이름)은 기존 데이터 재활용, 뜻만 바뀜 =====
+#   키  녹화 라벨     동작                              시스템 라벨 → 하는 일
+#   1   idle        평소 손 (명령 아님)                 idle
+#   2   poke        검지 하나 1초                       point      → 그릇 선택 (/user/poke)
+#   x   point2      두 손가락 붙여 1초                  point2     → 콕 다음: 그 그릇을 여기로 옮기기 (/user/poke2)
+#   c   point3      세 손가락 붙여 1초 (여러 곳)         point3     → 자리 세팅 (/user/poke_seat)
+#   3   v_sign      두 손가락 벌린 V                    clear_all  → 전체 치우기
+#   z   clear       편 손, 손등 보이게 흔들기            wipe       → 행주로 얼룩 찾아 닦기
+#   6   meal_done   엄지 척                             stop       → 안전 정지 (safety_monitor)
+#   5   drink       엄지·새끼만 펴기 🤙                  drink      → 물 따르기 (컵·물병 찾아 따르고 손 옆에)
+#   9   hold_cup    진짜 컵 쥔 손 (명령 아님)            idle       (학습 때 idle 로 합침)
+#   0   stop        손바닥 활짝 펴서 보이기              tissue     → 휴지 가져오기
+GESTURE_ALIASES = {'poke': 'point', 'v_sign': 'clear_all', 'clear': 'wipe', 'meal_done': 'stop', 'stop': 'tissue',
+                   'hold_cup': 'idle'}
+RECORD_LABELS = ['idle', 'poke', 'v_sign', 'drink', 'meal_done', 'hold_cup', 'stop', 'clear', 'point2', 'point3']
+RECORD_KEYS = '1235690zxc'
+TRAIN_LABEL_MAP = {'hold_cup': 'idle'}                               # 학습 때 합치기
+TRAIN_DROP = {'beckon', 'wipe', 'point_seat', 'cup_grab'}            # 예전 구성 라벨: 학습에서 뺌 (파일은 그대로)
+MOTION_LABELS = {'clear'}                                            # 움직임 모델(seq)로 판단, 나머지는 프레임 판단
+# 규칙(모델 없을 때·웹캠): 안전 정지만 (엄지 척·손바닥 → stop), 나머지는 idle
+RULE_ALIASES = {'thumbs_up': 'stop', 'stop': 'stop'}
+RECORD_HINTS = {'idle': 'no command: rest, eat, touch things', 'poke': 'SELECT: index finger, hold 1s on the dish',
+                'point2': 'MOVE HERE: 2 fingers TOGETHER, hold 1s', 'point3': 'SEAT: 3 fingers TOGETHER, hold 1s',
+                'v_sign': 'CLEAR ALL: V sign (fingers apart)', 'clear': 'WIPE: open hand, wave with BACK of hand',
+                'meal_done': 'STOP: thumbs up', 'drink': 'WATER: thumb + pinky out (shaka)',
+                'hold_cup': 'hold the REAL cup (not a command)', 'stop': 'TISSUE: open palm, fingers spread'}
 
 
 def _unit(v):
@@ -168,9 +244,47 @@ def _source_points(pts, handedness, world):
     return P
 
 
-def static_feature(pts, handedness='Right', world=None):
-    """정지 자세 특징 (STATIC_DIM). 카메라 회전·거리에 덜 민감한 손 기준 좌표 + 손바닥 방향."""
-    P = _source_points(pts, handedness, world)
+# ---------------------------------------------------------------------- 버전 3 (v2.3 G2, RealSense 깊이 3D)
+# 차원은 버전 2 와 같음 (STATIC_DIM 66, SEQ_FEATURE_DIM 71). 다른 점:
+#   손 모양 = RealSense 깊이로 잰 관절 3D (hand_cam, 카메라 좌표 mm). 깊이 빠진 관절은 MediaPipe world 로 채움
+#   움직임 = 손바닥 중심의 3D 속도 (z 포함, 앞뒤로 미는 동작을 봄)
+#   유효 관절이 CAM_MIN_VALID 보다 적은 프레임은 버전 2 방식(MediaPipe 3D, 이미지 속도)으로 대체 (G5)
+# RealSense 전용 모델(gesture_static_rs.joblib, gesture_seq_rs.onnx)에만 씀. 웹캠은 계속 버전 2.
+FEATURE_VERSION_RS = 3
+CAM_MIN_VALID = 12
+
+
+def cam_points(cam, world=None, min_valid=CAM_MIN_VALID):
+    """hand_cam (21,3 mm, 없는 관절 NaN) → 빈 관절을 채운 (21,3) mm, 또는 None (유효 관절 부족)"""
+    if cam is None:
+        return None
+    C = np.asarray(cam, np.float64).reshape(21, 3).copy()
+    ok = np.isfinite(C).all(axis=1)
+    if ok.sum() < min_valid or not ok[WRIST] or not ok[MCP['middle']]:
+        return None
+    if not ok.all():
+        if world is None or not np.all(np.isfinite(world)):
+            return None
+        W = np.asarray(world, np.float64).reshape(21, 3) * 1000.0      # m → mm (손 중심 원점)
+        C[~ok] = W[~ok] + np.mean(C[ok] - W[ok], axis=0)             # 평행이동만 맞춰 채움
+    return C
+
+
+def _source_points_v3(pts, handedness, world, cam):
+    C = cam_points(cam, world)
+    if C is None:
+        return None
+    if handedness == 'Left':
+        C[:, 0] *= -1.0
+    return C
+
+
+def static_feature(pts, handedness='Right', world=None, cam=None, version=FEATURE_VERSION):
+    """정지 자세 특징 (STATIC_DIM). 카메라 회전·거리에 덜 민감한 손 기준 좌표 + 손바닥 방향.
+    version=3 이고 cam(RealSense 깊이 3D, mm) 이 충분하면 깊이 3D 로, 아니면 버전 2 와 같음."""
+    P = _source_points_v3(pts, handedness, world, cam) if version >= 3 else None
+    if P is None:
+        P = _source_points(pts, handedness, world)
     R, scale = palm_frame(P)
     local = ((P - P[WRIST]) @ R.T) / scale
     return np.concatenate([local.reshape(-1), R[2]]).astype(np.float32)
@@ -179,28 +293,33 @@ def static_feature(pts, handedness='Right', world=None):
 class SeqFeaturizer:
     """프레임마다 step() → SEQ_FEATURE_DIM. 손 중심 속도를 손바닥 좌표계로 바꿔 넣어 카메라 위치와 덜 관련되게."""
 
-    def __init__(self):
+    def __init__(self, version=FEATURE_VERSION):
+        self.version = version
         self.prev = None
 
     def reset(self):
         self.prev = None
 
-    def step(self, pts, handedness='Right', world=None, t=0.0):
+    def step(self, pts, handedness='Right', world=None, t=0.0, cam=None):
         out = np.zeros(SEQ_FEATURE_DIM, np.float32)
         if pts is None:
             self.prev = None
             return out
         pts = np.asarray(pts, np.float32).reshape(21, 3)
-        out[:STATIC_DIM] = static_feature(pts, handedness, world)
-        P = _source_points(pts, handedness, world)
+        out[:STATIC_DIM] = static_feature(pts, handedness, world, cam, self.version)
+        P3 = _source_points_v3(pts, handedness, world, cam) if self.version >= 3 else None
+        P = P3 if P3 is not None else _source_points(pts, handedness, world)
         R, _ = palm_frame(P)
-        c = pts[PALM_IDS, :2].mean(axis=0).astype(np.float64)
-        if handedness == 'Left':
-            c[0] = -c[0]
-        size = hand_size(pts)
-        if self.prev is not None and t - self.prev[0] > 1e-3:
-            v = (c - self.prev[1]) / (t - self.prev[0]) / size          # 초당 손 크기 (이미지 기준)
-            v3 = np.array([v[0], v[1], 0.0])
+        if P3 is not None:          # v3: 깊이 3D 손바닥 중심 (mm), 크기 = 손목-중지MCP (mm) → z 포함 속도
+            c = P3[PALM_IDS].mean(axis=0)
+            size = float(np.linalg.norm(P3[MCP['middle']] - P3[WRIST]) + 1e-6)
+        else:
+            c = np.r_[pts[PALM_IDS, :2].mean(axis=0).astype(np.float64), 0.0]
+            if handedness == 'Left':
+                c[0] = -c[0]
+            size = hand_size(pts)
+        if self.prev is not None and t - self.prev[0] > 1e-3 and self.prev[2] == (P3 is not None):
+            v3 = (c - self.prev[1]) / (t - self.prev[0]) / size        # 초당 손 크기 (v3 는 z 포함)
             sp = float(np.linalg.norm(v3))
             if sp > MAX_SPEED:
                 v3 *= MAX_SPEED / sp
@@ -208,7 +327,7 @@ class SeqFeaturizer:
             out[STATIC_DIM:STATIC_DIM + 3] = R @ v3
             out[STATIC_DIM + 3] = sp
         out[STATIC_DIM + 4] = 1.0
-        self.prev = (t, c)
+        self.prev = (t, c, P3 is not None)
         return out
 
 

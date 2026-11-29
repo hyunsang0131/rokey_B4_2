@@ -62,6 +62,7 @@ class TaskManager(Node, RobotIO):
         # 인지
         p('detection_service', '/assist/get_3d_position')
         p('cup_class', 'cup')
+        p('bottle_class', 'water_bottle')   # pour_water: 물병도 비전으로 (waypoints pour.bottle_detect)
         p('detect_retries', 3)
         p('settle_sec', 0.5)
         p('poke_radius_mm', 120.0)

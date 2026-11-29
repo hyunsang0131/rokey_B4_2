@@ -6,18 +6,21 @@
   /user/poke           finger_pointer 의 '콕' (테이블 좌표)
   /assist/request_text 키보드/테스트용 (음성과 같은 규칙)
 
-규칙
-  음식 콕 → poke_followup_sec 동안 후속 명령 대기
-      · '치워' 음성 또는 push(손등 밀기)      → clear_dish {point}
-      · '줘/가져와' 음성 또는 같은 곳 다시 콕  → bring_dish {point}
-      · 아무것도 없으면 poke_default (기본 bring_dish = 가리키면 사용자 앞으로)
-  push (콕 대기 없음) 또는 '치워' 음성         → clear_empty (빈 그릇 스스로 찾아 정리)
-  thumbs_up 또는 '다 먹었어'                   → clear_all (그릇 → 컵 → 수저)
-  '물 줘' 음성 + cup_grasp 제스처 (combo_window_sec 안, 순서 무관) → pour_water
+규칙 (손동작은 2026-11-27 새 구성, common/features.py 표)
+  검지 콕(/user/poke) = 그릇 선택 → poke_followup_sec 동안 후속 대기 (콕만 하면 아무것도 안 함: poke_default none)
+      · 두 손가락 콕(/user/poke2)          → move_dish {from, to}  (그 그릇을 여기로 옮기기)
+      · '치워' 음성                         → clear_dish {point}
+      · '줘/가져와' 음성 또는 같은 곳 다시 콕 → bring_dish {point}
+  세 손가락 콕(/user/poke_seat) 여러 번 → 마지막 콕 뒤 seat_done_sec 지나면 seat_setting ('N명이야' 뒤면 N번 세기)
+  V자(clear_all) 또는 '다 먹었어'               → clear_all
+  손등 흔들기(wipe) 또는 '닦아/얼룩/흘렸'        → wipe_table
+  손바닥 활짝(tissue)                           → bring_tissue
+  🤙 엄지·새끼(drink)                           → pour_water (컵·물병 찾아 따르고 손 옆까지)
+  엄지 척(stop)                                 → safety_monitor 가 정지 (여기서는 안 함)
+  '치워' 음성 (콕 없음)                         → clear_empty
   '<음식> 줘' (table_layout.yaml foods 키워드)  → bring_dish {food}
   'N명이야' → 콕 N번(seat_poke_timeout_sec 안) → seat_setting {seats: [[x,y],...]}
-  v_sign 또는 '노래/음악/춤'                   → music {mood}
-  '닦아/얼룩/흘렸'                             → wipe_table
+  '노래/음악/춤'                               → music {mood}
   '그만/취소'                                  → cancel
   그 밖의 말                                   → /assist/unmatched_text (claude_planner_node 가 해석)
   decision_node 제안 중(/assist/offer_active)에는 엄지척/손등 밀기를 명령으로 쓰지 않음 (승낙/거절)
@@ -64,7 +67,9 @@ class RequestRouter(Node):
         p('table_layout_file', '')
         p('music_library_file', '')
         p('poke_followup_sec', 3.0)
-        p('poke_default', 'bring_dish')      # bring_dish / none
+        p('water_gesture_alone', True)
+        p('seat_done_sec', 4.0)      # 새끼손가락 자리 콕: 마지막 콕 뒤 이만큼 없으면 끝
+        p('poke_default', 'none')            # 콕만 하고 끝나면: none(선택만, 2026-11-27) / bring_dish(내 앞으로)
         p('same_poke_mm', 60.0)
         p('combo_window_sec', 5.0)
         p('water_require_both', True)        # False 면 '물 줘' 만으로도 pour_water
@@ -81,6 +86,7 @@ class RequestRouter(Node):
         self.pending_poke = None     # (t, [x,y,z])
         self.water_voice_t = self.cup_gesture_t = -1e9
         self.seat_mode = None        # {'n': N, 'seats': [], 't': start}
+        self.seat_free = None        # 새끼손가락 자리 모으기 {'seats': [], 't': 마지막 콕}
         self.last = {}
         self.db = DataDB() if g('use_db') else None
         self.offer_active = False     # decision_node 가 제안 중이면 엄지척/손등 밀기는 '대답'으로 쓰임
@@ -92,6 +98,8 @@ class RequestRouter(Node):
         self.create_subscription(String, '/voice/command', lambda m: self.on_text(m.data, 'voice'), 10)
         self.create_subscription(String, '/assist/request_text', lambda m: self.on_text(m.data, 'manual'), 10)
         self.create_subscription(PointStamped, '/user/poke', self.on_poke, 10)
+        self.create_subscription(PointStamped, '/user/poke2', self.on_poke2, 10)
+        self.create_subscription(PointStamped, '/user/poke_seat', self.on_poke_seat, 10)
         self.create_timer(0.1, self.tick)
         attach_heartbeat(self)
 
@@ -150,27 +158,43 @@ class RequestRouter(Node):
         self.pending_poke = (now, pt)
         self.say('이거요?')
 
+    def on_poke_seat(self, m):
+        """세 손가락 콕 = 자리 하나. 'N명이야' 중이면 거기에 세고, 아니면 모았다가 seat_done_sec 뒤 세팅"""
+        if self.seat_mode is not None:
+            self.on_poke(m)
+            return
+        if self.seat_free is None:
+            self.seat_free = {'seats': [], 't': 0.0}
+        self.seat_free['seats'].append([m.point.x, m.point.y])
+        self.seat_free['t'] = time.monotonic()
+        self.say(f"{len(self.seat_free['seats'])}번 자리")
+
+    def on_poke2(self, m):
+        """두 손가락 콕: 앞서 한 손가락으로 콕 한 그릇을 여기로 옮기기"""
+        if self.pending_poke is None:
+            self.say('먼저 한 손가락으로 옮길 그릇을 가리켜 주세요')
+            return
+        to = [m.point.x, m.point.y, m.point.z]
+        self.emit('move_dish', {'from': self.pending_poke[1], 'to': to}, 'combo', 'poke+poke2')
+        self.pending_poke = None
+
     def on_gesture(self, m):
+        """손동작 (2026-11-27 새 구성, features.py 표). stop 은 safety_monitor 가 직접 처리.
+        콕(point)·두 손가락(point2)·세 손가락(point3) 의 위치는 finger_pointer 의 /user/poke·poke2·poke_seat 로 옴."""
+        if self.pending_poke is not None and m.label in ('point2', 'point3'):
+            self.pending_poke = (time.monotonic(), self.pending_poke[1])   # 손가락 바꾸는 중 → 콕 대기 연장
         if not m.confirmed:
             return
         if self.offer_active and m.label in ('push', 'thumbs_up'):
             return                    # 제안에 대한 승낙/거절 → decision_node 가 처리
-        now = time.monotonic()
-        if m.label == 'push':
-            if self.pending_poke is not None:
-                self.emit('clear_dish', {'point': self.pending_poke[1]}, 'combo', 'poke+push')
-                self.pending_poke = None
-            else:
-                self.emit('clear_empty', {}, 'gesture', 'push')
-        elif m.label == 'thumbs_up':
-            self.emit('clear_all', {}, 'gesture', 'thumbs_up')
-        elif m.label == 'cup_grasp':
-            self.cup_gesture_t = now
-            self._check_water('gesture')
-        elif m.label == 'hold_cup':
-            pass                      # 실제 컵을 쥐고 있음 = 명령 아님 (물 따르기 트리거 금지). decision_node 가 '마시는 중' 으로 사용
-        elif m.label == 'v_sign':
-            self.emit('music', {'mood': 'any'}, 'gesture', 'v_sign')
+        if m.label == 'clear_all':
+            self.emit('clear_all', {}, 'gesture', 'v_sign')
+        elif m.label == 'wipe':
+            self.emit('wipe_table', {}, 'gesture', 'back_wave')
+        elif m.label == 'tissue':
+            self.emit('bring_tissue', {}, 'gesture', 'open_palm')
+        elif m.label == 'drink':
+            self.emit('pour_water', {}, 'gesture', 'shaka')
 
     def on_text(self, text, source):
         self._text_logged = False
@@ -271,6 +295,10 @@ class RequestRouter(Node):
             if self.get_parameter('poke_default').value == 'bring_dish':
                 self.emit('bring_dish', {'point': self.pending_poke[1]}, 'poke', 'poke')
             self.pending_poke = None
+        if self.seat_free is not None and now - self.seat_free['t'] > self.get_parameter('seat_done_sec').value:
+            seats = self.seat_free['seats']
+            self.seat_free = None
+            self.emit('seat_setting', {'seats': seats}, 'gesture', f'새끼손가락 자리 {len(seats)}곳')
         if self.seat_mode is not None and now - self.seat_mode['t'] > self.get_parameter('seat_poke_timeout_sec').value:
             self.say(f"자리 {len(self.seat_mode['seats'])}/{self.seat_mode['n']}곳만 받아 취소했어요")
             self.seat_mode = None

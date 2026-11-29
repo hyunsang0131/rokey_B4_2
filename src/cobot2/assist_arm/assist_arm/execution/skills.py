@@ -67,6 +67,28 @@ def _done_seats(args):
     return None
 
 
+# ---------------------------------------------------------------------- 1-2. 콕 → 두 손가락 콕 → 그 그릇을 거기로 옮기기
+def move_dish(tm, args):
+    if 'from' not in args or 'to' not in args:
+        raise TaskFailed('move_dish: from, to 필요')
+    tm.observe_table()
+    det = nearest(tm.detect_all(dish_classes(tm) + ['cup']), np.array(args['from'][:2]), tm.g('poke_radius_mm'))
+    if det is None:
+        raise TaskFailed('가리킨 곳 근처에 그릇이 없음')
+    tm.say('옮길게요')
+    tm.pick(det['cls'], det['xyz'])
+    tm.place(det['cls'], np.array(args['to'][:2], float), slow=True)
+
+
+# ---------------------------------------------------------------------- 1-3. 손짓(이리 와) → 휴지 가져다주기
+def bring_tissue(tm, args):
+    tm.observe_table()
+    xyz = tm.detect_one('tissue')
+    tm.say('휴지 가져다 드릴게요')
+    tm.pick('tissue', xyz)
+    tm.place('tissue', tm.user_front(), slow=True)
+
+
 # ---------------------------------------------------------------------- 2. 콕 + 치워 → 그 그릇 정리
 def clear_dish(tm, args):
     if tm.g('use_planner'):                          # v2.2: table_planner 가 목적지(더미·임시 자리) 결정
@@ -123,13 +145,19 @@ def pour_water(tm, args):
     wp = tm.wp['pour']
     tm.observe_table()
     cup = tm.detect_one(tm.g('cup_class'))
+    bottle = np.array(wp['bottle_pos'][:3], float)  # 고정 자리 (bottle_detect=false 또는 못 찾을 때)
+    if wp.get('bottle_detect', True):               # 관찰 자세에서 컵과 함께 물병도 비전으로 찾기
+        try:
+            bottle = np.asarray(tm.detect_one(tm.g('bottle_class')), float)
+        except TaskFailed:
+            tm.get_logger().warn('물병을 비전으로 못 찾음 → 고정 자리 bottle_pos 사용')
     tm.say('물 따라 드릴게요')
     tm.pick('cup', cup)
     tm.place('cup', wp['cup_spot'])                 # 그리퍼가 하나 → 컵을 고정 자리에 두고 물병으로
-    tm.pick('bottle', np.array(wp['bottle_pos'][:3], float))
-    for q in wp['pour_waypoints']:                  # 직접교시 궤적 (물병 기울이기)
+    tm.pick('bottle', bottle)
+    for q in wp['pour_waypoints']:                  # 직접교시 궤적 (물병 기울이기, cup_spot 기준)
         tm.movel(q, float(wp.get('pour_vel_mms', 60.0)))
-    tm.place('bottle', wp['bottle_pos'][:2])
+    tm.place('bottle', bottle[:2])                  # 집었던 자리에 다시
     tm.pick('cup', np.array(list(wp['cup_spot']) + [0.0], float))
     spot = tm.near_hand_spot(tm.g('cup_near_hand_mm'))
     tm.state_note('PLACE_NEAR_HAND', f'{np.round(spot, 0).tolist()}')
@@ -330,7 +358,7 @@ def resume(tm, args):
 
 TASKS = {
     'observe_table': observe_table,
-    'bring_dish': bring_dish, 'clear_dish': clear_dish, 'clear_empty': clear_empty, 'clear_all': clear_all,
+    'bring_dish': bring_dish, 'move_dish': move_dish, 'bring_tissue': bring_tissue, 'clear_dish': clear_dish, 'clear_empty': clear_empty, 'clear_all': clear_all,
     'pour_water': pour_water, 'seat_setting': seat_setting, 'music': music, 'wipe_table': wipe_table,
     'scan_scene': scan_scene, 'express': express, 'resume': resume,
 }

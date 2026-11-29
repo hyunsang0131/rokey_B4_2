@@ -12,6 +12,7 @@ workspace:                                     # 손 옆 내려놓기 등 목표
 pour:
   cup_spot: [450.0, -250.0]                    # 따르는 동안 컵을 두는 고정 자리 (x, y)
   bottle_pos: [450.0, 250.0, 0.0, 0.0, 180.0, 0.0]   # 물병 거치대 (x, y 사용, 높이는 items.bottle)
+  bottle_detect: true                          # 물병도 비전(YOLO water_bottle)으로 찾기, 못 찾으면 bottle_pos
   pour_vel_mms: 60.0
   pour_waypoints:                              # 직접교시 (물병 든 채: 컵 위 → 기울이기 → 세우기)
     - [450.0, -200.0, 250.0, 0.0, 180.0, 0.0]
