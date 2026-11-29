@@ -1,0 +1,108 @@
+- time: '12:20:39'
+  target: stack_Bx3
+  item: rice_bowl
+  kind: stack
+  n: 3
+  dz_mm: -10.0
+  dxy_mm:
+  - 0.0
+  - 0.0
+  tcp:
+  - 300.0
+  - -345.0
+  - 138.2
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 66.2
+  suggest:
+  - 'storage.stack_height_mm.rice_bowl.rice_bowl: 18.5 → 13.5 (1단 집기 보정 뒤 기준, 2단 평균)'
+  posx_actual:
+  - 300.0
+  - -344.99
+  - 268.2
+  - 130.43
+  - -180.0
+  - -139.57
+- time: '12:24:30'
+  target: stack_Ax1
+  item: soup_bowl
+  kind: stack
+  n: 1
+  dz_mm: -15.0
+  dxy_mm:
+  - 15.0
+  - -5.0
+  tcp:
+  - 145.0
+  - -335.0
+  - 93.2
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 21.2
+  suggest:
+  - 'items.soup_bowl.rim.depth_mm: 8 → 23 (테두리에서 잡는 깊이)'
+  - (또는 storage.stacks.stack_A.z_mm 를 -15 — 지지면 높이 차이라면)
+  - xy 조정 [15.0, -5.0] mm — 자리 좌표(pos)나 테두리 반경(shelf_grip_radius_mm) 확인
+  posx_actual:
+  - 145.01
+  - -335.03
+  - 228.26
+  - 112.36
+  - -179.99
+  - -157.63
+- time: '12:27:17'
+  target: stack_Ax2
+  item: soup_bowl
+  kind: stack
+  n: 2
+  dz_mm: -15.0
+  dxy_mm:
+  - 15.0
+  - -5.0
+  tcp:
+  - 145.0
+  - -335.0
+  - 119.7
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 47.7
+  suggest:
+  - 'storage.stack_height_mm.soup_bowl.soup_bowl: 26.5 → 11.5 (1단 집기 보정 뒤 기준, 1단 평균)'
+  - xy 조정 [15.0, -5.0] mm — 자리 좌표(pos)나 테두리 반경(shelf_grip_radius_mm) 확인
+  posx_actual:
+  - 145.0
+  - -334.99
+  - 254.69
+  - 110.14
+  - 180.0
+  - -159.86
+- time: '12:29:33'
+  target: stack_Ax3
+  item: soup_bowl
+  kind: stack
+  n: 3
+  dz_mm: -15.0
+  dxy_mm:
+  - 15.0
+  - -5.0
+  tcp:
+  - 145.0
+  - -335.0
+  - 146.2
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 74.2
+  suggest:
+  - 'storage.stack_height_mm.soup_bowl.soup_bowl: 26.5 → 19 (1단 집기 보정 뒤 기준, 2단 평균)'
+  - xy 조정 [15.0, -5.0] mm — 자리 좌표(pos)나 테두리 반경(shelf_grip_radius_mm) 확인
+  posx_actual:
+  - 145.01
+  - -335.01
+  - 281.2
+  - 104.69
+  - -180.0
+  - -165.31

@@ -1,0 +1,53 @@
+- time: '11:23:48'
+  target: stack_Bx1
+  item: rice_bowl
+  kind: stack
+  n: 1
+  dz_mm: -20.0
+  dxy_mm:
+  - 0.0
+  - 0.0
+  tcp:
+  - 300.0
+  - -345.0
+  - 91.2
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 19.2
+  suggest:
+  - 'items.rice_bowl.rim.depth_mm: 8 → 28 (테두리에서 잡는 깊이)'
+  - (또는 storage.stacks.stack_B.z_mm 를 -20 — 지지면 높이 차이라면)
+  posx_actual:
+  - 300.0
+  - -345.0
+  - 231.2
+  - 162.76
+  - 180.0
+  - -107.24
+- time: '11:26:51'
+  target: stack_Bx2
+  item: rice_bowl
+  kind: stack
+  n: 2
+  dz_mm: -10.0
+  dxy_mm:
+  - 0.0
+  - 0.0
+  tcp:
+  - 300.0
+  - -345.0
+  - 119.7
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 47.7
+  suggest:
+  - 'storage.stack_height_mm.rice_bowl.rice_bowl: 18.5 → 8.5 (1단 집기 보정 뒤 기준, 1단 평균)'
+  posx_actual:
+  - 300.0
+  - -344.99
+  - 249.69
+  - 128.88
+  - 180.0
+  - -141.12

@@ -1,0 +1,216 @@
+- time: '14:33:08'
+  target: stack_Bx3
+  item: rice_bowl
+  kind: stack
+  n: 3
+  dz_mm: 10.0
+  dxy_mm:
+  - 0.0
+  - 0.0
+  tcp:
+  - 300.0
+  - -345.0
+  - 138.2
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 66.2
+  suggest:
+  - 'storage.stack_height_mm.rice_bowl.rice_bowl: 18.5 → 33.5 (1단 dz -20 를 뺀 값, 2단
+    평균)'
+  load:
+    before_close:
+      joint_torque_nm:
+      - -0.51
+      - -43.16
+      - -27.08
+      - 3.48
+      - -0.21
+      - 0.45
+      external_torque_nm:
+      - 0.52
+      - -1.12
+      - -0.34
+      - 0.41
+      - 0.38
+      - -0.45
+      tool_force:
+      - -0.72
+      - 1.02
+      - 2.41
+      - 0.35
+      - -0.38
+      - 0.45
+    lifted:
+      joint_torque_nm:
+      - -0.25
+      - -42.75
+      - -29.13
+      - 3.6
+      - 0.15
+      - 0.29
+      external_torque_nm:
+      - 0.23
+      - -0.41
+      - 0.62
+      - 0.44
+      - 0.06
+      - -0.3
+      tool_force:
+      - -1.98
+      - 2.12
+      - -1.7
+      - -0.32
+      - -0.89
+      - 0.29
+  posx_actual:
+  - 300.0
+  - -345.0
+  - 248.19
+  - 132.61
+  - 180.0
+  - -137.39
+- time: '14:37:42'
+  target: stack_Bx2
+  item: rice_bowl
+  kind: stack
+  n: 2
+  dz_mm: 10.0
+  dxy_mm:
+  - 0.0
+  - 0.0
+  tcp:
+  - 300.0
+  - -345.0
+  - 119.7
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 47.7
+  suggest:
+  - 'storage.stack_height_mm.rice_bowl.rice_bowl: 18.5 → 48.5 (1단 dz -20 를 뺀 값, 1단
+    평균)'
+  load:
+    before_close:
+      joint_torque_nm:
+      - -0.49
+      - -43.92
+      - -26.87
+      - 3.5
+      - 0.11
+      - 0.35
+      external_torque_nm:
+      - 0.49
+      - -0.73
+      - -0.17
+      - 0.34
+      - 0.07
+      - -0.35
+      tool_force:
+      - -0.56
+      - 1.12
+      - 1.05
+      - 0.02
+      - -0.47
+      - 0.35
+    lifted:
+      joint_torque_nm:
+      - -0.44
+      - -43.04
+      - -29.03
+      - 3.68
+      - 0.27
+      - 0.29
+      external_torque_nm:
+      - 0.44
+      - 0.0
+      - 0.57
+      - 0.36
+      - -0.05
+      - -0.29
+      tool_force:
+      - -1.04
+      - 1.67
+      - -1.68
+      - -0.32
+      - -0.64
+      - 0.29
+  posx_actual:
+  - 300.06
+  - -344.95
+  - 229.7
+  - 117.18
+  - 180.0
+  - -152.83
+- time: '14:39:39'
+  target: stack_Bx1
+  item: rice_bowl
+  kind: stack
+  n: 1
+  dz_mm: 10.0
+  dxy_mm:
+  - 0.0
+  - 0.0
+  tcp:
+  - 300.0
+  - -345.0
+  - 101.2
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 29.2
+  suggest:
+  - 'items.rice_bowl.rim.depth_mm: 28 → 18 (테두리에서 잡는 깊이)'
+  - (또는 storage.stacks.stack_B.z_mm 를 +10 — 지지면 높이 차이라면)
+  load:
+    before_close:
+      joint_torque_nm:
+      - -0.44
+      - -44.53
+      - -26.34
+      - 3.41
+      - 0.14
+      - 0.35
+      external_torque_nm:
+      - 0.45
+      - -0.7
+      - -0.21
+      - 0.35
+      - 0.04
+      - -0.35
+      tool_force:
+      - -0.39
+      - 0.76
+      - 1.04
+      - 0.14
+      - -0.48
+      - 0.35
+    lifted:
+      joint_torque_nm:
+      - -0.16
+      - -43.09
+      - -28.97
+      - 3.77
+      - 0.28
+      - 0.28
+      external_torque_nm:
+      - 0.2
+      - -0.16
+      - 0.57
+      - 0.25
+      - -0.06
+      - -0.3
+      tool_force:
+      - -1.56
+      - 1.44
+      - -1.63
+      - -0.32
+      - -0.73
+      - 0.28
+  posx_actual:
+  - 300.05
+  - -344.95
+  - 211.2
+  - 131.0
+  - 180.0
+  - -139.01

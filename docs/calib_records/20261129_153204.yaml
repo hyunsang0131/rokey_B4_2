@@ -1,0 +1,78 @@
+- time: '15:36:40'
+  target: U1
+  item: spoon
+  kind: holder
+  n: 1
+  dz_mm: -4.0
+  dxy_mm:
+  - 0.0
+  - -29.0
+  tcp:
+  - 90.0
+  - -568.0
+  - 63.2
+  - 0.0
+  - 180.0
+  - 0.0
+  tip_z_mm: -8.8
+  suggest:
+  - 'items.spoon.grasp_z: 6.0 → 2'
+  - (또는 storage.holders.U1.z_mm 를 -4 — 지지면 높이 차이라면)
+  - xy 조정 [0.0, -29.0] mm — 자리 좌표(pos)나 테두리 반경(shelf_grip_radius_mm) 확인
+  load:
+    before_close:
+      joint_torque_nm:
+      - -1.06
+      - -61.79
+      - -27.0
+      - 3.41
+      - 0.31
+      - 0.15
+      external_torque_nm:
+      - 1.09
+      - -2.6
+      - -0.46
+      - 0.65
+      - -0.67
+      - -0.15
+      tool_force:
+      - 0.74
+      - 5.48
+      - 1.29
+      - -2.16
+      - -0.6
+      - 0.15
+    lifted:
+      joint_torque_nm:
+      - -0.68
+      - -60.81
+      - -28.91
+      - 3.74
+      - 0.39
+      - 0.08
+      external_torque_nm:
+      - 0.67
+      - -1.96
+      - -0.12
+      - 0.54
+      - -0.71
+      - -0.08
+      tool_force:
+      - 0.08
+      - 6.2
+      - -1.59
+      - -2.48
+      - -0.62
+      - 0.08
+  layout_ref:
+    height_mm: null
+    depth_mm: null
+    grasp_z: 6.0
+  min_tip_clearance_mm: -6.0
+  posx_actual:
+  - 90.01
+  - -568.01
+  - 187.2
+  - 96.84
+  - -180.0
+  - 96.84

@@ -1,0 +1,76 @@
+- time: '14:54:17'
+  target: stack_Ax1
+  item: soup_bowl
+  kind: stack
+  n: 1
+  dz_mm: 0.0
+  dxy_mm:
+  - 2.0
+  - -5.0
+  tcp:
+  - 132.0
+  - -335.0
+  - 93.2
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: 21.2
+  suggest:
+  - 'items.soup_bowl.rim.depth_mm: 24 → 24 (테두리에서 잡는 깊이)'
+  - xy 조정 [2.0, -5.0] mm — 자리 좌표(pos)나 테두리 반경(shelf_grip_radius_mm) 확인
+  load:
+    before_close:
+      joint_torque_nm:
+      - 0.0
+      - -29.64
+      - -25.83
+      - 3.21
+      - 0.24
+      - 0.36
+      external_torque_nm:
+      - -0.02
+      - -0.73
+      - -0.03
+      - 0.41
+      - -0.17
+      - -0.36
+      tool_force:
+      - -1.59
+      - 1.2
+      - 0.39
+      - -0.3
+      - -1.1
+      - 0.36
+    lifted:
+      joint_torque_nm:
+      - -0.03
+      - -28.0
+      - -29.18
+      - 3.78
+      - 0.19
+      - 0.24
+      external_torque_nm:
+      - 0.04
+      - 0.41
+      - 0.73
+      - 0.19
+      - -0.08
+      - -0.24
+      tool_force:
+      - -0.8
+      - 0.49
+      - -2.2
+      - -0.17
+      - -0.47
+      - 0.24
+  layout_ref:
+    height_mm: 56
+    depth_mm: 24
+    grasp_z: 47.0
+  posx_actual:
+  - 131.99
+  - -335.0
+  - 213.19
+  - 110.2
+  - 180.0
+  - -159.8

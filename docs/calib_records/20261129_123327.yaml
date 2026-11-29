@@ -1,0 +1,28 @@
+- time: '12:35:23'
+  target: stack_Cx1
+  item: plate
+  kind: stack
+  n: 1
+  dz_mm: -9.0
+  dxy_mm:
+  - 0.0
+  - 5.0
+  tcp:
+  - 490.0
+  - -362.0
+  - 66.2
+  - 0.0
+  - 180.0
+  - 90.0
+  tip_z_mm: -5.8
+  suggest:
+  - 'items.plate.rim.depth_mm: 6 → 15 (테두리에서 잡는 깊이)'
+  - (또는 storage.stacks.stack_C.z_mm 를 -9 — 지지면 높이 차이라면)
+  - xy 조정 [0.0, 5.0] mm — 자리 좌표(pos)나 테두리 반경(shelf_grip_radius_mm) 확인
+  posx_actual:
+  - 489.99
+  - -362.0
+  - 195.18
+  - 142.57
+  - 180.0
+  - -127.43
