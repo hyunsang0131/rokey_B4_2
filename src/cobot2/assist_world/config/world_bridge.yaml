@@ -1,0 +1,11 @@
+world_bridge:
+  ros__parameters:
+    world_db: ~/data/assist_arm/world_state.db        # 형님 DB (새 파일). 현상 님 DB 와 다른 파일
+    team_db: ~/data/assist_arm/assist_arm.db          # 현상 님 DB — 읽기 전용으로만 연다
+    layout_path: ''                                   # 비우면 assist_arm 패키지의 config/table_layout.yaml
+    seats_file: ~/data/assist_arm/seats.yaml          # task_manager seats_file 과 같은 파일 (읽기만)
+    poll_sec: 0.5
+    publish_sec: 1.0
+    match_radius_mm: 0.0                              # 0 = table_layout.yaml 의 type_match_radius_mm (60)
+    miss_limit: 2                                     # 전체 관찰에서 이만큼 연속 안 보이면 missing
+    use_vision_scene: false                           # 은상 님 V23 base_xyz_mm 가 나오면 true
