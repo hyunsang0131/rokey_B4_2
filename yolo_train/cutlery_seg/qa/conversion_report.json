@@ -1,0 +1,45 @@
+{
+  "source": "Segmentation.v1i.coco-segmentation.zip",
+  "class_mapping": {
+    "COCO category_id 1 (fork)": "YOLO class 1 (fork)",
+    "COCO category_id 2 (spoon)": "YOLO class 0 (spoon)",
+    "COCO category_id 0": "unused Roboflow placeholder"
+  },
+  "min_bbox_area_px2": 25.0,
+  "splits": {
+    "train": {
+      "images": 113,
+      "annotations_in_source": 148,
+      "labels_written": 145,
+      "by_class": {
+        "fork": 70,
+        "spoon": 75
+      },
+      "filtered_tiny_annotations": 3,
+      "images_without_objects": 8
+    },
+    "val": {
+      "images": 33,
+      "annotations_in_source": 45,
+      "labels_written": 42,
+      "by_class": {
+        "fork": 21,
+        "spoon": 21
+      },
+      "filtered_tiny_annotations": 3,
+      "images_without_objects": 1
+    },
+    "test": {
+      "images": 16,
+      "annotations_in_source": 22,
+      "labels_written": 22,
+      "by_class": {
+        "fork": 14,
+        "spoon": 8
+      },
+      "filtered_tiny_annotations": 0,
+      "images_without_objects": 3
+    }
+  },
+  "warning": "Review polygons visually, especially overlapping cutlery. Filtering tiny artifacts does not fix incorrect class labels or masks."
+}

@@ -1,0 +1,77 @@
+{
+  "original_zip": "RealRealJJINChoijong.v1i.coco-segmentation.zip",
+  "source_resolution": "432x432 (Roboflow resize)",
+  "total_original_annotations": 4331,
+  "total_kept_labels": 2806,
+  "total_excluded": 1527,
+  "total_fork_mask_splits": 2,
+  "class_mapping_coco_to_yolo": {
+    "1": "6=bottle",
+    "2": "3=cup",
+    "3": "5=fork",
+    "4": "2=plate",
+    "5": "0=rice_bowl",
+    "6": "1=soup_bowl",
+    "7": "4=spoon"
+  },
+  "splits": {
+    "train": {
+      "images": 583,
+      "original_annotations": 3118,
+      "kept_annotations": 2012,
+      "removed_tiny": 1108,
+      "classes": {
+        "fork": 532,
+        "rice_bowl": 259,
+        "spoon": 446,
+        "plate": 243,
+        "soup_bowl": 338,
+        "bottle": 120,
+        "cup": 74
+      },
+      "empty_or_background_images": 15,
+      "max_labels_per_image": 13
+    },
+    "val": {
+      "images": 167,
+      "original_annotations": 876,
+      "kept_annotations": 533,
+      "removed_tiny": 343,
+      "classes": {
+        "plate": 64,
+        "soup_bowl": 81,
+        "bottle": 28,
+        "fork": 157,
+        "rice_bowl": 63,
+        "spoon": 121,
+        "cup": 19
+      },
+      "empty_or_background_images": 5,
+      "max_labels_per_image": 11
+    },
+    "test": {
+      "images": 83,
+      "original_annotations": 337,
+      "kept_annotations": 261,
+      "removed_tiny": 76,
+      "classes": {
+        "soup_bowl": 42,
+        "rice_bowl": 43,
+        "plate": 30,
+        "bottle": 14,
+        "spoon": 55,
+        "fork": 65,
+        "cup": 12
+      },
+      "empty_or_background_images": 2,
+      "max_labels_per_image": 12
+    }
+  },
+  "limitations": [
+    "Small masks below 100 pixels are excluded; review exclusions before any critical training use.",
+    "YOLO polygons cannot represent multiple disconnected pieces or holes exactly; contours approximated.",
+    "The same capture sessions are heavily mixed across train/validation/test; metrics may be optimistic.",
+    "Class semantics (rice vs soup bowl) cannot be automatically validated from shape alone.",
+    "Large nested masks are not automatically deduplicated: two nested bowls can be genuine separate physical objects."
+  ]
+}

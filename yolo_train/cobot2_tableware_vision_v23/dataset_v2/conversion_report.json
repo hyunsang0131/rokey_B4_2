@@ -1,0 +1,584 @@
+{
+  "source_zip": "/mnt/data/soup_rice separated.v1i.coco-segmentation.zip",
+  "target_dataset": "/mnt/data/_working_tableware_v2/dataset_v2",
+  "target_names": [
+    "rice_bowl",
+    "soup_bowl",
+    "plate",
+    "cup",
+    "spoon",
+    "fork"
+  ],
+  "min_mask_pixels": 32,
+  "splits": {
+    "train": {
+      "counts": {
+        "rice_bowl": 156,
+        "soup_bowl": 132,
+        "plate": 125,
+        "cup": 78,
+        "spoon": 177,
+        "fork": 172,
+        "images": 358,
+        "excluded_tiny_mask": 130,
+        "empty_images": 8,
+        "multipart_tiny_specks": 2
+      },
+      "sample_issues": [
+        {
+          "image": "tableware_20261127_121551_766279_0302_jpg.rf.dea7a561ca6b0f141082cf4ce85d02ad.jpg",
+          "ann_id": 44,
+          "class": "plate",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_121551_766279_0302_jpg.rf.dea7a561ca6b0f141082cf4ce85d02ad.jpg",
+          "ann_id": 45,
+          "class": "plate",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_121551_766279_0302_jpg.rf.dea7a561ca6b0f141082cf4ce85d02ad.jpg",
+          "ann_id": 46,
+          "class": "plate",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123220_539827_0448_jpg.rf.e70ac2610d7f882b2f3b2c88b3908749.jpg",
+          "ann_id": 58,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 9
+        },
+        {
+          "image": "tableware_20261127_123220_539827_0448_jpg.rf.e70ac2610d7f882b2f3b2c88b3908749.jpg",
+          "ann_id": 59,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123220_539827_0448_jpg.rf.e70ac2610d7f882b2f3b2c88b3908749.jpg",
+          "ann_id": 60,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_121633_319496_0311_jpg.rf.dd19005595c53a395d70a030258b517d.jpg",
+          "ann_id": 106,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_121633_319496_0311_jpg.rf.dd19005595c53a395d70a030258b517d.jpg",
+          "ann_id": 107,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_121633_319496_0311_jpg.rf.dd19005595c53a395d70a030258b517d.jpg",
+          "ann_id": 108,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 6
+        },
+        {
+          "image": "tableware_20261127_121633_319496_0311_jpg.rf.dd19005595c53a395d70a030258b517d.jpg",
+          "ann_id": 109,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 8
+        },
+        {
+          "image": "tableware_20261127_121633_319496_0311_jpg.rf.dd19005595c53a395d70a030258b517d.jpg",
+          "ann_id": 110,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_121633_319496_0311_jpg.rf.dd19005595c53a395d70a030258b517d.jpg",
+          "ann_id": 111,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_121633_319496_0311_jpg.rf.dd19005595c53a395d70a030258b517d.jpg",
+          "ann_id": 112,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 3
+        },
+        {
+          "image": "tableware_20261127_121156_685010_0252_jpg.rf.5998a3c5db29b7e341e7cbf26f8377b8.jpg",
+          "ann_id": 174,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 3
+        },
+        {
+          "image": "tableware_20261127_121156_685010_0252_jpg.rf.5998a3c5db29b7e341e7cbf26f8377b8.jpg",
+          "ann_id": 175,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 7
+        },
+        {
+          "image": "tableware_20261127_121156_685010_0252_jpg.rf.5998a3c5db29b7e341e7cbf26f8377b8.jpg",
+          "ann_id": 176,
+          "class": "soup_bowl",
+          "issue": "multipart_tiny_specks"
+        },
+        {
+          "image": "tableware_20261127_121203_562865_0255_jpg.rf.1772aef362ce132cc5e1625845dc3fe2.jpg",
+          "ann_id": 193,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_121203_562865_0255_jpg.rf.1772aef362ce132cc5e1625845dc3fe2.jpg",
+          "ann_id": 194,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123253_054512_0460_jpg.rf.13d07c8e54edd12e977beed04dc35ec5.jpg",
+          "ann_id": 236,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123253_054512_0460_jpg.rf.13d07c8e54edd12e977beed04dc35ec5.jpg",
+          "ann_id": 237,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123253_054512_0460_jpg.rf.13d07c8e54edd12e977beed04dc35ec5.jpg",
+          "ann_id": 238,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123253_054512_0460_jpg.rf.13d07c8e54edd12e977beed04dc35ec5.jpg",
+          "ann_id": 239,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123253_054512_0460_jpg.rf.13d07c8e54edd12e977beed04dc35ec5.jpg",
+          "ann_id": 240,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 3
+        },
+        {
+          "image": "tableware_20261127_122819_650769_0375_jpg.rf.c8df9dc8fc10dd43384b72b23338b8da.jpg",
+          "ann_id": 269,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123338_455191_0477_jpg.rf.4039346c90db022b33c2cc1e39adf01d.jpg",
+          "ann_id": 346,
+          "class": "plate",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123338_455191_0477_jpg.rf.4039346c90db022b33c2cc1e39adf01d.jpg",
+          "ann_id": 347,
+          "class": "plate",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123259_720072_0463_jpg.rf.2a75cd1b29c91097dc39e6e65c609a17.jpg",
+          "ann_id": 353,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123259_720072_0463_jpg.rf.2a75cd1b29c91097dc39e6e65c609a17.jpg",
+          "ann_id": 354,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123259_720072_0463_jpg.rf.2a75cd1b29c91097dc39e6e65c609a17.jpg",
+          "ann_id": 355,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123209_932167_0443_jpg.rf.1e02fc0054ed77568fb1993f50434094.jpg",
+          "ann_id": 359,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 6
+        },
+        {
+          "image": "tableware_20261127_123209_932167_0443_jpg.rf.1e02fc0054ed77568fb1993f50434094.jpg",
+          "ann_id": 360,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123209_932167_0443_jpg.rf.1e02fc0054ed77568fb1993f50434094.jpg",
+          "ann_id": 361,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123209_932167_0443_jpg.rf.1e02fc0054ed77568fb1993f50434094.jpg",
+          "ann_id": 362,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123018_366278_0413_jpg.rf.2f791056ede44fe3bff97950c5a80a4a.jpg",
+          "ann_id": 385,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123428_562102_0497_jpg.rf.26735278e42622cc06743d4fd1f231cc.jpg",
+          "ann_id": 501,
+          "class": "fork",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123428_562102_0497_jpg.rf.26735278e42622cc06743d4fd1f231cc.jpg",
+          "ann_id": 502,
+          "class": "fork",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123230_935338_0452_jpg.rf.7b5aae2e123f4a72d90edec3dc0ab89e.jpg",
+          "ann_id": 504,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123230_935338_0452_jpg.rf.7b5aae2e123f4a72d90edec3dc0ab89e.jpg",
+          "ann_id": 505,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123230_935338_0452_jpg.rf.7b5aae2e123f4a72d90edec3dc0ab89e.jpg",
+          "ann_id": 506,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_123230_935338_0452_jpg.rf.7b5aae2e123f4a72d90edec3dc0ab89e.jpg",
+          "ann_id": 507,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 22
+        }
+      ]
+    },
+    "val": {
+      "counts": {
+        "rice_bowl": 45,
+        "images": 103,
+        "spoon": 48,
+        "plate": 30,
+        "fork": 40,
+        "soup_bowl": 26,
+        "cup": 21,
+        "excluded_tiny_mask": 6,
+        "multipart_tiny_specks": 1,
+        "empty_images": 1
+      },
+      "sample_issues": [
+        {
+          "image": "tableware_20261127_123224_336547_0449_jpg.rf.d452df39918b000280b2afdb44bda6b7.jpg",
+          "ann_id": 16,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 3
+        },
+        {
+          "image": "tableware_20261127_123224_336547_0449_jpg.rf.d452df39918b000280b2afdb44bda6b7.jpg",
+          "ann_id": 17,
+          "class": "soup_bowl",
+          "issue": "multipart_tiny_specks"
+        },
+        {
+          "image": "tableware_20261127_123109_855955_0429_jpg.rf.5b4c3fe2ec1e08f90e8a33ff1ef6493f.jpg",
+          "ann_id": 30,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_123129_557501_0434_jpg.rf.f2645ff57d5b5dff34a0a1e7a51f9387.jpg",
+          "ann_id": 157,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 3
+        },
+        {
+          "image": "tableware_20261127_123129_557501_0434_jpg.rf.f2645ff57d5b5dff34a0a1e7a51f9387.jpg",
+          "ann_id": 158,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_123129_557501_0434_jpg.rf.f2645ff57d5b5dff34a0a1e7a51f9387.jpg",
+          "ann_id": 159,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 11
+        },
+        {
+          "image": "tableware_20261127_121546_841479_0301_jpg.rf.9cbc924fbf9145e96b7d09bfdeabc663.jpg",
+          "ann_id": 182,
+          "class": "plate",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        }
+      ]
+    },
+    "test": {
+      "counts": {
+        "fork": 22,
+        "images": 51,
+        "rice_bowl": 26,
+        "soup_bowl": 19,
+        "plate": 20,
+        "cup": 14,
+        "spoon": 22,
+        "empty_images": 1,
+        "excluded_tiny_mask": 26
+      },
+      "sample_issues": [
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 66,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 67,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 68,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 24
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 69,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 71,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 72,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 73,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 74,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 75,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 1
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 76,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 77,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 78,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 10
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 79,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 11
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 80,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 5
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 81,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 5
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 82,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 5
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 83,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 3
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 84,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 3
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 85,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 4
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 86,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 87,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 88,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 7
+        },
+        {
+          "image": "tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg",
+          "ann_id": 89,
+          "class": "spoon",
+          "issue": "tiny_mask",
+          "mask_pixels": 5
+        },
+        {
+          "image": "tableware_20261127_123244_581510_0457_jpg.rf.21ef608feb9f85f076d8b5fcc4b03b56.jpg",
+          "ann_id": 118,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 7
+        },
+        {
+          "image": "tableware_20261127_123244_581510_0457_jpg.rf.21ef608feb9f85f076d8b5fcc4b03b56.jpg",
+          "ann_id": 119,
+          "class": "soup_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 10
+        },
+        {
+          "image": "tableware_20261127_123117_084514_0432_jpg.rf.b82148d523b917ebb625edd3e822eb5b.jpg",
+          "ann_id": 131,
+          "class": "rice_bowl",
+          "issue": "tiny_mask",
+          "mask_pixels": 2
+        }
+      ]
+    }
+  },
+  "warnings": [],
+  "totals": {
+    "rice_bowl": 227,
+    "soup_bowl": 177,
+    "plate": 175,
+    "cup": 113,
+    "spoon": 247,
+    "fork": 234,
+    "images": 512,
+    "excluded_tiny_mask": 162,
+    "empty_images": 10,
+    "multipart_tiny_specks": 3
+  }
+}

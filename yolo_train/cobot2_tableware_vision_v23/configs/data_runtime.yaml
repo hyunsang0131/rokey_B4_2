@@ -1,0 +1,13 @@
+train: images/train
+val: images/val
+test: images/test
+nc: 7
+names:
+  0: rice_bowl
+  1: soup_bowl
+  2: plate
+  3: cup
+  4: spoon
+  5: fork
+  6: bottle
+path: /yolo_train/cobot2_tableware_vision_v23/dataset_v4

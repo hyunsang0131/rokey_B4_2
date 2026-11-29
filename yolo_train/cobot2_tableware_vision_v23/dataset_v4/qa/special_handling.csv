@@ -1,0 +1,28 @@
+split,image,annotation_id,action,pixel_areas,reason
+train,tableware_20261129_105511_808717_0311_jpg.rf.4c1afd3da8fa0bb9c2e4d45f7ea8cbfa.jpg,58,kept largest connected component,"[1197, 2]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105511_808717_0311_jpg.rf.4c1afd3da8fa0bb9c2e4d45f7ea8cbfa.jpg,60,kept largest connected component,"[6314, 1]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_103926_057565_0003_jpg.rf.2f5c7ce73dd9169814fe6a13ae7df32b.jpg,86,kept largest connected component,"[23671, 1]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261127_121156_685010_0252_jpg.rf.153bf3d8f1dbd249d45431d6bf40f181.jpg,333,kept largest connected component,"[3414, 5, 1]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105734_253621_0399_jpg.rf.220548f26d8f67381b01538540eb51c0.jpg,433,kept largest connected component,"[16885, 1]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105547_238391_0334_jpg.rf.42781561ba3e250d55a4a4d89811a79c.jpg,579,kept largest connected component,"[1770, 2]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105718_651320_0390_jpg.rf.b348c074cc38370f848234e97ec3830b.jpg,1027,kept largest connected component,"[629, 10]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105647_863889_0366_jpg.rf.9dd6a634687ff81f40b1f378e1e6e313.jpg,1357,kept largest connected component,"[9231, 3]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105627_889760_0356_jpg.rf.2b9ea213d1f28ce634763434a9659dbf.jpg,1417,kept largest connected component,"[15240, 8]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105718_443958_0389_jpg.rf.09131aff3969b0b024d4e5364b955ac1.jpg,1476,kept largest connected component,"[627, 12]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105648_074838_0367_jpg.rf.60b9013290779d3696bd6a0ede6dc20b.jpg,1954,kept largest connected component,"[9199, 3]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105730_120688_0398_jpg.rf.fd85a172dba09c8a84b93daeb58fe3f2.jpg,1985,kept largest connected component,"[118, 10]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105653_085228_0370_jpg.rf.0ef379e1c1894cbec6392a922c0c3a33.jpg,2155,kept largest connected component,"[9144, 2]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_110018_288113_0426_jpg.rf.9f9454c05b4c4992533febda6d794b5c.jpg,2259,kept largest connected component,"[24619, 1]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105628_084951_0357_jpg.rf.14ec042fc0ba62ec1b3442d6979de9f0.jpg,2296,kept largest connected component,"[170, 5]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_110034_997975_0435_jpg.rf.2dcaf57a1baaff2b35a3a3938a3d7b39.jpg,2444,kept largest connected component,"[22077, 4]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105531_404628_0326_jpg.rf.16f2322e753697684be68b83401071df.jpg,2631,kept largest connected component,"[7447, 1]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105435_739580_0299_jpg.rf.74ce33f92b99d681ee43d5383acb6c61.jpg,2779,split into 2 fork masks,"[1003, 687]",visually verified two separate forks in one RLE mask
+train,tableware_20261129_110002_088186_0415_jpg.rf.7c4951cfeac7897577731b91145e8f8b.jpg,2985,kept largest connected component,"[807, 11]",YOLO single-polygon instance; secondary disconnected fragments
+train,tableware_20261129_105435_453049_0298_jpg.rf.8d9608a4ad266676db5892ebe454e712.jpg,3091,split into 2 fork masks,"[1001, 681]",visually verified two separate forks in one RLE mask
+val,tableware_20261129_105431_159989_0296_jpg.rf.0b636c55ca5e50692913655ba4370c10.jpg,27,kept largest connected component,"[1790, 1]",YOLO single-polygon instance; secondary disconnected fragments
+val,tableware_20261129_105721_355764_0392_jpg.rf.d53851c34bbacfc3083e92ac75c89a79.jpg,168,kept largest connected component,"[5083, 8]",YOLO single-polygon instance; secondary disconnected fragments
+val,tableware_20261129_105716_397437_0388_jpg.rf.8eedea01e260cf07208f14db7b919f1b.jpg,460,kept largest connected component,"[117, 4]",YOLO single-polygon instance; secondary disconnected fragments
+val,tableware_20261129_104030_043019_0025_jpg.rf.112c8705b0d4b7e9fcd17a2430c83aa6.jpg,664,kept largest connected component,"[23621, 6]",YOLO single-polygon instance; secondary disconnected fragments
+val,tableware_20261129_105721_136745_0391_jpg.rf.3fb35da1496577514cca6559d5d836e3.jpg,795,kept largest connected component,"[4240, 1]",YOLO single-polygon instance; secondary disconnected fragments
+test,tableware_20261129_105951_861652_0410_jpg.rf.806ee84fb10ffcd5ac2047c93d4b231b.jpg,28,kept largest connected component,"[24360, 8]",YOLO single-polygon instance; secondary disconnected fragments
+test,tableware_20261128_155419_822220_0090_jpg.rf.7082733fb055e2b803fc6b3dca309f6e.jpg,177,kept largest connected component,"[6232, 1]",YOLO single-polygon instance; secondary disconnected fragments

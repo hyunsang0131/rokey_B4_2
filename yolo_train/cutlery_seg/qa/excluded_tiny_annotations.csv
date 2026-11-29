@@ -1,0 +1,7 @@
+split,filename,annotation_id,class,bbox_x,bbox_y,bbox_width,bbox_height,bbox_area_px2,action,reason
+train,cutlery_20261126_150342_813283_0034_jpg.rf.6b7cf2a9e373ce165cb3de98f2c98089.jpg,22,spoon,160.65,298.2,2.7,1.8,4.86,excluded_from_training,bbox area < 25 px^2
+train,cutlery_20261126_151816_071281_0114_jpg.rf.cced7789edbf8cea8d7cda41505c824a.jpg,37,spoon,137.03,259.8,1.69,1.8,3.042,excluded_from_training,bbox area < 25 px^2
+train,cutlery_20261126_150520_580778_0047_jpg.rf.7a410cdba0d201e82c4425ee4d62e454.jpg,102,fork,154.24,82.8,1.69,5.4,9.126,excluded_from_training,bbox area < 25 px^2
+val,cutlery_20261126_150238_955812_0028_jpg.rf.7e680684fb4c097f9244dccc7b10370b.jpg,4,spoon,186.64,297,1.35,1.8,2.43,excluded_from_training,bbox area < 25 px^2
+val,cutlery_20261126_150238_955812_0028_jpg.rf.7e680684fb4c097f9244dccc7b10370b.jpg,5,spoon,182.25,294,3.38,2.4,8.112,excluded_from_training,bbox area < 25 px^2
+val,cutlery_20261126_150238_955812_0028_jpg.rf.7e680684fb4c097f9244dccc7b10370b.jpg,6,spoon,180.23,290.4,2.02,1.2,2.424,excluded_from_training,bbox area < 25 px^2
