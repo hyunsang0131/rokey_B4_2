@@ -37,7 +37,7 @@ items:                               # 지지면 위 손끝 높이 mm, RG2 open_
   soup_bowl: {grasp_z: 47.0, place_z: 47.0, open_width: 1000, rim: {radius_mm: 69.5, shelf_grip_radius_mm: 65, height_mm: 56, depth_mm: 24, thickness_mm: 3, inner_depth_mm: 50}}   # 11-29 실측 높이 56·안쪽 깊이 50·지름 139. depth 는 보정(손끝 지지면 위 32)이 같도록 23→24 (칸 중앙 재시험 dz 0 확인). 선반 잡는 반경 70→65: 1~3단·칸 중앙 재시험 모두 y −5
   side_dish_bowl: {grasp_z: 30.0, place_z: 32.0, open_width: 1000}
   side_dish: {grasp_z: 30.0, place_z: 32.0, open_width: 1000}
-  plate:    {grasp_z: 14.0, place_z: 14.0, open_width: 600, rim: {radius_mm: 114, shelf_grip_radius_mm: 115, height_mm: 22, depth_mm: 17, thickness_mm: 3, inner_depth_mm: 18}}      # 11-29 실측 높이 22·안쪽 깊이 18·지름 228. depth 는 보정(손끝 지지면 위 5)이 같도록 15→17
+  plate:    {grasp_z: 14.0, place_z: 14.0, open_width: 600, pre_lift: 160.0, slow_place: true, rim: {radius_mm: 114, shelf_grip_radius_mm: 115, height_mm: 22, depth_mm: 17, thickness_mm: 3, inner_depth_mm: 18}}      # 11-29 실측 높이 22·안쪽 깊이 18·지름 228. depth 는 보정(손끝 지지면 위 5)이 같도록 15→17. 테두리 한쪽만 잡아 약 20° 기울고 반대쪽 끝이 ~75 mm 처짐 → pre_lift 160 (처진 끝이 지지면 위 ~85 mm. 200 은 도달 반경 706→660 이라 절충, 683), 놓을 때 마지막 하강 저속(slow_place)
   cup:      {grasp_z: 50.0, place_z: 52.0, open_width: 900}
   spoon:    {grasp_z: 2.0,  place_z: 2.0, open_width: 300}      # 11-29 선반 실물 보정 dz −4 (벌린 RG2 손끝이 올라가 닫은 기준 2 mm)
   chopsticks: {grasp_z: 8.0, place_z: 10.0, open_width: 300}

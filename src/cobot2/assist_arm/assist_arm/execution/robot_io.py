@@ -558,7 +558,10 @@ class RobotIO:
         tgt, pre = self.place_pose(item, xy, z_offset)
         v = self.speed('speed_near_human_mms') if slow else self.speed('speed_free_mms')
         self.move_approach(pre, tgt, v)
-        self.movel(tgt, self.speed('speed_final_approach_mms') if slow else v * 0.4)
+        down = self.speed('speed_final_approach_mms') if slow else v * 0.4
+        if self.item_cfg(item).get('slow_place'):      # 예: 접시는 들면 기울어 반대쪽 끝이 먼저 닿는다
+            down = min(down, self.speed('speed_final_approach_mms'))
+        self.movel(tgt, down)
         self.grip(False)
         self.movel(pre, v)
 
