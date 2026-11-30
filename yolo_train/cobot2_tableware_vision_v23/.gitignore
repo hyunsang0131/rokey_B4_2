@@ -24,3 +24,20 @@ dataset/labels/*/*
 !dataset/labels/*/.gitkeep
 configs/data_runtime.yaml
 *.cache
+
+# ===== Final merged_v2 model =====
+!/runs/merged_v2/
+/runs/merged_v2/*
+!/runs/merged_v2/weights/
+!/runs/merged_v2/args.yaml
+!/runs/merged_v2/results.csv
+!/runs/merged_v2/results.png
+
+/runs/merged_v2/weights/*
+!/runs/merged_v2/weights/best.pt
+
+# ===== Final dataset =====
+!/dataset_merged_v2/
+!/dataset_merged_v2/**
+*.cache
+

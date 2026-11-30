@@ -1,7 +1,8 @@
+path: /yolo_train/cobot2_tableware_vision_v23/dataset_merged_v2
 train: images/train
 val: images/val
 test: images/test
-nc: 7
+nc: 10
 names:
   0: rice_bowl
   1: soup_bowl
@@ -10,4 +11,6 @@ names:
   4: spoon
   5: fork
   6: bottle
-path: /yolo_train/cobot2_tableware_vision_v23/dataset_v4
+  7: magic_block
+  8: tissue
+  9: tissue_box
