@@ -1,0 +1,277 @@
+- time: '13:46:38'
+  posx:
+  - 362.35
+  - 8.18
+  - 447.26
+  - 10.17
+  - -179.39
+  - 100.93
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 418.0
+    - 22.3
+    - 1.2
+    pitch_deg: -1.6
+    length: 135.8
+    head:
+    - 350.2
+    - 25.2
+    - 3.1
+    axis:
+    - 0.999
+    - -0.044
+    - -0.028
+    stack: 단독
+    uncertain: false
+    handle_width: 15.5
+    plan:
+      where: outside
+      t_from_head: 69.1
+      tilt_deg: 0.0
+      tip:
+      - 419.2
+      - 22.2
+      - -0.5
+      tcp:
+      - 419.2
+      - 21.0
+      - 71.5
+      euler:
+      - 0.0
+      - 180.0
+      - -87.5
+      open_mm: 27.6
+    plan_top_above_support_mm: 3.9
+- time: '13:48:48'
+  point: 1
+  cls: spoon
+  target_xy:
+  - 419.2
+  - 22.2
+  actual_minus_target_mm:
+  - 0.08762164214877965
+  - 1.9980796900592206
+  err_across_toward_A_mm: -2.0
+  err_along_to_handle_end_mm: 0.0
+  finger_A_dir:
+  - -0.044
+  - -0.999
+  posx_view:
+  - 362.35
+  - 8.18
+  - 447.26
+  - 10.17
+  - -179.39
+  - 100.93
+  line:
+    head:
+    - 350.2
+    - 25.2
+    - 3.1
+    axis:
+    - 0.9986
+    - -0.0438
+    - -0.0283
+    length: 135.8
+- time: '13:49:39'
+  posx:
+  - 362.37
+  - 8.16
+  - 447.27
+  - 10.22
+  - -179.4
+  - 100.99
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 417.8
+    - 23.8
+    - 2.1
+    pitch_deg: 0.1
+    length: 136.5
+    head:
+    - 349.7
+    - 29.2
+    - 2.0
+    axis:
+    - 0.997
+    - -0.079
+    - 0.002
+    stack: 단독
+    uncertain: false
+    handle_width: 15.6
+    plan:
+      where: outside
+      t_from_head: 69.4
+      tilt_deg: 0.0
+      tip:
+      - 418.9
+      - 23.7
+      - -0.8
+      tcp:
+      - 418.8
+      - 22.4
+      - 71.2
+      euler:
+      - 0.0
+      - 180.0
+      - -85.4
+      open_mm: 27.6
+    plan_top_above_support_mm: 4.9
+- time: '13:51:06'
+  point: 1
+  cls: spoon
+  target_xy:
+  - 418.9
+  - 23.7
+  actual_minus_target_mm:
+  - 0.03974755260457558
+  - 0.49841762816131063
+  err_across_toward_A_mm: -0.5
+  err_along_to_handle_end_mm: 0.0
+  finger_A_dir:
+  - -0.079
+  - -0.997
+  posx_view:
+  - 362.37
+  - 8.16
+  - 447.27
+  - 10.22
+  - -179.4
+  - 100.99
+  line:
+    head:
+    - 349.7
+    - 29.2
+    - 2.0
+    axis:
+    - 0.9968
+    - -0.0795
+    - 0.0015
+    length: 136.5
+- time: '13:52:07'
+  posx:
+  - 362.37
+  - 8.16
+  - 447.28
+  - 10.23
+  - -179.4
+  - 101.0
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 493.0
+    - 22.0
+    - 7.2
+    pitch_deg: 2.9
+    length: 135.7
+    head:
+    - 465.7
+    - -40.0
+    - 3.8
+    axis:
+    - 0.403
+    - 0.914
+    - 0.05
+    stack: 단독
+    uncertain: false
+    handle_width: 15.2
+    plan:
+      where: outside
+      t_from_head: 69.1
+      tilt_deg: 0.0
+      tip:
+      - 493.5
+      - 23.1
+      - -0.3
+      tcp:
+      - 492.4
+      - 23.6
+      - 71.7
+      euler:
+      - 0.0
+      - 180.0
+      - 23.8
+      open_mm: 27.6
+    plan_top_above_support_mm: 10.1
+- time: '13:53:08'
+  point: 1
+  cls: spoon
+  target_xy:
+  - 493.5
+  - 23.1
+  actual_minus_target_mm:
+  - 0.0
+  - 0.0
+  err_across_toward_A_mm: 0.0
+  err_along_to_handle_end_mm: 0.0
+  finger_A_dir:
+  - -0.915
+  - 0.403
+  posx_view:
+  - 362.37
+  - 8.16
+  - 447.28
+  - 10.23
+  - -179.4
+  - 101.0
+  line:
+    head:
+    - 465.7
+    - -40.0
+    - 3.8
+    axis:
+    - 0.4025
+    - 0.914
+    - 0.0501
+    length: 135.7
+- time: '13:53:24'
+  posx:
+  - 362.36
+  - 8.17
+  - 447.26
+  - 10.19
+  - -179.39
+  - 100.96
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 418.1
+    - 51.4
+    - 5.8
+    pitch_deg: -0.4
+    length: 135.6
+    head:
+    - 472.5
+    - 91.8
+    - 6.3
+    axis:
+    - -0.803
+    - -0.596
+    - -0.007
+    stack: 단독
+    uncertain: false
+    handle_width: 15.5
+    plan:
+      where: outside
+      t_from_head: 69.0
+      tilt_deg: 0.0
+      tip:
+      - 417.1
+      - 50.7
+      - -0.7
+      tcp:
+      - 416.3
+      - 51.7
+      - 71.3
+      euler:
+      - 0.0
+      - 180.0
+      - 53.4
+      open_mm: 27.6
+    plan_top_above_support_mm: 8.6

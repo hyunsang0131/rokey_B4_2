@@ -1,0 +1,46 @@
+- time: '12:24:59'
+  posx:
+  - 347.28
+  - 7.28
+  - 247.33
+  - 0.14
+  - 170.0
+  - 0.0
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 387.4
+    - 29.6
+    - 4.6
+    pitch_deg: 1.5
+    length: 139.9
+    head:
+    - 429.0
+    - -26.6
+    - 2.8
+    axis:
+    - -0.595
+    - 0.803
+    - 0.025
+    stack: 단독
+    uncertain: false
+    handle_width: 14.3
+    plan:
+      where: outside
+      t_from_head: 71.0
+      tilt_deg: 0.0
+      tip:
+      - 386.8
+      - 30.4
+      - 2.6
+      tcp:
+      - 386.8
+      - 30.4
+      - 74.6
+      euler:
+      - 0.0
+      - 180.0
+      - -36.5
+      open_mm: 28.3
+    plan_top_above_support_mm: 7.4

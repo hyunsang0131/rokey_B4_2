@@ -1,0 +1,178 @@
+"""인식 v2 연동 (노션 '인식 v2 출력 형식 제안', 2026-11-28 Claude).
+
+은상 인식 서비스의 새 요청 접두사 `all2:` / `shelf2:` 응답(물체당 숫자 10개)을 읽고,
+선반 수저를 종류별 가상 칸(U1~U6)에 배정하고, 선반 그릇 더미를 DB 재고와 대조한다.
+ROS 를 쓰지 않는 순수 함수만 둔다 (단위 시험용).
+
+물체 한 개당 10개: [x, y, z_top, score, class_idx, fill, yaw_deg, size_mm, stack_state, uncertain]
+  - x, y, z_top 은 카메라 좌표(mm). z_top 은 윗면(그릇은 테두리 꼭대기) 점.
+  - yaw_deg 는 카메라 x축 기준 수저 '손잡이 끝 쪽' 방향 (그 밖 0).
+  - stack_state: 0 단독 · 1 다른 물체 위 · 2 다른 물체 아래 · 3 겹쳤는데 위아래 모름
+  - uncertain: 0 확실 · 1 애매
+"""
+
+import math
+
+import numpy as np
+
+V2_FIELDS = 10
+UTENSILS = ('spoon', 'fork')
+STACK_ALONE, STACK_TOP, STACK_UNDER, STACK_UNKNOWN = 0, 1, 2, 3
+
+
+def parse_v2(flat, classes, to_base):
+    """flat: 서비스 응답 float 배열. to_base(camera_xyz) → 베이스 xyz, to_base_dir(camera_dir) 는 아래 함수로.
+    반환: [{'cls','xyz','score','fill','yaw','size','stack_state','uncertain'}]. yaw 는 베이스 기준 손잡이 방향(도)."""
+    out = []
+    flat = list(flat)
+    for i in range(0, len(flat) - V2_FIELDS + 1, V2_FIELDS):
+        x, y, z, score, k, fill, yaw_cam, size, stack_state, uncertain = flat[i:i + V2_FIELDS]
+        k = int(round(k))
+        if not 0 <= k < len(classes):
+            continue
+        base = np.asarray(to_base([x, y, z]), float)
+        d = {'cls': classes[k], 'xyz': base, 'score': float(score), 'fill': float(fill),
+             'size': float(size), 'stack_state': int(round(stack_state)), 'uncertain': bool(round(uncertain))}
+        if classes[k] in UTENSILS:
+            # 카메라 xy 평면의 방향 벡터를 베이스로 옮겨 손잡이 방향 각도를 구한다 (점 두 개의 차)
+            r = math.radians(float(yaw_cam))
+            tip = np.asarray(to_base([x + 50.0 * math.cos(r), y + 50.0 * math.sin(r), z]), float)
+            v = tip[:2] - base[:2]
+            d['yaw'] = math.degrees(math.atan2(v[1], v[0])) if np.linalg.norm(v) > 1e-6 else None
+        out.append(d)
+    return out
+
+
+def grip_yaw_for_handle(handle_deg):
+    """수저 손잡이 방향(베이스, 도) → 수직 하향 그리퍼 yaw (도).
+    보관 칸 설정(orientation [0,180,0], handle_toward [0,1]): 손잡이가 +y(90°)일 때 yaw 0.
+    그리퍼는 대칭이라 180° 주기로 [−90, 90) 에 맞춘다.
+    두산 ZYZ (0, 180, c) 에서 공구 x축의 베이스 각도는 180 − c 이다(rim_pose 의 −atan2 와 같은 이유).
+    손잡이 θ 에 대해 공구 x축이 θ − 90 이어야 하므로 c ≡ 90 − θ (mod 180)."""
+    return (90.0 - float(handle_deg) + 90.0) % 180.0 - 90.0
+
+
+def utensil_grip_point(det, frac_from_handle=0.35, default_len=140.0, from_head_mm=None):
+    """인식 중심 → 집는 점. yaw 는 손잡이 끝 쪽 방향.
+    from_head_mm 이 있으면 머리 끝에서 그 거리 (11-29 실측: 무게중심, storage.utensil_shape),
+    없으면 예전 규칙(손잡이 끝에서 길이의 frac_from_handle)."""
+    xy = np.asarray(det['xyz'][:2], float)
+    yaw = det.get('yaw')
+    if yaw is None:
+        return xy
+    length = float(det.get('size') or default_len) or default_len
+    if from_head_mm is not None:
+        shift = float(from_head_mm) - 0.5 * length        # 중심에서 손잡이 쪽(+)으로
+    else:
+        shift = (0.5 - frac_from_handle) * length
+    r = math.radians(yaw)
+    return xy + shift * np.array([math.cos(r), math.sin(r)])
+
+
+def in_rect(xy, rect):
+    (x0, x1), (y0, y1) = rect
+    return min(x0, x1) <= xy[0] <= max(x0, x1) and min(y0, y1) <= xy[1] <= max(y0, y1)
+
+
+def assign_shelf_utensils(dets, holders, zone=None):
+    """선반 수저 → 종류별 가상 칸. holders: config storage.holders ({U1: {type, pos, ...}}).
+    반환 (inventory, poses, blocked, reason)
+      inventory: {칸: [종류] 또는 []}  — DB 재고로 그대로 쓴다
+      poses: {칸: det}                  — 실행기가 집을 실제 위치·방향
+      blocked: 집지 않을 수저 수 (아래에 깔림·위아래 모름·애매)
+      reason: '' 또는 'shelf_utensil_overflow'(칸보다 많음) / 'shelf_utensil_unknown_overlap'(모르는 겹침)
+    배정: 종류별로 x(로봇에서 가까운 쪽)부터 그 종류 칸 이름 순서대로. 위치가 아니라 종류 기준."""
+    slots = {}
+    for name, cfg in sorted(holders.items()):
+        slots.setdefault(cfg.get('type'), []).append(name)
+    inventory = {name: [] for name in holders}
+    poses = {}
+    blocked, reason = 0, ''
+    usable = {}
+    for d in dets:
+        if d['cls'] not in UTENSILS:
+            continue
+        if zone is not None and not in_rect(d['xyz'][:2], zone):
+            continue
+        if d.get('stack_state') in (STACK_UNDER, STACK_UNKNOWN) or d.get('uncertain'):
+            blocked += 1
+            if d.get('stack_state') == STACK_UNKNOWN:
+                reason = reason or 'shelf_utensil_unknown_overlap'
+            continue
+        usable.setdefault(d['cls'], []).append(d)
+    for cls, items in usable.items():
+        names = slots.get(cls, [])
+        items = sorted(items, key=lambda d: (float(d['xyz'][0]), float(d['xyz'][1])))
+        if len(items) > len(names):
+            reason = 'shelf_utensil_overflow'
+            items = items[:len(names)]
+        for name, d in zip(names, items):
+            inventory[name] = [cls]
+            poses[name] = d
+    return inventory, poses, blocked, reason
+
+
+def expected_stack_top_z(stack, items, heights, surface_z):
+    """DB 재고(아래→위)로 맨 위 테두리 높이(베이스 z) 계산. 모르는 조합이면 None."""
+    if not stack:
+        return None
+    try:
+        z = surface_z + float(items[stack[0]]['rim']['height_mm'])
+        for below, above in zip(stack, stack[1:]):
+            z += float(heights[above][below])
+        return z
+    except (KeyError, TypeError):
+        return None
+
+
+def check_shelf_stacks(dets, stacks, inventory, items, heights, surface_z, radius_mm=60.0, tol_mm=8.0):
+    """선반 그릇 더미 확인: 인식한 맨 위 종류·높이가 DB 와 맞는지. 반환: 어긋난 더미 설명 목록(빈 목록이면 일치)."""
+    problems = []
+    for name, cfg in stacks.items():
+        stack = list(inventory.get(name, []))
+        pos = np.asarray(cfg['pos'][:2], float)
+        near = [d for d in dets if np.linalg.norm(np.asarray(d['xyz'][:2], float) - pos) <= radius_mm
+                and d['cls'] in ('rice_bowl', 'soup_bowl', 'plate', 'bowl')]
+        top = max(near, key=lambda d: float(d['xyz'][2]), default=None)
+        if not stack:
+            if top is not None:
+                problems.append(f'{name}:not_empty')
+            continue
+        if top is None:
+            problems.append(f'{name}:missing')
+            continue
+        if top['cls'] != 'bowl' and top['cls'] != stack[-1]:
+            problems.append(f'{name}:top_{top["cls"]}_db_{stack[-1]}')
+            continue
+        z = expected_stack_top_z(stack, items, heights, surface_z)
+        if z is not None and abs(float(top['xyz'][2]) - z) > tol_mm:
+            problems.append(f'{name}:height_{float(top["xyz"][2]) - z:+.0f}mm')
+    return problems
+
+
+def needs_reobserve(dets):
+    return any(d.get('uncertain') or d.get('stack_state') == STACK_UNKNOWN for d in dets or ())
+
+
+def merge_reobserve(first, second, tol_mm=30.0):
+    """다시 보기 결과 합치기: 첫 결과에서 애매·위아래 모름인 물체를, 두 번째에서 같은 종류·가까운 위치의
+    확실한 결과로 바꾼다. 두 번째에만 있는 물체는 넣지 않는다(첫 시점 기준 유지)."""
+    out = []
+    used = set()
+    for d in first:
+        if not (d.get('uncertain') or d.get('stack_state') == STACK_UNKNOWN):
+            out.append(d)
+            continue
+        best = None
+        for j, e in enumerate(second):
+            if j in used or e['cls'] != d['cls'] or e.get('uncertain') or e.get('stack_state') == STACK_UNKNOWN:
+                continue
+            dist = float(np.linalg.norm(np.asarray(e['xyz'][:2], float) - np.asarray(d['xyz'][:2], float)))
+            if dist <= tol_mm and (best is None or dist < best[0]):
+                best = (dist, j, e)
+        if best is None:
+            out.append(d)
+        else:
+            used.add(best[1])
+            out.append(best[2])
+    return out

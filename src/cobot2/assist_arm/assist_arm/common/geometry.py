@@ -19,12 +19,33 @@ def get_robot_pose_matrix(x, y, z, rx, ry, rz):
     return T
 
 
+HANDEYE_FILE = 'T_gripper2camera_tcp174.npy'   # 2026-11-29 은상 체스보드 샘플 → TCP 174 기준 (config/*.json 참고)
+
+
 def load_gripper2cam(path=''):
+    """손눈 보정 T(TCP→카메라 광학, mm). posx 가 TCP(GripperDA_v1, 174) 자세이므로 TCP 기준이어야 한다.
+    path 가 비면 assist_arm/config/T_gripper2camera_tcp174.npy. 'robot_control' 이면 예전 파일
+    (robot_control/resource/T_gripper2camera.npy, z −233.6: TCP 174 기준과 84 mm 다름)"""
+    from ament_index_python.packages import get_package_share_directory
     if not path:
-        from ament_index_python.packages import get_package_share_directory
-        path = os.path.join(get_package_share_directory('robot_control'),
-                            'resource', 'T_gripper2camera.npy')
-    return np.load(path)
+        path = os.path.join(get_package_share_directory('assist_arm'), 'config', HANDEYE_FILE)
+    elif path == 'robot_control':
+        path = os.path.join(get_package_share_directory('robot_control'), 'resource', 'T_gripper2camera.npy')
+    return np.load(os.path.expanduser(path))
+
+
+def rim_plane_xy(camera_coords, gripper2cam, robot_pos, plane_z):
+    """상자 중심 광선을 베이스 높이 plane_z 에서 자른 점 (x, y).
+    v1 인식(all:)은 그릇 상자 중심 픽셀에서 안쪽 바닥 깊이를 읽는다. 비스듬히 본 그릇의 상자 중심은
+    테두리 꼭대기 원의 중심에 가까우므로, 바닥 깊이까지 연장하면 카메라에서 먼 그릇일수록 바깥으로 밀린다
+    (2026-11-29 실측: 밥그릇 14~28 mm → 이 보정 뒤 1~5 mm)."""
+    base2cam = get_robot_pose_matrix(*robot_pos[:6]) @ gripper2cam
+    origin = base2cam[:3, 3]
+    point = (base2cam @ np.append(np.array(camera_coords, dtype=float), 1))[:3]
+    dz = point[2] - origin[2]
+    if abs(dz) < 1e-6:
+        return point[:2]
+    return (origin + (float(plane_z) - origin[2]) / dz * (point - origin))[:2]
 
 
 def transform_to_base(camera_coords, gripper2cam, robot_pos):

@@ -1,0 +1,73 @@
+- time: '11:18:00'
+  posx:
+  - 347.28
+  - 7.28
+  - 247.34
+  - 0.14
+  - 170.0
+  - 0.0
+  objects:
+  - n: 1
+    cls: fork
+    center:
+    - 436.2
+    - 31.3
+    - 2.0
+    pitch_deg: 0.9
+    length: 135.9
+    head:
+    - 467.1
+    - 91.8
+    - 0.9
+    axis:
+    - -0.455
+    - -0.89
+    - 0.016
+    stack: 단독
+    uncertain: false
+    handle_width: 15.8
+    plan:
+      where: outside
+      t_from_head: 75.2
+      tilt_deg: 0.0
+      tip:
+      - 432.9
+      - 24.9
+      - 0.2
+      tcp:
+      - 432.9
+      - 24.9
+      - 72.2
+      euler:
+      - 0.0
+      - 180.0
+      - 27.1
+      open_mm: 29.8
+    plan_top_above_support_mm: 5.0
+- time: '11:19:19'
+  grasp: 1
+  cls: fork
+  where: outside
+  tilt_deg: 0.0
+  pitch_deg: 0.9
+  tcp:
+  - 432.9
+  - 24.9
+  - 72.2
+  - 0.0
+  - 180.0
+  - 27.1
+  result: y
+- time: '11:20:08'
+  place:
+  - U3
+  cls: fork
+  level_deg: 0.9
+  tcp:
+  - 190.0
+  - -566.4
+  - 63.2
+  - 90.0
+  - 179.1
+  - 90.0
+  result: y

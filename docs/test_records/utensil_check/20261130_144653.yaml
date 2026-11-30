@@ -1,0 +1,368 @@
+- time: '14:47:17'
+  posx:
+  - 366.72
+  - 79.19
+  - 447.26
+  - 100.5
+  - 179.18
+  - -78.74
+  objects:
+  - n: 1
+    cls: fork
+    center:
+    - 262.8
+    - 19.3
+    - 0.1
+    pitch_deg: -1.4
+    length: 137.4
+    head:
+    - 290.2
+    - 82.4
+    - 1.8
+    axis:
+    - -0.398
+    - -0.917
+    - -0.025
+    stack: 단독
+    uncertain: false
+    handle_width: 16.7
+    plan:
+      where: outside
+      t_from_head: 75.8
+      tilt_deg: 0.0
+      tip:
+      - 260.0
+      - 12.8
+      - -0.6
+      tcp:
+      - 258.8
+      - 13.3
+      - 71.4
+      euler:
+      - 0.0
+      - 180.0
+      - 21.6
+      open_mm: 27.6
+    plan_top_above_support_mm: 2.8
+- time: '14:47:28'
+  posx:
+  - 366.72
+  - 79.18
+  - 447.22
+  - 100.94
+  - 179.18
+  - -78.3
+  objects:
+  - n: 1
+    cls: fork
+    center:
+    - 260.5
+    - 20.6
+    - 0.1
+    pitch_deg: -0.6
+    length: 137.5
+    head:
+    - 287.6
+    - 83.7
+    - 0.8
+    axis:
+    - -0.395
+    - -0.919
+    - -0.01
+    stack: 단독
+    uncertain: false
+    handle_width: 16.8
+    plan:
+      where: outside
+      t_from_head: 75.9
+      tilt_deg: 0.0
+      tip:
+      - 257.7
+      - 14.0
+      - -0.7
+      tcp:
+      - 256.5
+      - 14.5
+      - 71.3
+      euler:
+      - 0.0
+      - 180.0
+      - 21.4
+      open_mm: 27.6
+    plan_top_above_support_mm: 2.8
+- time: '14:47:33'
+  posx:
+  - 366.72
+  - 79.18
+  - 447.22
+  - 100.92
+  - 179.18
+  - -78.32
+  objects:
+  - n: 1
+    cls: fork
+    center:
+    - 261.1
+    - 20.2
+    - 0.5
+    pitch_deg: -1.4
+    length: 137.6
+    head:
+    - 288.9
+    - 83.1
+    - 2.2
+    axis:
+    - -0.405
+    - -0.914
+    - -0.024
+    stack: 단독
+    uncertain: false
+    handle_width: 16.9
+    plan:
+      where: outside
+      t_from_head: 75.9
+      tilt_deg: 0.0
+      tip:
+      - 258.2
+      - 13.7
+      - -0.6
+      tcp:
+      - 257.0
+      - 14.2
+      - 71.4
+      euler:
+      - 0.0
+      - 180.0
+      - 21.5
+      open_mm: 27.6
+    plan_top_above_support_mm: 3.1
+- time: '14:49:14'
+  grasp: 1
+  cls: fork
+  where: outside
+  tilt_deg: 0.0
+  pitch_deg: -1.4
+  tcp:
+  - 257.0
+  - 14.2
+  - 71.4
+  - 0.0
+  - 180.0
+  - 21.5
+  tip:
+  - 258.2
+  - 13.7
+  - -0.6
+  flat: true
+  open_mm: 27.6
+  adjust:
+    dz_mm: 0.0
+    dyaw_deg: 0.0
+    handle_heading_deg: -113.9
+    dxy_base_mm:
+    - 0.9
+    - -0.4
+    across_toward_A_mm: -1.0
+    along_to_handle_end_mm: -0.0
+    finger_A_dir:
+    - -0.93
+    - 0.367
+    tip_after_z: -0.6
+  result: ''
+- time: '14:50:06'
+  place:
+  - U2
+  cls: fork
+  level_deg: 1.4
+  tcp:
+  - 138.8
+  - -564.2
+  - 63.2
+  - -90.0
+  - 178.6
+  - -90.0
+  result: ''
+- time: '14:50:16'
+  posx:
+  - 366.74
+  - 79.18
+  - 447.24
+  - 100.63
+  - 179.18
+  - -78.61
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 492.1
+    - -7.3
+    - 4.5
+    pitch_deg: -2.7
+    length: 138.2
+    head:
+    - 519.9
+    - 55.9
+    - 7.8
+    axis:
+    - -0.402
+    - -0.914
+    - -0.047
+    stack: 단독
+    uncertain: false
+    handle_width: 15.6
+    plan:
+      where: outside
+      t_from_head: 70.2
+      tilt_deg: 0.0
+      tip:
+      - 491.7
+      - -8.3
+      - -0.3
+      tcp:
+      - 490.5
+      - -7.8
+      - 71.7
+      euler:
+      - 0.0
+      - 180.0
+      - 23.9
+      open_mm: 27.6
+    plan_top_above_support_mm: 7.3
+- time: '14:50:21'
+  posx:
+  - 366.73
+  - 79.18
+  - 447.22
+  - 100.98
+  - 179.18
+  - -78.26
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 492.0
+    - -7.1
+    - 4.4
+    pitch_deg: -2.2
+    length: 138.3
+    head:
+    - 518.9
+    - 56.6
+    - 7.1
+    axis:
+    - -0.388
+    - -0.921
+    - -0.039
+    stack: 단독
+    uncertain: false
+    handle_width: 15.4
+    plan:
+      where: outside
+      t_from_head: 70.3
+      tilt_deg: 0.0
+      tip:
+      - 491.6
+      - -8.1
+      - -0.4
+      tcp:
+      - 490.5
+      - -7.6
+      - 71.6
+      euler:
+      - 0.0
+      - 180.0
+      - 24.0
+      open_mm: 27.6
+    plan_top_above_support_mm: 7.1
+- time: '14:50:26'
+  posx:
+  - 366.72
+  - 79.18
+  - 447.22
+  - 100.96
+  - 179.18
+  - -78.28
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 491.0
+    - -6.8
+    - 4.5
+    pitch_deg: -1.2
+    length: 138.2
+    head:
+    - 519.0
+    - 56.3
+    - 6.0
+    axis:
+    - -0.406
+    - -0.913
+    - -0.022
+    stack: 단독
+    uncertain: false
+    handle_width: 15.5
+    plan:
+      where: outside
+      t_from_head: 70.2
+      tilt_deg: 0.0
+      tip:
+      - 490.5
+      - -7.8
+      - -0.6
+      tcp:
+      - 489.4
+      - -7.3
+      - 71.4
+      euler:
+      - 0.0
+      - 180.0
+      - 24.1
+      open_mm: 27.6
+    plan_top_above_support_mm: 7.3
+- time: '14:51:46'
+  grasp: 1
+  cls: spoon
+  where: outside
+  tilt_deg: 0.0
+  pitch_deg: -1.3
+  tcp:
+  - 489.4
+  - -7.3
+  - 71.4
+  - 0.0
+  - 180.0
+  - 24.1
+  tip:
+  - 490.5
+  - -7.8
+  - -0.6
+  flat: true
+  open_mm: 27.6
+  adjust:
+    dz_mm: 0.0
+    dyaw_deg: -0.5
+    handle_heading_deg: -114.0
+    dxy_base_mm:
+    - 0.0
+    - 0.0
+    across_toward_A_mm: 0.0
+    along_to_handle_end_mm: 0.0
+    finger_A_dir:
+    - -0.913
+    - 0.409
+    tip_after_z: -0.6
+  result: ''
+- time: '14:52:40'
+  place:
+  - U3
+  cls: spoon
+  level_deg: 1.3
+  tcp:
+  - 188.8
+  - -558.6
+  - 63.2
+  - -90.0
+  - 178.7
+  - -90.0
+  result: ''

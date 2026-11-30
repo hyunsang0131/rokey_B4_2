@@ -1,0 +1,144 @@
+- time: '11:28:07'
+  posx:
+  - 347.29
+  - 7.28
+  - 247.34
+  - 0.14
+  - 170.0
+  - 0.0
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 485.2
+    - 54.8
+    - 2.8
+    pitch_deg: -0.0
+    length: 142.1
+    head:
+    - 539.9
+    - 100.2
+    - 2.8
+    axis:
+    - -0.77
+    - -0.639
+    - -0.0
+    stack: 단독
+    uncertain: false
+    handle_width: 15.6
+    plan:
+      where: outside
+      t_from_head: 74.0
+      tilt_deg: 0.0
+      tip:
+      - 483.0
+      - 53.0
+      - 0.8
+      tcp:
+      - 483.0
+      - 53.0
+      - 72.8
+      euler:
+      - 0.0
+      - 180.0
+      - 50.3
+      open_mm: 29.6
+    plan_top_above_support_mm: 5.6
+- time: '11:29:30'
+  point: 1
+  cls: spoon
+  target_xy:
+  - 483.0
+  - 53.0
+  actual_minus_target_mm:
+  - 0.0
+  - 0.0
+  posx_view:
+  - 347.29
+  - 7.28
+  - 247.34
+  - 0.14
+  - 170.0
+  - 0.0
+  line:
+    head:
+    - 539.9
+    - 100.2
+    - 2.8
+    axis:
+    - -0.7696
+    - -0.6386
+    - -0.0001
+    length: 142.1
+- time: '11:29:40'
+  posx:
+  - 347.28
+  - 7.27
+  - 247.33
+  - 0.14
+  - 170.0
+  - 0.0
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 485.8
+    - 54.1
+    - 2.8
+    pitch_deg: -0.1
+    length: 142.1
+    head:
+    - 540.3
+    - 99.7
+    - 2.9
+    axis:
+    - -0.767
+    - -0.642
+    - -0.001
+    stack: 단독
+    uncertain: false
+    handle_width: 15.5
+    plan:
+      where: outside
+      t_from_head: 73.9
+      tilt_deg: 0.0
+      tip:
+      - 483.6
+      - 52.2
+      - 0.8
+      tcp:
+      - 483.6
+      - 52.2
+      - 72.8
+      euler:
+      - 0.0
+      - 180.0
+      - 50.1
+      open_mm: 29.5
+    plan_top_above_support_mm: 5.6
+- time: '11:30:48'
+  point: 1
+  cls: spoon
+  target_xy:
+  - 483.6
+  - 52.2
+  actual_minus_target_mm:
+  - -2.0
+  - 0.0
+  posx_view:
+  - 347.28
+  - 7.27
+  - 247.33
+  - 0.14
+  - 170.0
+  - 0.0
+  line:
+    head:
+    - 540.3
+    - 99.7
+    - 2.9
+    axis:
+    - -0.7671
+    - -0.6415
+    - -0.0014
+    length: 142.1

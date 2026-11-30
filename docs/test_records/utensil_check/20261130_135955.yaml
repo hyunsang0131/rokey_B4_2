@@ -1,0 +1,232 @@
+- time: '14:00:35'
+  posx:
+  - 362.35
+  - 8.19
+  - 447.29
+  - 10.26
+  - -179.4
+  - 101.03
+  objects:
+  - n: 1
+    cls: soup_bowl
+    xyz:
+    - 462.5
+    - 143.9
+    - 2.5
+    grasp_tcp:
+    - 396.1
+    - 123.3
+    - 101.2
+    - 0.0
+    - 180.0
+    - 162.7
+    open_mm: 20.2
+- time: '14:02:10'
+  grasp: 1
+  cls: soup_bowl
+  tcp:
+  - 396.1
+  - 123.3
+  - 101.2
+  - 0.0
+  - 180.0
+  - 162.7
+  open_mm: 20.2
+  result: ''
+- time: '14:03:08'
+  place:
+  - stack_A
+  - '1'
+  cls: soup_bowl
+  tcp:
+  - 63.6
+  - -420.7
+  - 119.7
+  - 0.0
+  - 180.0
+  - 162.7
+  result: ''
+- time: '14:03:18'
+  posx:
+  - 362.36
+  - 8.17
+  - 447.29
+  - 10.26
+  - -179.4
+  - 101.03
+  objects:
+  - n: 1
+    cls: rice_bowl
+    xyz:
+    - 470.2
+    - 30.4
+    - 4.4
+    grasp_tcp:
+    - 415.3
+    - 26.8
+    - 109.2
+    - 0.0
+    - 180.0
+    - 176.3
+    open_mm: 19.4
+- time: '14:04:00'
+  grasp: 1
+  cls: rice_bowl
+  tcp:
+  - 415.3
+  - 26.8
+  - 109.2
+  - 0.0
+  - 180.0
+  - 176.3
+  open_mm: 19.4
+  result: ''
+- time: '14:05:55'
+  place:
+  - stack_B
+  - '1'
+  cls: rice_bowl
+  tcp:
+  - 245.1
+  - -403.5
+  - 119.7
+  - 0.0
+  - 180.0
+  - 176.3
+  result: ''
+- time: '14:06:04'
+  posx:
+  - 362.36
+  - 8.17
+  - 447.27
+  - 10.21
+  - -179.39
+  - 100.98
+  objects:
+  - n: 1
+    cls: plate
+    xyz:
+    - 418.6
+    - -5.5
+    - 0.3
+    grasp_tcp:
+    - 304.6
+    - -4.0
+    - 74.2
+    - 0.0
+    - 180.0
+    - 0.8
+    open_mm: 19.0
+- time: '14:06:21'
+  posx:
+  - 362.35
+  - 8.18
+  - 447.25
+  - 10.16
+  - -179.39
+  - 100.93
+  objects:
+  - n: 1
+    cls: plate
+    xyz:
+    - 419.1
+    - -5.5
+    - 0.2
+    grasp_tcp:
+    - 305.1
+    - -4.0
+    - 74.2
+    - 0.0
+    - 180.0
+    - 0.8
+    open_mm: 19.0
+- time: '14:07:32'
+  grasp: 1
+  cls: plate
+  tcp:
+  - 305.1
+  - -4.0
+  - 74.2
+  - 0.0
+  - 180.0
+  - 0.8
+  open_mm: 19.0
+  result: ''
+- time: '14:08:53'
+  place:
+  - stack_C
+  cls: plate
+  tcp:
+  - 376.0
+  - -475.5
+  - 66.2
+  - 0.0
+  - 180.0
+  - 0.8
+  result: ''
+- time: '14:09:07'
+  posx:
+  - 362.35
+  - 8.17
+  - 447.23
+  - 10.08
+  - -179.39
+  - 100.85
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 478.6
+    - -6.9
+    - 3.1
+    pitch_deg: 0.3
+    length: 138.3
+    head:
+    - 410.7
+    - -19.7
+    - 2.7
+    axis:
+    - 0.983
+    - 0.186
+    - 0.006
+    stack: 단독
+    uncertain: false
+    handle_width: 16.0
+    plan:
+      where: outside
+      t_from_head: 70.2
+      tilt_deg: 0.0
+      tip:
+      - 479.7
+      - -6.7
+      - -0.7
+      tcp:
+      - 479.5
+      - -5.5
+      - 71.3
+      euler:
+      - 0.0
+      - 180.0
+      - 79.3
+      open_mm: 27.6
+    plan_top_above_support_mm: 5.9
+  - n: 2
+    cls: fork
+    center:
+    - 607.3
+    - 516.6
+    - -230.7
+    pitch_deg: 32.0
+    length: 122.9
+    head:
+    - 571.1
+    - 554.1
+    - -263.3
+    axis:
+    - 0.588
+    - -0.611
+    - 0.53
+    stack: 단독
+    uncertain: false
+    handle_width: 51.6
+    plan: 수저를 안전하게 잡을 곳이 없어요 (below_surface)

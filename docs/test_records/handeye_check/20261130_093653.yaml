@@ -1,0 +1,294 @@
+- time: 09:38:14
+  posx:
+  - 347.31
+  - 7.21
+  - 247.4
+  - 0.13
+  - 169.99
+  - 0.0
+  detections:
+  - cls: soup_bowl
+    score: 0.965
+    camera_mm:
+    - 55.4
+    - 42.4
+    - 394.0
+    base_new:
+    - 410.7
+    - 46.1
+    - 10.1
+    base_old:
+    - 397.0
+    - 50.1
+    - 92.3
+    expected_floor_z: 3.2
+    base_new_rim_plane_xy:
+    - 396.8
+    - 50.3
+    truth_xy:
+    - 400.0
+    - 50.0
+    err_new_xy: 11.4
+    err_old_xy: 3.0
+    err_fixed_xy: 3.2
+- time: 09:39:05
+  posx:
+  - 347.11
+  - 7.21
+  - 247.12
+  - 0.13
+  - 170.03
+  - 0.0
+  detections:
+  - cls: soup_bowl
+    score: 0.965
+    camera_mm:
+    - 55.9
+    - 43.1
+    - 397.0
+    base_new:
+    - 411.3
+    - 45.4
+    - 6.9
+    base_old:
+    - 397.6
+    - 49.4
+    - 89.1
+    expected_floor_z: 3.2
+    base_new_rim_plane_xy:
+    - 396.3
+    - 49.9
+    truth_xy:
+    - 550.0
+    - 120.0
+    err_new_xy: 157.5
+    err_old_xy: 168.0
+    err_fixed_xy: 168.9
+  - cls: soup_bowl
+    score: 0.963
+    camera_mm:
+    - 218.6
+    - -32.8
+    - 424.0
+    base_new:
+    - 574.7
+    - 124.7
+    - 8.7
+    base_old:
+    - 561.5
+    - 127.6
+    - 92.0
+    expected_floor_z: 3.2
+    base_new_rim_plane_xy:
+    - 541.1
+    - 119.8
+    truth_xy:
+    - 550.0
+    - 120.0
+    err_new_xy: 25.1
+    err_old_xy: 13.8
+    err_fixed_xy: 8.9
+- time: 09:39:49
+  posx:
+  - 347.37
+  - 7.22
+  - 247.56
+  - 0.13
+  - 169.97
+  - -0.0
+  detections:
+  - cls: soup_bowl
+    score: 0.963
+    camera_mm:
+    - 222.2
+    - -33.3
+    - 431.0
+    base_new:
+    - 580.0
+    - 125.4
+    - 3.1
+    base_old:
+    - 566.7
+    - 128.4
+    - 86.5
+    expected_floor_z: 3.2
+    base_new_rim_plane_xy:
+    - 542.1
+    - 119.9
+    truth_xy:
+    - 300.0
+    - 150.0
+    err_new_xy: 281.0
+    err_old_xy: 267.5
+    err_fixed_xy: 243.9
+  - cls: soup_bowl
+    score: 0.973
+    camera_mm:
+    - -55.5
+    - -73.3
+    - 374.0
+    base_new:
+    - 295.7
+    - 159.5
+    - 12.0
+    base_old:
+    - 282.7
+    - 164.1
+    - 95.4
+    expected_floor_z: 3.2
+    base_new_rim_plane_xy:
+    - 294.9
+    - 151.1
+    truth_xy:
+    - 300.0
+    - 150.0
+    err_new_xy: 10.4
+    err_old_xy: 22.4
+    err_fixed_xy: 5.2
+- time: 09:48:24
+  posx:
+  - 347.31
+  - 7.21
+  - 247.4
+  - 0.13
+  - 169.99
+  - -0.0
+  detections:
+  - cls: soup_bowl
+    score: 0.973
+    camera_mm:
+    - -56.0
+    - -73.9
+    - 377.0
+    base_new:
+    - 295.7
+    - 160.1
+    - 8.8
+    base_old:
+    - 282.6
+    - 164.8
+    - 92.3
+    expected_floor_z: 3.2
+    base_new_rim_plane_xy:
+    - 294.7
+    - 151.0
+    truth_xy:
+    - 400.0
+    - 50.0
+    err_new_xy: 151.7
+    err_old_xy: 164.2
+    err_fixed_xy: 145.9
+  - cls: soup_bowl
+    score: 0.965
+    camera_mm:
+    - 55.4
+    - 42.5
+    - 391.0
+    base_new:
+    - 410.2
+    - 46.0
+    - 13.1
+    base_old:
+    - 396.5
+    - 49.9
+    - 95.3
+    expected_floor_z: 3.2
+    base_new_rim_plane_xy:
+    - 397.2
+    - 49.9
+    truth_xy:
+    - 400.0
+    - 50.0
+    err_new_xy: 11.0
+    err_old_xy: 3.6
+    err_fixed_xy: 2.8
+- time: 09:50:27
+  posx:
+  - 347.31
+  - 7.21
+  - 247.41
+  - 0.13
+  - 169.99
+  - 0.0
+  detections:
+  - cls: soup_bowl
+    score: 0.965
+    camera_mm:
+    - 56.3
+    - 43.2
+    - 394.0
+    base_new:
+    - 411.6
+    - 45.3
+    - 10.2
+    base_old:
+    - 397.8
+    - 49.2
+    - 92.5
+    expected_floor_z: 3.2
+    base_new_rim_plane_xy:
+    - 397.6
+    - 49.5
+    truth_xy:
+    - 400.0
+    - 50.0
+    err_new_xy: 12.5
+    err_old_xy: 2.3
+    err_fixed_xy: 2.5
+  - cls: plate
+    score: 0.973
+    camera_mm:
+    - 39.5
+    - 35.2
+    - 391.0
+    base_new:
+    - 394.4
+    - 53.0
+    - 10.4
+    base_old:
+    - 380.7
+    - 57.1
+    - 92.7
+    expected_floor_z: 1.2
+    base_new_rim_plane_xy:
+    - 391.9
+    - 53.7
+    truth_xy:
+    - 400.0
+    - 50.0
+    err_new_xy: 6.4
+    err_old_xy: 20.6
+    err_fixed_xy: 8.9
+- time: 09:51:16
+  posx:
+  - 347.14
+  - 7.21
+  - 247.17
+  - 0.13
+  - 170.02
+  - 0.0
+  detections:
+  - cls: plate
+    score: 0.973
+    camera_mm:
+    - 144.6
+    - -8.7
+    - 411.0
+    base_new:
+    - 500.1
+    - 99.1
+    - 8.7
+    base_old:
+    - 486.7
+    - 102.5
+    - 91.7
+    expected_floor_z: 1.2
+    base_new_rim_plane_xy:
+    - 494.3
+    - 98.7
+    truth_xy:
+    - 500.0
+    - 100.0
+    err_new_xy: 0.9
+    err_old_xy: 13.5
+    err_fixed_xy: 5.9

@@ -1,0 +1,60 @@
+- time: '11:12:58'
+  posx:
+  - 347.28
+  - 7.28
+  - 247.33
+  - 0.14
+  - 170.0
+  - 0.0
+  objects:
+  - n: 1
+    cls: fork
+    center:
+    - 440.1
+    - 28.7
+    - 15.9
+- time: '11:14:30'
+  posx:
+  - 347.27
+  - 7.28
+  - 247.32
+  - 0.14
+  - 170.0
+  - 0.0
+  objects:
+  - n: 1
+    cls: fork
+    center:
+    - 436.1
+    - 31.2
+    - 14.0
+    pitch_deg: 1.0
+    length: 135.7
+    head:
+    - 467.3
+    - 91.4
+    - 12.8
+    axis:
+    - -0.459
+    - -0.888
+    - 0.018
+    stack: 단독
+    uncertain: false
+    handle_width: 15.9
+    plan:
+      where: outside
+      t_from_head: 75.1
+      tilt_deg: 0.0
+      tip:
+      - 432.8
+      - 24.7
+      - 12.1
+      tcp:
+      - 432.8
+      - 24.7
+      - 84.1
+      euler:
+      - 0.0
+      - 180.0
+      - 27.3
+      open_mm: 29.9

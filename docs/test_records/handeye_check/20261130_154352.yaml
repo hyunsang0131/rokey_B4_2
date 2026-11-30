@@ -1,0 +1,66 @@
+- time: '15:46:49'
+  posx:
+  - 366.77
+  - 79.22
+  - 447.21
+  - 101.04
+  - 179.18
+  - -78.21
+  detections:
+  - cls: rice_bowl
+    score: 0.802
+    camera_mm:
+    - 103.1
+    - -102.2
+    - 533.0
+    base_new:
+    - 297.1
+    - -100.3
+    - 62.7
+    base_old:
+    - 295.2
+    - -106.5
+    - 147.6
+    expected_floor_z: 4.2
+    base_new_rim_plane_xy:
+    - 306.8
+    - -90.8
+    truth_xy:
+    - 300.0
+    - -100.0
+    err_new_xy: 2.9
+    err_old_xy: 8.1
+    err_fixed_xy: 11.5
+- time: '15:47:41'
+  posx:
+  - 366.68
+  - 79.2
+  - 447.3
+  - 100.05
+  - 179.18
+  - -79.2
+  detections:
+  - cls: rice_bowl
+    score: 0.611
+    camera_mm:
+    - -146.4
+    - -101.0
+    - 524.0
+    base_new:
+    - 546.6
+    - -98.2
+    - 71.9
+    base_old:
+    - 544.7
+    - -106.5
+    - 156.4
+    expected_floor_z: 4.2
+    base_new_rim_plane_xy:
+    - 532.6
+    - -88.8
+    truth_xy:
+    - 550.0
+    - -100.0
+    err_new_xy: 3.8
+    err_old_xy: 8.4
+    err_fixed_xy: 20.7

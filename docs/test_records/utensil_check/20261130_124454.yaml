@@ -1,0 +1,104 @@
+- time: '12:45:08'
+  posx:
+  - 347.28
+  - 7.28
+  - 247.33
+  - 0.14
+  - 170.0
+  - 0.0
+  objects: []
+- time: '12:45:23'
+  posx:
+  - 347.27
+  - 7.28
+  - 247.32
+  - 0.14
+  - 170.0
+  - 0.0
+  objects: []
+- time: '12:45:30'
+  posx:
+  - 347.27
+  - 7.28
+  - 247.32
+  - 0.14
+  - 170.0
+  - 0.0
+  objects: []
+- time: '12:45:44'
+  posx:
+  - 347.27
+  - 7.28
+  - 247.32
+  - 0.14
+  - 170.0
+  - 0.0
+  objects:
+  - n: 1
+    cls: spoon
+    center:
+    - 519.5
+    - 29.9
+    - 3.2
+    pitch_deg: 0.2
+    length: 140.4
+    head:
+    - 536.9
+    - -38.1
+    - 2.9
+    axis:
+    - -0.247
+    - 0.969
+    - 0.004
+    stack: 단독
+    uncertain: false
+    handle_width: 15.9
+    plan:
+      where: outside
+      t_from_head: 71.2
+      tilt_deg: 0.0
+      tip:
+      - 519.3
+      - 30.9
+      - -0.8
+      tcp:
+      - 519.3
+      - 30.9
+      - 71.2
+      euler:
+      - 0.0
+      - 180.0
+      - -14.3
+      open_mm: 27.6
+    plan_top_above_support_mm: 6.0
+- time: '12:46:41'
+  grasp: 1
+  cls: spoon
+  where: outside
+  tilt_deg: 0.0
+  pitch_deg: 0.2
+  tcp:
+  - 519.3
+  - 30.9
+  - 71.2
+  - 0.0
+  - 180.0
+  - -14.3
+  tip:
+  - 519.3
+  - 30.9
+  - -0.8
+  flat: true
+  open_mm: 27.6
+  adjust:
+    dz_mm: 0.0
+    dxy_base_mm:
+    - -1.0
+    - -0.2
+    across_toward_A_mm: 1.0
+    along_to_handle_end_mm: 0.0
+    finger_A_dir:
+    - -0.969
+    - -0.247
+    tip_after_z: -0.8
+  result: ''
