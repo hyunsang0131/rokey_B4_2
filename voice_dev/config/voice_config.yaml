@@ -1,0 +1,80 @@
+audio:
+  device: null
+  device_name_contains: "C270"
+  sample_rate: 16000
+  channels: 1
+  dtype: int16
+  frame_duration_ms: 20
+  input_latency_seconds: null  # PortAudio default; set a positive value for comparison
+  queue_max_frames: 50
+
+buffer:
+  seconds: 3
+
+wake:
+  model_path: "/data/models/vosk/vosk-model-small-ko-0.22"
+  phrase: "자비스"
+  english:
+    model_path: "/data/models/vosk/vosk-model-small-en-us-0.15"
+    phrase: "jarvis"
+    stability_ms: 300
+    stability_comparison_ms:
+      - 200
+      - 300
+      - 500
+    detection_mode: "stable"
+    match_mode: "prefix"
+    pre_roll_ms: 1500
+    grammar:
+      - "jarvis"
+    grammar_with_unk:
+      - "jarvis"
+      - "[unk]"
+
+vad:
+  model_path: "/data/models/silero/silero_vad.onnx"
+  threshold: 0.5
+  silence_duration_ms: 480
+  minimum_speech_ms: 300
+  padding_ms: 200
+  maximum_command_seconds: 15
+
+stop:
+  model_path: "/data/models/vosk/vosk-model-small-ko-0.22"
+  detection_mode: "stable"
+  stability_ms: 200
+  operation: "idle"
+  vad_enabled: false
+  pre_roll_ms: 500
+  repeat_count: 1
+  repeat_window_seconds: 1.5
+
+stt:
+  model: "whisper-1"
+  language: "ko"
+  timeout_seconds: 10
+  context_enabled: true
+  context_prompt: "자비스, 식탁, 식사 준비, 상차림, 식탁 정리, 자리 번호, 인원수, {object_names}, 객체 번호, 왼쪽, 오른쪽, 가운데, 선택, 이동, 휴지, 티슈, 가져다줘, 가져와 줘, 얼룩, 닦기, 물, 물 따르기, 채워 줘, 그릇 세팅, 그릇 치우기, 따르기, 수위, 절반, 퍼센트."
+
+tts:
+  input_guard_tail_seconds: 0.32
+
+llm:
+  enabled: false
+  model: "gpt-4o"
+  timeout_seconds: 10
+  transient_retries: 1
+  pour_requires_confirmation: true
+  system_prompt_path: "voice_dev/config/llm_system_prompt.txt"
+  speaker_confidence_threshold: null
+  speaker_maximum_age_seconds: 1.0
+
+session:
+  idle_commands: true
+  confirm_general_commands: true
+  skip_redundant_confirmation: true
+  clarification_minimum_speech_ms: 224
+  confirmation_minimum_speech_ms: 160
+  follow_up_timeout_seconds: 10
+  continuous_command_seconds: 10
+  dialogue_timeout_seconds: 20

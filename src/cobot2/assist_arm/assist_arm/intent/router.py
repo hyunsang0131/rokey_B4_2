@@ -72,6 +72,7 @@ class RequestRouter(Node):
         p('cooldown_sec', 3.0)
         p('use_db', True)                    # 음성/텍스트 요청을 DB voice_utterances 에 기록 (의도 학습 데이터)
         p('person', 'default')
+        p('voice_legacy_routing', False)     # False 면 voice_dev 가 /assist/request 를 직접 발행하고 기존 음성 오분류를 막음
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         share = get_package_share_directory('assist_arm')
         layout = self._load(g('table_layout_file') or os.path.join(share, 'config', 'table_layout.yaml'))
@@ -183,6 +184,8 @@ class RequestRouter(Node):
             self._cur_text = None
 
     def _on_text(self, text, source):
+        if source == 'voice' and not self.get_parameter('voice_legacy_routing').value:
+            return
         t = norm(text)
         now = time.monotonic()
         has = lambda k: any(w in t for w in W[k])  # noqa: E731
