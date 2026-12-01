@@ -81,16 +81,25 @@ def _slot_name(k):
     return k if isinstance(k, str) else f'seat{k}'
 
 
-def seat_frame(seat_xy):
-    """자리 좌표계 (skills.seat_frame 과 같음): u = 자리 → 로봇 베이스 방향, v = u 를 왼쪽으로 90°"""
+def seat_frame(seat_xy, layout=None):
+    """자리 좌표계: u = 자리에서 식탁 안쪽(사람이 바라보는 방향), v = u 를 왼쪽으로 90°.
+    layout.table_rect_mm 가 있으면 자리에서 가장 가까운 식탁 가장자리(로봇 쪽 x 최소 변 제외)의 안쪽 법선
+    (11-30: 맞은편 +x 끝 → −x, +y 쪽 → −y, −y 쪽 → +y). 없으면 예전 규칙(자리 → 로봇 베이스 방향)."""
     s = np.array(seat_xy, float)
-    u = -s / (np.linalg.norm(s) + 1e-6)
+    rect = (layout or {}).get('table_rect_mm')
+    if rect:
+        (x0, x1), (y0, y1) = rect['x'], rect['y']
+        edges = [(abs(x1 - s[0]), np.array([-1.0, 0.0])), (abs(s[1] - y0), np.array([0.0, 1.0])),
+                 (abs(y1 - s[1]), np.array([0.0, -1.0]))]
+        u = min(edges, key=lambda e: e[0])[1]
+    else:
+        u = -s / (np.linalg.norm(s) + 1e-6)
     return s, u, np.array([-u[1], u[0]])
 
 
 def seat_slots(layout, seat_xy, rack_only=True):
     """자리 템플릿 → [(종류, [x, y])]. 기본은 보관 재고로 세팅하는 항목만."""
-    s, u, v = seat_frame(seat_xy)
+    s, u, v = seat_frame(seat_xy, layout)
     out = []
     for it in layout.get('seat_layout', []):
         if rack_only and it.get('from', 'rack') != 'rack':
@@ -714,7 +723,7 @@ class TablePlanner:
 
     def center_xy(self, seats):
         """식탁 가운데 공용 식기 위치. 자리들의 중앙에서 가까운 순으로 2D 격자(20 mm, 반경 center_pull_max_mm)를
-        찾아, 모든 자리 식기와 center_clearance_mm 이상, 로봇 받침에서 center_min_base_mm 이상, 식탁 선반 쪽
+        찾아, 모든 자리 식기와 테두리 간격 center_clearance_margin_mm 이상, 로봇 받침에서 center_min_base_mm 이상, 식탁 선반 쪽
         가장자리 안, 자리 중앙보다 로봇 쪽, 손이 닿고(reach_model), temp 금지 영역 밖인 첫 점. 못 찾으면 None.
         (3f 이전: 로봇 쪽 직선으로만 당겨 3인 배치에서 거의 실패하고, 1인 (340, 80)에서 받침 위 (126, 30)을 냈음)"""
         if not seats:
@@ -724,14 +733,16 @@ class TablePlanner:
         if key in cache:
             return cache[key]
         c = np.mean([np.array(seats[k]['xy'][:2], float) for k in seats], axis=0)
-        slots = [np.array(xy, float) for k in seats for _, xy in seat_slots(self.layout, seats[k]['xy'], rack_only=False)]
-        clearance = float(self.layout.get('center_clearance_mm', 150.0))
+        slots = [(it, np.array(xy, float)) for k in seats for it, xy in seat_slots(self.layout, seats[k]['xy'], rack_only=False)]
+        margin = float(self.layout.get('center_clearance_margin_mm', 20.0))   # 11-30: 고정 150 mm 중심거리 → 반경 합 + 여유
+        legacy = float(self.layout.get('center_clearance_mm', 0.0))           # 예전 설정(중심거리 하한)이 있으면 함께 지킨다
         reach = float(self.layout.get('center_pull_max_mm', 300.0))
         min_base = float(self.layout.get('center_min_base_mm', 300.0))
         edge_y = self.layout.get('table_edge_y_mm')          # 선반 쪽 식탁 가장자리 (y 최솟값)
+        rect = self.layout.get('table_rect_mm')
         items = [it['item'] for it in self.layout.get('center_layout', [])] or ['plate']
         radius = max(float(self._item_cfg(item).get('rim', {}).get('radius_mm', 0.0)) for item in items)
-        steps = np.arange(-reach, reach + 1e-6, 20.0)
+        steps = np.arange(-reach, reach + 1e-6, 10.0)          # 11-30: 20 → 10 (반경 기준 간격은 3인에서 틈이 좁다)
         offsets = sorted(((dx, dy) for dx in steps for dy in steps if dx * dx + dy * dy <= reach * reach),
                          key=lambda o: (o[0] ** 2 + o[1] ** 2, -o[0]))
         found = None
@@ -744,7 +755,11 @@ class TablePlanner:
                 continue
             if edge_y is not None and p[1] - radius < float(edge_y):
                 continue
-            if any(float(np.linalg.norm(p - q)) < clearance for q in slots):
+            if rect and not (rect['x'][0] + radius <= p[0] <= rect['x'][1] - radius
+                             and rect['y'][0] + radius <= p[1] <= rect['y'][1] - radius):
+                continue                                  # 11-30: 식탁(table_rect_mm) 밖으로 나가지 않음
+            if any(float(np.linalg.norm(p - q)) < max(legacy, radius + self.footprint_radius(it) + margin)
+                   for it, q in slots):
                 continue
             if not all(self.reachable(p, item) for item in items):
                 continue
@@ -754,6 +769,30 @@ class TablePlanner:
             break
         cache[key] = found
         return found
+
+    def fit_seat(self, seat_xy, step=10.0, max_pull=400.0, reach_margin=0.0):
+        """자리 식기가 모두 식탁 안(table_rect_mm, 식기 반경 여유)이고 팔이 닿을 때까지 자리를 식탁 안쪽(u)으로 당긴다.
+        (11-30: 식탁은 하드웨어 스펙, 놓는 위치는 팔이 닿는 곳으로) 못 찾으면 원래 자리."""
+        s, u, _ = seat_frame(seat_xy, self.layout)
+        rect = self.layout.get('table_rect_mm')
+        for k in range(int(max_pull / step) + 1):
+            p = s + k * step * u
+            ok = True
+            for item, xy in seat_slots(self.layout, p):
+                r = float(self._item_cfg(item).get('rim', {}).get('radius_mm', 0.0)) or \
+                    (72.0 if item in CONTAINABLE else 20.0)   # 수저는 놓는 방향(손잡이 y)과 상관없이 길이 절반만큼 여유
+                if rect and not (rect['x'][0] + r <= xy[0] <= rect['x'][1] - r and rect['y'][0] + r <= xy[1] <= rect['y'][1] - r):
+                    ok = False
+                    break
+                probe = np.asarray(xy, float)
+                if reach_margin:                         # 반경 바깥쪽으로 밀어 검사 (학습 환경의 식기 흔들림 여유)
+                    probe = probe + reach_margin * probe / (np.linalg.norm(probe) + 1e-9)
+                if not self.reachable(probe, item):
+                    ok = False
+                    break
+            if ok:
+                return [float(p[0]), float(p[1])]
+        return [float(s[0]), float(s[1])]
 
     def table_slots(self, seats, rack_only=True):
         """[(자리 키, 종류, [x, y] 또는 None)] — 자리 번호별 템플릿 + 'center' 공용 식기"""

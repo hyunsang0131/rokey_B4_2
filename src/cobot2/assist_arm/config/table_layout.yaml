@@ -1,9 +1,18 @@
 # 테이블 세팅·물건 정의. !!! 좌표는 전부 자리표시 — 실제 테이블에서 측정해 교체.
-table_z_mm: -7.8                     # 실행기 식탁면 베이스 z: 접촉 TCP 64.2 - 손끝 오프셋 72
+table_z_mm: -2.8                     # 실행기 식탁면 베이스 z: 접촉 TCP 69.2 - 손끝 오프셋 72 (11-29 네오프렌 3 mm 위 닫은 손끝 실측, (400,0). 이전 맨 식탁 64.2)
 tcp_name: GripperDA_v1               # 펜던트 공용 TCP, 플랜지 +Z 174 mm. 실행기는 이름만 확인
 tip_below_tcp_mm: 72.0               # 닫힌 실측 손끝 246 mm - TCP 174 mm, 수직 하향
 min_tip_clearance_mm: 2.0
 transit_tip_clearance_mm: 100.0
+nested_push:                         # 국그릇 안 밥그릇: 밥그릇 안에서 닫은 손가락으로 먼 쪽으로 밀어 잡을 틈 만들기 (11-30, execution/dish_nudge.py)
+  need_mm: 18.0                      #   잡는 점(로봇 쪽 테두리 바깥)~바깥 그릇 안벽 최소 틈: 벌림 여유 8 + 손가락 두께 10
+  margin_mm: 3.0                     #   필요한 만큼 + 이만큼 더 민다
+  max_push_mm: 25.0
+  finger_half_mm: 8.0                #   닫은 두 손가락 반폭 (안벽에서 이만큼 + clear 떨어져 내려감)
+  clear_mm: 3.0
+  tip_above_floor_mm: 15.0           #   손끝 높이 = 안쪽 그릇 안 바닥(비전) + 이 값
+  push_speed_mms: 10.0
+  force_limit_n: 15.0                #   밀다가 힘이 이만큼 늘면 멈춤 (힘 10 Hz 갱신)
 nudge:                               # 3g 밀기 (RL 후보·실행기). 실물 보정 전에는 enabled·calibrated false
   enabled: false                     # 플래너가 밀기 후보를 만들지 (3g 학습 환경은 B 에서 true)
   calibrated: false                  # false 면 실물에서 밀기 금지 (가상·dry_run 은 허용)
@@ -18,9 +27,58 @@ nudge:                               # 3g 밀기 (RL 후보·실행기). 실물 
   push_speed_mms: 20.0
   force_limit_n: 15.0
 set_clear_obstacles: true            # 3g: 세팅 자리 칸을 막은 물체를 먼저 치움 (3g A 정책 배포, 학습 조건과 같게)      # 이동 전 제자리 상승 기준: 손끝이 지지면 위 이 높이 미만일 때만 이 높이까지 올림 (그릇 58, 놓은 뒤 접근점 ≥ 126)
-surface_contact_tcp_z_mm: {table: 64.2, shelf: 61.0}  # 닫힌 손끝을 댄 TCP 실측값, 가드 기준
+utensil_3d:                          # 기울어진 수저 집기·수평으로 놓기 (execution/utensil_grasp.py, 11-30). 실물 미확인
+  tip_below_top_mm: 2.0              #   (11-30 부터 안 씀: 손끝은 손잡이 아랫면 기준, handle_thick_mm)
+  tilt_start_deg: 25.0               #   손잡이 기울기가 이보다 크면
+  tilt_max_deg: 25.0                 #   그리퍼를 닫히는 축 중심으로 최대 이만큼 숙임
+  rim_clear_mm: 8.0                  #   그릇·접시 테두리 안에서는 패드 낮은 끝이 테두리 꼭대기 + 이 값 위
+  pad_half_mm: 10.0                  #   RG2 패드 폭의 절반 (기운 손잡이에서 낮은 쪽 끝 계산)
+  t_min_frac: 0.45                   #   잡는 점은 머리 끝에서 길이의 0.45~0.95 (손잡이 구간)
+  t_max_frac: 0.95
+  level_max_deg: 35.0                #   놓을 때 수평으로 돌리는 최대 각
+  flat_pitch_deg: 8.0                #   이보다 덜 기운 수저는 '평평': 높이는 비전이 아니라 실측 면 + flat_grasp_z_mm (11-30)
+  flat_grasp_z_mm: 2.0               #   선반 실물 보정과 같은 값 (닫은 손끝 기준 지지면 위)
+  anchor: true                       #   기울어진 수저: 기울기·xy 는 비전, 높이는 가장 낮은 끝을 그 아래 면(그릇 바닥·식탁)에 맞춤
+  end_top_mm: 10.0                   #   면에 닿은 끝의 윗면 높이 (수저 두께, 11-30 자 실측 10 mm)
+  anchor_max_mm: 10.0                #   맞추는 양이 이보다 크면 끝이 떠 있다고 보고 비전 높이 그대로
+  anchor_up_max_mm: 2.0              #   위로 올리는 맞춤은 이만큼까지만 (11-30: 그릇 안 숟가락 +9 mm 올려 잡아 놓침. 머리는 얇고 휜 수저는 축 끝이 낮게 나옴)
+  inside_grasp: true                 #   그릇 안으로 손가락을 넣어 잡기 허용
+  prefer_inside: true                #   (11-30 사용자 결정) 그릇 안에서 잡을 수 있으면 그걸 먼저, 안 되면 테두리 밖·위 손잡이
+  inside_only: true                  #   (11-30 사용자 결정) 그릇 안에 걸친 수저는 그릇 안에서만 잡음. 안 되면 잡지 않고 알림
+  inside_lift_max_mm: 30.0           #   그릇 안: 곧은 선이 바닥보다 낮게 나오면 바닥 + 여유로 올려 잡는 최대 양 (휜 숟가락)
+  finger_span_mm: 30.0               #   벌린 폭 (미리 좁힌 폭을 모를 때만)
+  finger_thick_mm: 10.0              #   손가락 두께 (벌린 손가락 바깥면까지)
+  wall_margin_mm: 6.0                #   손가락 바깥면과 안벽 사이 여유
+  wall_thick_mm: 3.0
+  wall_slope: 0.35                   #   테두리에서 1 mm 내려갈 때 안벽 반경이 줄어드는 양 (밥·국그릇 대략)
+  finger_reach_mm: 55.0              #   손끝이 테두리 아래로 들어갈 수 있는 최대 깊이 (그리퍼 몸체는 테두리 위) — 실측 필요
+  floor_clear_mm: 2.0                #   손끝은 그릇 안쪽 바닥 + 이 값 위 (평평한 수저 실측 2 mm 와 같음)
+  handle_thick_mm: 10.0              #   잡는 곳 손잡이 두께(바닥에 눕혔을 때 바닥~윗면). 11-30 자 실측: 숟가락·포크 모두 10 mm
+  below_bottom_mm: 1.5               #   손끝을 손잡이 아랫면보다 이만큼 아래로 (손가락이 두께 전체를 감쌈)
+  below_bottom_tilted_mm: 4.0        #   기울어진(8° 넘는) 수저는 이만큼 (11-30 실물: 41° 숟가락을 1.5 로 얕게 물어 놓침)
+  place_bottom_clear_mm: 0.5         #   놓을 때 쥔 손잡이 아랫면을 면 + 이 값에 (11-30: 포크 위 포크가 공중에서 떨어짐)
+  place_min_tip_mm: 0.5              #   놓을 때 손끝 하한 (면 + 이 값)
+  place_surface_clear_mm: 0.5        #   수저 놓기 동안만 쓰는 손끝 안전 하한 (11-30 사용자 승인: 2 → 0.5, 쥔 높이를 카메라로 재므로).
+                                     #   다른 동작은 min_tip_clearance_mm(2) 그대로
+  flat_on_floor_mm: 5.0              #   평평한 수저의 비전 아랫면이 바닥 + 이 값 안이면 바닥에 누운 것으로 봄 (넘으면 다른 수저 위에 얹힘)
+vision_z_offset_mm: -12.0           # 비전 z 보정(베이스 z 에 더함). 11-30: 비전이 밥그릇 바닥 +12~13, 평평한 포크 +13 높게 봄
+                                    #   (손눈 보정 광축 성분·깊이 치우침 추정). xy 는 그대로. 평평한 수저로 확인·조정
+vision_z_ray_fraction: 0.7          # 수저: z 보정 중 이 비율은 카메라 광선을 따라(xy 도 함께), 나머지는 수직으로
+                                    #   (11-30 손끝 가리키기 5점: 1.0 → 옆 오차 rms 2.4 mm, 0.7 → 약 1.8 mm, 0 → 4.0 mm)
+grip_center_offset_mm: 1.25         # 벌린 두 손가락의 가운데가 TCP 에서 A 손가락(공구 +x) 쪽으로 비켜 있는 양. 비전 수저 집기·놓기에만
+                                    #   (선반 그릇·수저는 11-29 실물 보정에 이미 포함 → 두 번 보정하지 않음)
+                                    #   (11-30 수저 집기 4번: 닫기 전 A 쪽으로 +1, +1, +1, +2 mm 맞춤. 방향과 상관없이 같은 손가락)
+grip_preopen:                        # 잡기 전에 그리퍼를 미리 좁혀 내려감 (11-30): 벌림 = 잡을 곳 두께·폭 + 양쪽 여유 × 2
+  rim_margin_mm: 8.0                 #   테두리 식기 한쪽 여유 (테두리 두께 11-30 실측: 밥 3.4·국 4.2·접시 3) (인식 위치 오차 ~6 mm). 예전: 두께 + 25 (한쪽 12.5)
+  utensil_margin_mm: 7.0             #   수저 한쪽 여유
+  min_open_mm: 10.0
+  max_open_mm: 100.0
+detect_rim_plane_correction: true   # v1 인식: 그릇 상자 중심 광선을 지지면 위 rim.vision_plane_mm 높이에서 잘라 xy 계산
+                                    #   (11-29·30 실측으로 맞춤: 밥 57·국 46·접시 12. 보정 전 10~28 → 뒤 1~6 mm)
+surface_contact_tcp_z_mm: {table: 69.2, shelf: 61.0}  # 닫힌 손끝을 댄 TCP 실측값, 가드 기준 (식탁 11-29 네오프렌 위)
 shelf_bounds_xy_mm: {min: [-78.0, -627.0], max: [925.0, -328.0]}
 place_orientation: [0.0, 180.0, 0.0] # 기본: 그리퍼 수직 아래
+table_rect_mm: {x: [0.0, 900.0], y: [-325.0, 325.0]}   # 식탁 (11-30 사용자 실측: x 로봇 쪽 끝부터 약 900, y 로봇 가운데 ±약 325)
 user_front: [650.0, 0.0]             # 사용자 앞 (자리 저장 전 기본값)
 
 classes:                             # YOLO 클래스 묶음 (assist_yolo 별칭으로 COCO 대체 가능)
@@ -30,17 +88,18 @@ classes:                             # YOLO 클래스 묶음 (assist_yolo 별칭
   # 그 밖의 커스텀 클래스: water_bottle (물병), tissue (휴지), cloth (행주·걸레)
 
 items:                               # 지지면 위 손끝 높이 mm, RG2 open_width 는 1/10mm 단위
+  # rim.inner_depth_mm: 안쪽 바닥 가운데 → 테두리 꼭대기 (은상 인식이 안쪽 바닥 높이를 줄 때: 손끝 = 바닥 + inner_depth − depth). 아직 코드에서 안 씀
   default:  {grasp_z: 40.0, place_z: 40.0, pre_lift: 120.0}
   bowl:     {grasp_z: 47.0, place_z: 47.0, open_width: 1000, rim: {radius_mm: 70, shelf_grip_radius_mm: 70, height_mm: 55, depth_mm: 8, thickness_mm: 3}}
-  rice_bowl: {grasp_z: 50.0, place_z: 50.0, open_width: 1000, rim: {radius_mm: 55, shelf_grip_radius_mm: 55, height_mm: 58, depth_mm: 8, thickness_mm: 3}}   # 림 높이 58 - 잠정 깊이 8
-  soup_bowl: {grasp_z: 47.0, place_z: 47.0, open_width: 1000, rim: {radius_mm: 70, shelf_grip_radius_mm: 70, height_mm: 55, depth_mm: 8, thickness_mm: 3}}   # 림 높이 55 - 잠정 깊이 8
+  rice_bowl: {grasp_z: 50.0, place_z: 50.0, open_width: 1000, rim: {radius_mm: 55, shelf_grip_radius_mm: 55, height_mm: 58, depth_mm: 18, thickness_mm: 3.4, inner_depth_mm: 51, vision_plane_mm: 57}}   # 11-29 실측 높이 58·안쪽 깊이 51·지름 110. depth 18 = 선반 1·2·3단 모두 dz +10 (grasp_calib 20261129_142829)
+  soup_bowl: {grasp_z: 47.0, place_z: 47.0, open_width: 1000, rim: {radius_mm: 69.5, shelf_grip_radius_mm: 65, height_mm: 56, depth_mm: 24, thickness_mm: 4.2, inner_depth_mm: 50, vision_plane_mm: 46}}   # 11-29 실측 높이 56·안쪽 깊이 50·지름 139. depth 는 보정(손끝 지지면 위 32)이 같도록 23→24 (칸 중앙 재시험 dz 0 확인). 선반 잡는 반경 70→65: 1~3단·칸 중앙 재시험 모두 y −5
   side_dish_bowl: {grasp_z: 30.0, place_z: 32.0, open_width: 1000}
   side_dish: {grasp_z: 30.0, place_z: 32.0, open_width: 1000}
-  plate:    {grasp_z: 14.0, place_z: 14.0, open_width: 600, rim: {radius_mm: 112.5, shelf_grip_radius_mm: 110, height_mm: 20, depth_mm: 6, thickness_mm: 3}}      # 림 높이 20 - 잠정 깊이 6
+  plate:    {grasp_z: 14.0, place_z: 14.0, open_width: 600, pre_lift: 160.0, slow_place: true, rim: {radius_mm: 114, shelf_grip_radius_mm: 115, height_mm: 22, depth_mm: 17, thickness_mm: 3, inner_depth_mm: 18, vision_plane_mm: 12}}      # 11-29 실측 높이 22·안쪽 깊이 18·지름 228. depth 는 보정(손끝 지지면 위 5)이 같도록 15→17. 테두리 한쪽만 잡아 약 20° 기울고 반대쪽 끝이 ~75 mm 처짐 → pre_lift 160 (처진 끝이 지지면 위 ~85 mm. 200 은 도달 반경 706→660 이라 절충, 683), 놓을 때 마지막 하강 저속(slow_place)
   cup:      {grasp_z: 50.0, place_z: 52.0, open_width: 900}
-  spoon:    {grasp_z: 6.0,  place_z: 6.0, open_width: 300}      # 눕힌 높이 11의 중앙을 기준으로 1 mm 단위 올림
+  spoon:    {grasp_z: 2.0,  place_z: 2.0, open_width: 300, handle_width_mm: 13.55}      # 손잡이 폭 11-30 실측. 11-29 선반 실물 보정 dz −4 (벌린 RG2 손끝이 올라가 닫은 기준 2 mm)
   chopsticks: {grasp_z: 8.0, place_z: 10.0, open_width: 300}
-  fork:     {grasp_z: 6.0,  place_z: 6.0, open_width: 300}
+  fork:     {grasp_z: 2.0,  place_z: 2.0, open_width: 300, handle_width_mm: 13.6}      # 손잡이 폭 11-30 실측. 11-29 선반 실물 보정 dz −4
   bottle:   {grasp_z: 120.0, place_z: 122.0, open_width: 900, pre_lift: 150.0}
   rag:      {grasp_z: 10.0, place_z: 12.0, wipe_z: 25.0}
 
@@ -52,14 +111,17 @@ racks:                               # 수저·접시·그릇 거치대 (자리 
   rice_bowl:  {pos: [380.0, 400.0, 0.0], count: 4, step: [0.0, 0.0, 0.0]}
   soup_bowl:  {pos: [460.0, 400.0, 0.0], count: 4, step: [0.0, 0.0, 0.0]}   # 예전 방식(use_planner=false)용 자리표시
 
-seat_layout:                         # 콕 짚은 자리 기준 오프셋 [u, v] mm (u: 자리→로봇 쪽, v: 왼쪽). 11-26 결정: 개인 = 밥·국그릇·숟가락·포크
-  - {item: spoon,      offset: [20.0, -150.0], from: rack}
-  - {item: fork,       offset: [20.0, 150.0],  from: rack}   # 숟가락 반대편
-  - {item: rice_bowl,  offset: [80.0, -60.0],  from: rack}
-  - {item: soup_bowl,  offset: [80.0, 70.0],   from: rack}
+seat_layout:                         # 자리 기준 오프셋 [u, v] mm (u: 사람 → 식탁 안쪽, v: 사람 기준 왼쪽 +). 11-26 결정: 개인 = 밥·국그릇·숟가락·포크
+                                     # 11-30 사용자 확정: 사람이 봤을 때 왼쪽부터 밥그릇 → 국그릇 → 숟가락 → 포크 (한국 상차림, 수저는 오른쪽)
+                                     #   (예전: 포크 → 국 → 밥 → 숟가락. 좌석끼리 겹침 −19 mm 도 있었음 → 양옆 자리 x 400 과 함께 최소 간격 16 mm)
+                                     #   목록 순서는 예전과 같게 둠(규칙 플래너 후보 순서 = 학습 조건 유지)
+  - {item: spoon,      offset: [20.0, -133.0], from: rack}
+  - {item: fork,       offset: [20.0, -171.0], from: rack}   # 숟가락 오른쪽 옆 (38 mm)
+  - {item: rice_bowl,  offset: [70.0, 90.0],   from: rack}   # 가장 왼쪽
+  - {item: soup_bowl,  offset: [70.0, -45.0],  from: rack}
 center_layout:                       # 식탁 가운데 공용 식기 (11-26 결정: 메인 반찬 접시 1개, 빈 접시 → 반찬은 사람이 담음)
   - {item: plate}
-center_clearance_mm: 150.0           # 가운데 위치: 자리들의 중앙에서 시작해, 자리 식기와 이만큼 떨어질 때까지
+center_clearance_margin_mm: 10.0     # 가운데 접시와 자리 식기 테두리 최소 간격 (11-30: 반경 합 + 여유. 상차림 확정 뒤 3인 자리가 빠듯해 20 → 10)
 stack_top_dz_mm: 5.0                 # 포갠 그릇 위·아래 판정: 검출 높이 차가 이 이상이면 높은 쪽이 위
 grip_clearance_mm: 20.0              # 테두리 파지점과 이웃 물체 외곽의 최소 간격 (손가락 두께+여유, 실측 전)
 move_clearance_mm: 20.0              # move_dish 목적지: 옮길 식기 외곽과 다른 물체 외곽 최소 간격
@@ -83,6 +145,7 @@ clear_station:                       # 정리 위치 (설거지 트레이). 차�
 #   선반 폭 y = -323.94 ~ -623.94 mm (x = 274.81 에서 측정), 길이는 식탁과 나란히 x 방향).
 # 좌표는 '팔이 위에서 수직으로 집을 수 있는 범위(베이스에서 800 mm 이내)' 로 계산한 값 → 실물 교시로 최종 확인.
 #   y=-400 줄은 x 693 mm 까지, y=-550 줄은 x 581 mm 까지 닿음. z_mm = 식탁(table_z_mm) 기준 높이.
+# 11-29: 식탁에 네오프렌을 깔아 table_z 가 +5 → 선반 z_mm −3 → −8 (선반 실제 높이·오늘 선반 보정은 그대로)
 # 내용(무엇이 몇 개)은 DB storage_inventory 가 기준.
 storage:
   stack_on:                          # 올릴 식기 → 바로 아래에 올 수 있는 식기
@@ -90,23 +153,28 @@ storage:
     soup_bowl: [soup_bowl]
     plate: [plate]
   stacks:
-    stack_A: {type: soup_bowl, pos: [130.0, -400.0], z_mm: -3.0, max: 3}   # 2026-11-28 −20 mm: 밥그릇 더미와 간격 25 → 45 mm
-    stack_B: {type: rice_bowl, pos: [300.0, -400.0], z_mm: -3.0, max: 3}
-    stack_C: {type: plate, pos: [490.0, -477.0], z_mm: -3.0, max: 3}   # 2026-11-28 +10 mm: 밥그릇 더미와 간격 28 → 38 mm
-  # pos is the grip point 35% along the utensil from the table-side handle end.
+    stack_A: {type: soup_bowl, pos: [130.0, -400.0], z_mm: -8.0, max: 3}   # 2026-11-28 −20 mm: 밥그릇 더미와 간격 25 → 45 mm
+    stack_B: {type: rice_bowl, pos: [300.0, -400.0], z_mm: -8.0, max: 3}
+    stack_C: {type: plate, pos: [490.0, -477.0], z_mm: -8.0, max: 3}   # 2026-11-28 +10 mm: 밥그릇 더미와 간격 28 → 38 mm
+  # 수저 모양 (11-29 실측). 비전으로 선반 수저를 잡을 때 집는 점 = 머리 끝에서 grip_from_head_mm
+  #   (= 구역 식탁쪽 변 y − 칸 집기 y: 숟가락 −490 − (−563) = 73, 포크 −490 − (−568) = 78)
+  utensil_shape: {length_mm: 142.0, head_edge_y_mm: -490.0, grip_from_head_mm: {spoon: 73.0, fork: 78.0}}
+  # pos = 집는 점. 11-29 실물 보정: 머리가 +y(식탁 쪽), 손잡이 끝이 −y. 무게중심을 집음.
+  #   U1 에서 숟가락 y −24, 포크 y −29 (칸 좌표 −539 기준) → 숟가락 칸 −563, 포크 칸 −568. U2~U6 은 같은 방식으로 놓는다고 보고 같은 값
   holders:
-    U1: {type: spoon, pos: [90.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
-    U2: {type: spoon, pos: [140.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
-    U3: {type: spoon, pos: [190.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
-    U4: {type: fork, pos: [240.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
-    U5: {type: fork, pos: [290.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
-    U6: {type: fork, pos: [340.0, -539.0], z_mm: -3.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, 1]}
+    U1: {type: spoon, pos: [90.0, -563.0], z_mm: -8.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, -1]}
+    U2: {type: spoon, pos: [140.0, -563.0], z_mm: -8.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, -1]}
+    U3: {type: spoon, pos: [190.0, -563.0], z_mm: -8.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, -1]}
+    U4: {type: fork, pos: [240.0, -568.0], z_mm: -8.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, -1]}
+    U5: {type: fork, pos: [290.0, -568.0], z_mm: -8.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, -1]}
+    U6: {type: fork, pos: [340.0, -568.0], z_mm: -8.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, -1]}
   temp_slots:
-    temp_1: {pos: [180.0, -245.0], z_mm: 0.0, diameter_mm: 140}   # 2026-11-28 +30 mm (사용자 요청)
-    temp_2: {pos: [350.0, -245.0], z_mm: 0.0, diameter_mm: 140}   # 2026-11-28 +30 mm (사용자 요청)
+    temp_1: {pos: [170.0, -110.0], z_mm: 0.0, diameter_mm: 140}   # 2026-11-30 상차림 확정 뒤 로봇 앞으로 (예전 (180, −245): −y 자리 밥그릇과 겹침). 전원선 띠와 18 mm
+    temp_2: {pos: [160.0, 80.0], z_mm: 0.0, diameter_mm: 140}    # 2026-11-30 상차림 확정 뒤 로봇 앞으로 (예전 (140, 230): +y 자리 포크와 겹침)
+                                                                 #   11-28 전원선 구멍 때문에 비운 띠(y −315~−175)와 겹치지 않음
   stack_height_mm:                   # 위 → 아래 순서, 아래 테두리에서 위 테두리까지
-    rice_bowl: {rice_bowl: 18.5, soup_bowl: 11.0, plate: 43.0}   # 접시 위 밥그릇 전체 63 mm (중앙, 3 cm 옆 62)
-    soup_bowl: {soup_bowl: 26.5, rice_bowl: 47.0, plate: 41.0}  # 밥그릇 위 국그릇 전체 105 mm, 접시 위 61 mm (3 cm 옆 60)
+    rice_bowl: {rice_bowl: 18.5, soup_bowl: 11.0, plate: 41.0}   # rice/rice 18.5 는 11-29 집기 보정 1~3단 dz 같음으로 확인. 접시 위 밥그릇 전체 63 mm (중앙, 3 cm 옆 62) → 접시 높이 22 실측으로 43→41
+    soup_bowl: {soup_bowl: 26.5, rice_bowl: 47.0, plate: 39.0}  # 접시 위 전체 61 유지: 접시 높이 22 실측으로 41→39. soup/soup 26.5 는 2026-11-29 집기 보정 2·3단으로 확인. 밥그릇 위 국그릇 전체 105 mm, 접시 위 61 mm (3 cm 옆 60)
     # 2026-11-28 실측. stack_on 에 없는 조합(밥그릇·접시 위 국그릇 등)은 보관에 쓰지 않고, 사람이 식탁에 포개 둔 위 식기를 집는 높이에만 쓴다
     plate: {plate: 8.0}              # 기존 임시 증가량. 이번 시연에서 접시는 1개
 

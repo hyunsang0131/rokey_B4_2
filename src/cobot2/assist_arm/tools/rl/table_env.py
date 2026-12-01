@@ -24,7 +24,9 @@ RELOCATE_COST = 2.0
 BURIAL_COST = 1.0
 BLOCKED_COST = 20.0
 COMPLETE_REWARD = 20.0
-SEAT_ANCHORS = ((605.0, -175.0), (615.0, 225.0), (340.0, 80.0))
+# 2026-11-30: 실제 식탁(x 0~900, y ±325) 기준 자리 — −y 쪽, +y 쪽, 맞은편(+x 끝). 식기가 식탁 안·팔 닿는 곳이 되도록
+#   TablePlanner.fit_seat 로 당긴 값. [2] = 1인 시연 자리(맞은편). 예전: ((605, −175), (615, 225), (340, 80))
+SEAT_ANCHORS = ((400.0, -265.0), (400.0, 265.0), (670.0, 0.0))   # 11-30 상차림 확정: 양옆 자리 450 → 400 (좌석끼리 겹침 방지)
 RICE, SOUP = 'rice_bowl', 'soup_bowl'
 DEMO_STACKS = ((SOUP, SOUP, RICE, RICE), (SOUP, RICE))
 MIXED_PARTIAL_SHARE = 0.60
@@ -40,8 +42,8 @@ NUDGE_EXTRA_COST = 0.2       # 밀기 1회 = 동작 −1 + 이만큼 (시간·�
 NUDGE_SHORT_COST = 1.0       # 덜 밀림(5%)
 NUDGE_SHORT_PROB = 0.05
 NUDGE_NOISE_MM = 5.0
-CONTAINED_SEATS = ((600.0, -170.0), (600.0, 230.0))
-SEAT_JITTER_MM = 24.0
+CONTAINED_SEATS = ((670.0, 0.0), (400.0, 265.0))   # 11-30 새 식탁 (예전 (600, −170), (600, 230))
+SEAT_JITTER_MM = 12.0   # 11-30 상차림 확정: 24 → 12 (실제 자리는 고정, 3인 배치가 빠듯함)
 ITEM_JITTER_MM = 9.0
 
 
@@ -103,6 +105,8 @@ class TableEnv(gym.Env):
             n = int(rng.integers(min_people, max_people + 1))
             anchors = rng.choice(len(SEAT_ANCHORS), n, replace=False)
             xy = np.array(SEAT_ANCHORS)[anchors] + rng.uniform(-SEAT_JITTER_MM, SEAT_JITTER_MM, (n, 2))
+            if self.layout.get('table_rect_mm'):       # 실행과 같게: 식기가 식탁 안·팔 닿는 곳이 되도록 안쪽으로
+                xy = np.array([self.planner.fit_seat(point, reach_margin=ITEM_JITTER_MM * 1.5) for point in xy])
             seats = {i: {'xy': point.tolist(), 'state': SEAT_DONE} for i, point in enumerate(xy, 1)}
             slots = self.planner.table_slots(seats)
             points = [point for _, _, point in slots]
@@ -113,7 +117,10 @@ class TableEnv(gym.Env):
                 continue
             if any(self.planner.intersects_table_keepout(item, point, ITEM_JITTER_MM) for _, item, point in slots):
                 continue
-            if all(action_separation(a, b) >= 85 for i, a in enumerate(points) for b in points[:i]):
+            # 11-30 상차림(숟가락·포크를 38 mm 간격으로 나란히): 수저끼리는 30 mm, 그 밖은 예전처럼 85 mm
+            items = [item for _, item, _ in slots]
+            if all(action_separation(a, b) >= (30 if {items[i], items[j]} <= {'spoon', 'fork'} else 85)
+                   for i, a in enumerate(points) for j, b in enumerate(points[:i])):
                 return seats
         raise ValueError('도달 가능하고 겹치지 않는 자리를 생성할 수 없습니다')
 
@@ -264,6 +271,8 @@ class TableEnv(gym.Env):
         elif not demo and n < 3 and rng.random() < 0.5:
             # Mix meal leftovers without changing the available count or stacking constraints.
             move = int(rng.integers(1, 4 - n))
+            room = self.planner.storage['stacks']['stack_A']['max'] - len(stock['stack_A'])
+            move = min(move, room)                     # 11-30: 1인 장면에서 국그릇 더미가 4개가 되던 버그
             stock['stack_A'].extend(stock['stack_B'][-move:])
             del stock['stack_B'][-move:]
         self.storage = {slot: items for slot, items in stock.items() if items}

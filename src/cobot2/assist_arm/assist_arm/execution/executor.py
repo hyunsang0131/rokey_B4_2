@@ -21,7 +21,7 @@ from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils
                                                 needs_reobserve, utensil_grip_point)
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
-                                                CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History,
+                                                CONTAINABLE, CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History,
                                                 STACK_UNMEASURED_NOTICE)
 
 REASON_KO = {'out_of_workspace': '손이 닿지 않아', 'no_space': '놓을 자리가 없어',
@@ -89,13 +89,22 @@ def _flag(tm, name):
         return False
 
 
+def utensil_shape(layout):
+    return ((layout.get('storage', {}) or {}).get('utensil_shape')) or {}
+
+
 def utensil_zone(layout):
-    """보관 칸 U1~U6 를 감싸는 선반 수저 구역 (손잡이 끝 +49 mm, 머리 끝 −91 mm, 폭 ±17.5 mm)."""
+    """선반 수저 구역. utensil_shape 가 있으면 머리 끝을 맞추는 식탁쪽 변(head_edge_y_mm)에서 −y 로 수저 길이
+    (+여유 20 mm), 없으면 예전 규칙(칸 집기점에서 +49 / −91). x 는 칸 x ±17.5."""
     holders = (layout.get('storage', {}) or {}).get('holders') or {}
     xs = [cfg['pos'][0] for cfg in holders.values()]
     ys = [cfg['pos'][1] for cfg in holders.values()]
     if not xs:
         return None
+    shape = utensil_shape(layout)
+    if 'head_edge_y_mm' in shape:
+        edge, length = float(shape['head_edge_y_mm']), float(shape.get('length_mm', 142.0))
+        return ((min(xs) - 17.5, max(xs) + 17.5), (edge - length - 20.0, edge + 20.0))
     return ((min(xs) - 17.5, max(xs) + 17.5), (min(ys) - 91.0, max(ys) + 49.0))
 
 
@@ -160,6 +169,19 @@ class Executor:
         # 집기
         t0 = time.monotonic()
         handle_yaw = None
+        line = a.det.get('line') if a.det is not None and a.item in CONTAINABLE else None
+        if line is not None:                           # 3D 축을 아는 수저 (기울어짐·그릇 안·포갬 위)
+            xyz = np.array(a.det['xyz'], float)
+            try:
+                tm.pick_utensil_line(a.item, a.det, getattr(self, 'dets', None) or [])
+            except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+                self._log('pick', a, success=False, code=_error_code(e), t0=t0)
+                if tm.holding == a.item:
+                    self._after_pick(a, xyz)
+                raise
+            self._log('pick', a, t0=t0)
+            self._after_pick(a, xyz)
+            return self._place_after_pick(a, place_z_offset)
         if a.det is not None:                          # 테이블 위 물체 (정리)
             xyz = np.array(a.det['xyz'], float)
             if a.contained_in and not getattr(tm, 'contained_grasp_allowed', False):
@@ -175,8 +197,26 @@ class Executor:
             xyz = np.array(list(a.src_xy) + [0.0], float)
             z_off = _loc_z(tm, a.src) + stack_top_offset(tm, inventory)
             shelf = (getattr(tm, 'shelf_poses', None) or {}).get(a.src)
+            if shelf is not None and shelf.get('line') is not None:   # 선반 수저 3D 축 (grasp:) → 식탁 수저와 같은 잡기
+                xyz = np.array(shelf['xyz'], float)
+                if shelf.get('stack_state') == STACK_TOP:
+                    self.shelf_dirty = True
+                try:
+                    tm.pick_utensil_line(a.item, shelf, getattr(tm, 'shelf_dets', None) or [])
+                except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+                    self._log('pick', a, success=False, code=_error_code(e), t0=t0)
+                    if tm.holding == a.item:
+                        self._after_pick(a, xyz)
+                    raise
+                self._log('pick', a, t0=t0)
+                self._after_pick(a, xyz)
+                self.tm.shelf_poses.pop(a.src, None)    # 집은 칸은 비었다 (다시 보기 전까지 같은 자세로 또 집지 않음)
+                return self._place_after_pick(a, place_z_offset)
             if shelf is not None:                      # 인식 v2: 선반 수저를 실제 인식 위치·방향으로 집는다
-                xyz = np.array(list(utensil_grip_point(shelf)) + [0.0], float)
+                shape = utensil_shape(tm.layout)
+                xyz = np.array(list(utensil_grip_point(
+                    shelf, default_len=float(shape.get('length_mm', 140.0)),
+                    from_head_mm=(shape.get('grip_from_head_mm') or {}).get(a.item))) + [0.0], float)
                 handle_yaw = shelf.get('yaw')
                 if shelf.get('stack_state') == STACK_TOP:
                     self.shelf_dirty = True            # 아래 수저가 드러나므로 다음에 선반을 다시 본다
@@ -189,6 +229,10 @@ class Executor:
             raise
         self._log('pick', a, t0=t0)
         self._after_pick(a, xyz)
+        return self._place_after_pick(a, place_z_offset)
+
+    def _place_after_pick(self, a, place_z_offset):
+        tm = self.tm
         # 놓기
         t1 = time.monotonic()
         skill = {'stack': 'place_stack', 'holder': 'place_holder'}.get(a.dst_site, 'place')
@@ -263,7 +307,7 @@ class Executor:
                     return self._finish(BLOCKED, reason)
             dets = None
             if self.mode == 'clear' or set_dets is None:
-                tm.observe_table()
+                getattr(tm, 'observe_detect', tm.observe_table)()
                 try:
                     dets = tm.detect_all(planner.clear_classes)
                 except TaskFailed:
@@ -290,10 +334,12 @@ class Executor:
                         max_actions = len(dets)
             inventory = tm.db.inventory(with_confirmed_empty=planner.fixed_utensil_slots)
             planner.allow_unmeasured_stack = bool(getattr(tm, 'unmeasured_stack_grasp_allowed', False))
+            self.dets = dets
+            utensil_lines = bool(dets) and all(d.get('line') is not None for d in dets if d['cls'] in CONTAINABLE)
             res = planner.next_action(dets, inventory, seats=seats,
                                       holding=tm.holding, mode=self.mode, history=self.history,
                                       use_policy=not (self.mode == 'clear' and target_xy is not None),
-                                      allow_contained=getattr(tm, 'contained_grasp_allowed', False),
+                                      allow_contained=getattr(tm, 'contained_grasp_allowed', False) or utensil_lines,
                                       clear_context=clear_context)
             if dets is not None and self.mode == 'clear':
                 self.history.prev_dets = [dict(d) for d in dets]
@@ -336,6 +382,7 @@ class Executor:
         for name, items in inventory.items():
             tm.db.inventory_set(name, items)
         tm.shelf_poses = poses
+        tm.shelf_dets = dets                       # 아래 깔린 수저 높이 (수저 잡기 바닥)
         self.shelf_blocked = blocked
         if stack_check and _flag(tm, 'shelf_stack_check'):
             classes = ['rice_bowl', 'soup_bowl', 'plate', 'bowl']
@@ -365,6 +412,9 @@ def run_plan(tm, mode, seats=None, target_xy=None, max_actions=None):
     use_policy = tm.planner.policy is not None and not (mode == 'clear' and target_xy is not None)
     planner_kind = getattr(tm.planner.policy, 'planner_kind', 'rl') if use_policy else 'rule'
     seats = seats if seats is not None else load_seats(tm)
+    if mode == 'set_table' and hasattr(tm.planner, 'fit_seat') and tm.layout.get('table_rect_mm'):
+        for seat in seats.values():                    # 콕 찍은 자리 → 식기가 식탁 안·팔 닿는 곳이 되도록 안쪽으로
+            seat['xy'] = tm.planner.fit_seat(seat['xy'])
     ep = tm.db.start_episode(mode, planner_kind, people=len(seats) or None)
     ex = Executor(tm, mode, ep)
     try:

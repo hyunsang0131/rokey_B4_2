@@ -39,6 +39,12 @@ def test_grip_yaw_matches_holder_convention():
     assert pv.grip_yaw_for_handle(-90.0) == pytest.approx(0.0)     # 손잡이 방향이 반대여도 같은 집기
 
 
+def test_grip_point_from_head_end():
+    # 손잡이가 +y(yaw 90), 길이 142, 머리 끝에서 73 → 중심에서 손잡이 쪽으로 2
+    p = pv.utensil_grip_point({'xyz': [100.0, -550.0, 0.0], 'yaw': 90.0, 'size': 142.0}, from_head_mm=73.0)
+    assert p == pytest.approx([100.0, -548.0])
+
+
 def test_grip_point_is_35_percent_from_handle_end():
     p = pv.utensil_grip_point({'xyz': [100.0, -550.0, 0.0], 'yaw': 90.0, 'size': 140.0})
     assert p == pytest.approx([100.0, -550.0 + 21.0])           # 중심에서 손잡이 쪽으로 0.15 × 140
@@ -70,7 +76,7 @@ def test_check_shelf_stacks_against_db():
     wrong_top = [dict(ok[0], cls='soup_bowl'), ok[1]]
     assert pv.check_shelf_stacks(wrong_top, stacks, inv, items, heights, surface) == ['stack_A:top_soup_bowl_db_rice_bowl']
     too_high = [dict(ok[0], xyz=[*stacks['stack_A']['pos'], top_a + 18.0]), ok[1]]
-    assert pv.check_shelf_stacks(too_high, stacks, inv, items, heights, surface) == ['stack_A:height_+18mm']
+    assert pv.check_shelf_stacks(too_high, stacks, inv, items, heights, surface) == ['stack_A:height_+17mm']
     extra = ok + [{'cls': 'soup_bowl', 'xyz': [*stacks['stack_B']['pos'], surface + 55.0]}]
     assert pv.check_shelf_stacks(extra, stacks, inv, items, heights, surface) == ['stack_B:not_empty']
 
@@ -114,7 +120,7 @@ def test_shield_uses_perceived_stack_order_when_heights_are_equal():
     bottom = {'id': 1, 'cls': 'soup_bowl', 'xyz': [520.0, 0.0, 30.0], 'stack_state': 2}
     top = {'id': 2, 'cls': 'rice_bowl', 'xyz': [522.0, 2.0, 32.0], 'stack_state': 1}
     res = _clear_targets([bottom, top])
-    assert res.action.det is top and res.action.pick_z_offset == pytest.approx(8.0)   # 국그릇 위 밥그릇 실측
+    assert res.action.det is top and res.action.pick_z_offset == pytest.approx(9.0)   # 국그릇 위 밥그릇 실측 (11-29 국그릇 높이 56)
     assert _clear_targets([dict(bottom, stack_state=None), dict(top, stack_state=None)]).status == 'BLOCKED'
 
 
@@ -159,10 +165,13 @@ def test_set_table_picks_shelf_utensils_at_perceived_pose(db):
     _stock(db)
     shelf = [U(11, 'fork', [100, -560], yaw=80.0), U(12, 'spoon', [230, -545], yaw=100.0)]
     tm = V2TM(db, [], shelf=shelf, shelf_perception=True)
-    assert run_plan(tm, 'set_table', seats={1: {'xy': [340.0, 80.0], 'state': 'EMPTY'}}) == 'DONE'
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0], 'state': 'EMPTY'}}) == 'DONE'
     utensil = {item: (xy, yaw) for item, xy, yaw in tm.picks if item in ('spoon', 'fork')}
-    exp_fork = pv.utensil_grip_point(shelf[0])
-    exp_spoon = pv.utensil_grip_point(shelf[1])
+    shape = LAYOUT['storage']['utensil_shape']        # 11-29 실측: 머리 끝에서 무게중심까지
+    exp_fork = pv.utensil_grip_point(shelf[0], default_len=shape['length_mm'],
+                                     from_head_mm=shape['grip_from_head_mm']['fork'])
+    exp_spoon = pv.utensil_grip_point(shelf[1], default_len=shape['length_mm'],
+                                      from_head_mm=shape['grip_from_head_mm']['spoon'])
     assert utensil['fork'][0] == pytest.approx(list(np.round(exp_fork, 1))) and utensil['fork'][1] == 80.0
     assert utensil['spoon'][0] == pytest.approx(list(np.round(exp_spoon, 1))) and utensil['spoon'][1] == 100.0
     assert tm.shelf_calls == 1
@@ -182,7 +191,7 @@ def test_shelf_reobserved_after_taking_utensil_lying_on_top(db):
             tm.shelf = [spoon_under]
         return original(classes, view)
     tm.detect_shelf = detect_shelf
-    assert run_plan(tm, 'set_table', seats={1: {'xy': [340.0, 80.0], 'state': 'EMPTY'}}) == 'DONE'
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0], 'state': 'EMPTY'}}) == 'DONE'
     order = [p[0] for p in tm.picks if p[0] in ('spoon', 'fork')]
     assert order.index('fork') < order.index('spoon') and tm.shelf_calls == 2
 
@@ -191,7 +200,7 @@ def test_shelf_overflow_and_stack_mismatch_stop_before_motion(db):
     _stock(db)
     too_many = [U(30 + i, 'spoon', [80 + 40 * i, -540]) for i in range(4)]
     tm = V2TM(db, [], shelf=too_many, shelf_perception=True)
-    assert run_plan(tm, 'set_table', seats={1: {'xy': [340.0, 80.0]}}) == 'BLOCKED'
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0]}}) == 'BLOCKED'
     assert not tm.picks and tm.said[-1] == '선반 수저 구역에 수저가 너무 많아요'
 
     _stock(db)
@@ -202,7 +211,7 @@ def test_shelf_overflow_and_stack_mismatch_stop_before_motion(db):
              {'id': 42, 'cls': 'plate', 'xyz': [*stacks['stack_C']['pos'], surface + 20.0]}]
     tm = V2TM(db, [], shelf=[U(43, 'spoon', [100, -540]), U(44, 'fork', [250, -540])] + wrong,
               shelf_perception=True, shelf_stack_check=True)
-    assert run_plan(tm, 'set_table', seats={1: {'xy': [340.0, 80.0]}}) == 'BLOCKED'
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0]}}) == 'BLOCKED'
     assert not tm.picks and tm.said[-1] == '선반 그릇 더미가 기록과 달라요. 확인해 주세요'
     reason = db.query('SELECT reason FROM episodes ORDER BY id DESC LIMIT 1')[0]['reason']
     assert reason == 'shelf_stack_mismatch:stack_A:top_rice_bowl_db_soup_bowl'
@@ -221,6 +230,42 @@ def test_uncertain_table_object_is_reobserved_from_second_view(db):
 def test_flags_off_keeps_fixed_holder_pick(db):
     _stock(db, U1=['spoon'], U4=['fork'])
     tm = V2TM(db, [], shelf=[U(50, 'spoon', [230, -545])])                    # 선반 인식 꺼짐 → 무시
-    assert run_plan(tm, 'set_table', seats={1: {'xy': [340.0, 80.0], 'state': 'EMPTY'}}) == 'DONE'
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0], 'state': 'EMPTY'}}) == 'DONE'
     spoon = next(p for p in tm.picks if p[0] == 'spoon')
     assert spoon[1] == pytest.approx(HOLDERS['U1']['pos']) and spoon[2] is None and tm.shelf_calls == 0
+
+
+def test_shelf_utensils_with_3d_line_are_picked_by_line_plan(db):
+    """11-30: 선반 수저를 grasp: (3D 축)로 보면 식탁 수저와 같은 pick_utensil_line 으로 집는다 (고정 칸 위치가 아니라)."""
+    _stock(db)
+    line_f = {'head': np.array([120.0, -500.0, -8.0]), 'axis': np.array([0.17, -0.985, 0.0]), 'length': 142.0}
+    line_s = {'head': np.array([250.0, -505.0, -8.0]), 'axis': np.array([-0.26, -0.966, 0.0]), 'length': 142.0}
+    shelf = [U(61, 'fork', [132, -570], line=line_f, stack_state=0, uncertain=False),
+             U(62, 'spoon', [232, -574], line=line_s, stack_state=0, uncertain=False)]
+    tm = V2TM(db, [], shelf=shelf, shelf_perception=True)
+    lines = []
+
+    def pick_utensil_line(item, d, dets):
+        lines.append((item, d['id']))
+        tm.holding = item
+    tm.pick_utensil_line = pick_utensil_line
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0], 'state': 'EMPTY'}}) == 'DONE', tm.said
+    assert sorted(lines) == [('fork', 61), ('spoon', 62)]
+    assert not [p for p in tm.picks if p[0] in ('spoon', 'fork')]         # 고정 칸 집기는 쓰지 않음
+    assert all(db.inventory(name) == [] for name in HOLDERS)
+
+
+def test_detect_shelf_uses_grasp_lines_for_utensils():
+    from types import SimpleNamespace
+    from assist_arm.execution.robot_io import RobotIO
+    calls = []
+    fake = SimpleNamespace(wp={'shelf_utensil_view_j': [0] * 6}, at_observe=True,
+                           movej=lambda q: calls.append(('movej', q)), g=lambda k: 0.0,
+                           use_fake_detections=lambda: False, flag=lambda k: k == 'utensil_3d',
+                           detect_utensil_lines=lambda cls: calls.append(('grasp', cls)) or [{'cls': 'spoon'}],
+                           in_workspace=lambda d: d,
+                           _detect_v2=lambda prefix, cls: calls.append((prefix, cls)) or [])
+    out = RobotIO.detect_shelf(fake, ['spoon', 'fork'], 'shelf_utensil_view_j')
+    assert out == [{'cls': 'spoon'}] and ('grasp', ['spoon', 'fork']) in calls and fake.view_name == 'shelf_utensil_view_j'
+    RobotIO.detect_shelf(fake, ['rice_bowl'], 'shelf_utensil_view_j')       # 그릇 더미 대조는 그대로 shelf2:
+    assert ('shelf2:', ['rice_bowl']) in calls

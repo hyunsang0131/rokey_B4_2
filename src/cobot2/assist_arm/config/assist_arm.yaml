@@ -51,7 +51,7 @@ rs_hand_node:
     require_observing: true             # 관찰 자세(로봇 정지)일 때만 RealSense 손 인식
     rate_hz: 15.0
     robot_id: dsr01
-    gripper2cam_path: ''
+    gripper2cam_path: ''   # 비우면 config/T_gripper2camera_tcp174.npy (11-29). 'robot_control' = 예전 파일
     table_z_mm: 0.0                     # 깊이가 없을 때 대신 쓸 테이블 높이 (table_layout.yaml 과 같게)
     min_depth_mm: 100.0
     max_depth_mm: 1500.0
@@ -93,7 +93,7 @@ voice_command_node:
 spill_node:
   ros__parameters:
     robot_id: dsr01
-    gripper2cam_path: ''
+    gripper2cam_path: ''   # 비우면 config/T_gripper2camera_tcp174.npy (11-29). 'robot_control' = 예전 파일
     table_roi: [0, 0, 0, 0]   # table_view 자세 RealSense 영상에서 테이블만 [x1,y1,x2,y2]
     reference_path: ~/data/assist_arm/table_reference.npz
     scan_frames: 10
@@ -139,13 +139,15 @@ task_manager:
     gripper_name: rg2
     toolcharger_ip: 192.168.1.1
     toolcharger_port: '502'
-    gripper2cam_path: ''
+    gripper2cam_path: ''   # 비우면 config/T_gripper2camera_tcp174.npy (11-29). 'robot_control' = 예전 파일
     waypoints_file: ''        # 비우면 share/assist_arm/config/waypoints.yaml
     table_layout_file: ''     # 비우면 share/assist_arm/config/table_layout.yaml
     dry_run: false
     verify_contained_emulator: false  # 검증 스크립트만 사용. loopback 가상 하드웨어 URDF를 확인한다.
+    detect_pose: detect       # 물체 인식 자세: detect(수직 650 mm, waypoints.table_detect_j) | observe(예전 비스듬한 관찰 자세)
+    utensil_3d: true          # 수저 3D 축 인식(grasp:)으로 기울어진·그릇 안·겹친 수저 집기. 지원 안 하는 인식이면 자동으로 예전 방식
     use_planner: true         # v2.2: 정리·세팅을 table_planner + 실행기로 (false = 예전 방식: 가까운 순서·고정 정리 자리)
-    planner_mode: rl          # rl(검증 정책 policies/task3g_A_s95.npz) | expose_rule(예비) | rule
+    planner_mode: rl          # rl(검증 정책 policies/task3g_L2_A_s96.npz) | expose_rule(예비) | rule
     planner_policy_path: ''   # 비우면 패키지 기본 정책. rl 에서 다른 .npz 를 쓸 때만 지정
     dry_fake_detections: true
     enable_bring_dish: true

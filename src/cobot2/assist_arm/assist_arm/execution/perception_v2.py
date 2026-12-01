@@ -52,14 +52,19 @@ def grip_yaw_for_handle(handle_deg):
     return (90.0 - float(handle_deg) + 90.0) % 180.0 - 90.0
 
 
-def utensil_grip_point(det, frac_from_handle=0.35, default_len=140.0):
-    """인식 중심 → 집는 점. 보관 칸 집기점과 같은 규칙(손잡이 끝에서 길이의 35%)."""
+def utensil_grip_point(det, frac_from_handle=0.35, default_len=140.0, from_head_mm=None):
+    """인식 중심 → 집는 점. yaw 는 손잡이 끝 쪽 방향.
+    from_head_mm 이 있으면 머리 끝에서 그 거리 (11-29 실측: 무게중심, storage.utensil_shape),
+    없으면 예전 규칙(손잡이 끝에서 길이의 frac_from_handle)."""
     xy = np.asarray(det['xyz'][:2], float)
     yaw = det.get('yaw')
     if yaw is None:
         return xy
     length = float(det.get('size') or default_len) or default_len
-    shift = (0.5 - frac_from_handle) * length
+    if from_head_mm is not None:
+        shift = float(from_head_mm) - 0.5 * length        # 중심에서 손잡이 쪽(+)으로
+    else:
+        shift = (0.5 - frac_from_handle) * length
     r = math.radians(yaw)
     return xy + shift * np.array([math.cos(r), math.sin(r)])
 

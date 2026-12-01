@@ -872,7 +872,7 @@ def _real_layout_tm(db, dets):
     return tm
 
 
-@pytest.mark.parametrize('top,below,lift', [('soup_bowl', 'rice_bowl', 50.0), ('rice_bowl', 'soup_bowl', 8.0),
+@pytest.mark.parametrize('top,below,lift', [('soup_bowl', 'rice_bowl', 49.0), ('rice_bowl', 'soup_bowl', 9.0),   # 11-29 그릇 높이 실측(국 56)
                                             ('rice_bowl', 'rice_bowl', 18.5), ('soup_bowl', 'soup_bowl', 26.5)])
 def test_table_stack_top_is_picked_at_measured_height(db, top, below, lift):
     """사람이 식탁에 포개 둔 그릇: 위 그릇을 먼저, 실측 포갬 높이만큼 올려서 집는다 (2026-11-28 실측)."""
@@ -883,7 +883,7 @@ def test_table_stack_top_is_picked_at_measured_height(db, top, below, lift):
     assert picks[1] == ('pick', below, 0.0)
 
 
-@pytest.mark.parametrize('top,lift', [('rice_bowl', 5.0), ('soup_bowl', 6.0)])
+@pytest.mark.parametrize('top,lift', [('rice_bowl', 5.0), ('soup_bowl', 5.0)])   # 11-29 실측 접시 22·국 56, 전체 61 유지
 def test_bowl_on_plate_is_picked_at_measured_height(db, top, lift):
     tm = _real_layout_tm(db, [det(1, 'plate', [600, 0]), det(2, top, [625, 10])])
     assert run_plan(tm, 'clear', seats={}) == 'DONE'
@@ -907,3 +907,25 @@ def test_unmeasured_table_stack_still_runs_in_simulated_modes(db):
     assert run_plan(tm, 'clear', seats={}) == 'DONE'
     picks = [move for move in tm.moves if move[0] == 'pick']
     assert picks[0] == ('pick', 'bowl', 0.0)
+
+
+def test_utensil_with_3d_line_in_bowl_is_picked_first_via_line(db):
+    """11-30: 수저 3D 축(line)이 있으면 그릇 안 수저도 막지 않고 수저 먼저, pick_utensil_line 으로 집는다."""
+    import numpy as np
+    line = {'head': np.array([600.0, 0.0, 10.0]), 'axis': np.array([0.866, 0.0, 0.5]), 'length': 142.0}
+    spoon = {**det(2, 'spoon', [640, 0]), 'line': line, 'stack_state': 0, 'uncertain': False}
+    bowl = _zdet(1, 'rice_bowl', [600, 0], 5.0)
+    tm = _real_layout_tm(db, [bowl, spoon])
+    for loc, items in tm.layout['initial_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm.contained_grasp_allowed = False                 # 실물 기본: 그릇 안 수저 높이 미보정
+
+    def pick_utensil_line(item, d, dets):
+        assert d['line'] is line and any(x['cls'] == 'rice_bowl' for x in dets)
+        tm.moves.append(('pick_line', item))
+        tm.holding = item
+    tm.pick_utensil_line = pick_utensil_line
+    res = run_plan(tm, 'clear', seats={})
+    assert res == 'DONE', (tm.said, tm.moves)
+    picks = [m for m in tm.moves if m[0] in ('pick', 'pick_line')]
+    assert picks[0] == ('pick_line', 'spoon') and picks[1][:2] == ('pick', 'rice_bowl')

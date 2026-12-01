@@ -59,7 +59,7 @@ def has_loopback_virtual_hardware(description):
                {'mode': 'virtual', 'host': '127.0.0.1', 'rt_host': '127.0.0.1'}.items())
 
 
-DEFAULT_POLICY = 'task3g_A_s95.npz'      # 3g A (이전 기본: task3f_s82.npz)
+DEFAULT_POLICY = 'task3g_L2_A_s96.npz'  # 11-30 새 식탁 배치 재학습 (이전 기본: task3g_A_s95.npz)
 
 
 def default_policy_path():
@@ -122,7 +122,10 @@ class TaskManager(Node, RobotIO):
         # 인지
         p('detection_service', '/assist/get_3d_position')
         # 인식 v2 (노션 '인식 v2 출력 형식 제안'). 은상 인식이 all2:/shelf2: 를 지원할 때 켠다. 기본은 모두 꺼짐
+        p('detect_pose', 'detect')         # 물체 인식 자세: detect(수직 650 mm, table_detect_j) | observe(예전 비스듬한 관찰 자세)
+        p('utensil_3d', True)              # 수저 3D 축(grasp:): 기울어짐·그릇 안·포갬 위 수저. 인식이 지원 안 하면 상자 중심으로 대체
         p('perception_v2', False)          # 식탁 all2: (포갬 상태·애매함·손잡이 방향) + 애매하면 다시 보기
+        p('held_measure', True)            # 수저를 든 뒤 손목 카메라로 쥔 높이를 재 놓을 높이에 반영 (held:, 기준 필요)
         p('shelf_perception', False)       # 세팅 전 선반 수저 구역을 보고 가상 칸 U1~U6 배정 (shelf2:spoon,fork)
         p('shelf_stack_check', False)      # 세팅 전 선반 그릇 더미 맨 위를 DB 와 대조 (shelf2:rice_bowl,…)
         p('cup_class', 'cup')
@@ -173,6 +176,7 @@ class TaskManager(Node, RobotIO):
         self.stop_flag = self.pause_flag = self.cancel_flag = False
         self.busy = False
         self.holding = None                     # 그리퍼가 쥔 종류 (robot_io.pick/grip 이 갱신)
+        self.held_utensil = None                # 3D 축으로 집은 수저의 잡은 방향 (놓을 때 수평 보정)
         policy = select_planner_policy(self.g('planner_mode'), self.g('planner_policy_path'), self.get_logger())
         self.planner = TablePlanner(self.layout, workspace=self.layout.get('planner_workspace',
                                                                            self.wp.get('workspace')),

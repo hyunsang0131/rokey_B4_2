@@ -15,10 +15,13 @@ from assist_arm.common.datadb import DataDB
 from assist_arm.execution.executor import Executor
 
 
-def test_temp_metrics_for_rule_with_preexisting_stock():
+def test_temp_metrics_for_rule_with_preexisting_stock(monkeypatch):
     pytest.importorskip('gymnasium')
+    import tools.rl.table_env as TE
     from tools.rl.benchmark_3b import episode
     from tools.rl.table_env import TableEnv
+    # 이 시험의 설정(test_executor LAYOUT)은 예전 식탁 기준 → 자리 후보도 예전 값으로 (11-30 새 식탁 자리와 분리)
+    monkeypatch.setattr(TE, 'SEAT_ANCHORS', ((605.0, -175.0), (615.0, 225.0), (340.0, 80.0)))
 
     env = TableEnv(layout=LAYOUT, scenario='ood_inventory')
     env.reset(seed=1)

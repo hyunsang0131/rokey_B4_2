@@ -39,7 +39,7 @@ def clear_one(tm, det):
 
 # ---------------------------------------------------------------------- 1. 콕 → 사용자 앞으로 / 음식 이름 → 사용자 앞으로
 def bring_dish(tm, args):
-    tm.observe_table()
+    getattr(tm, 'observe_detect', tm.observe_table)()
     if 'point' in args:
         det = nearest(tm.detect_all(dish_classes(tm)), np.array(args['point'][:2]), tm.g('poke_radius_mm'))
         if det is None:
@@ -76,7 +76,7 @@ def clear_dish(tm, args):
             raise TaskFailed('clear_dish: point 필요')
         run_plan(tm, 'clear', seats=load_seats(tm), target_xy=args['point'], max_actions=1)
         return
-    tm.observe_table()
+    getattr(tm, 'observe_detect', tm.observe_table)()
     det = nearest(tm.detect_all(dish_classes(tm) + ['cup']), np.array(args['point'][:2]),
                   tm.g('poke_radius_mm'))
     if det is None:
@@ -135,7 +135,7 @@ def move_dish(tm, args):
         tm.check()
         if tm.holding:
             tm.recover_holding()
-        tm.observe_table()
+        getattr(tm, 'observe_detect', tm.observe_table)()
         groups = tm.layout.get('classes', {})
         dishes = dish_classes(tm)
         classes = list(dict.fromkeys(dishes + groups.get('cups', []) + groups.get('utensils', [])
@@ -163,7 +163,7 @@ def clear_empty(tm, args):
     if tm.g('use_planner'):                          # v2.2: 사람이 '치워' 라고 한 자리(없으면 전부)를 정리
         run_plan(tm, 'clear', seats=load_seats(tm, _done_seats(args)))
         return
-    tm.observe_table()
+    getattr(tm, 'observe_detect', tm.observe_table)()
     th = tm.g('empty_fill_threshold')
     dets = [d for d in tm.detect_all(dish_classes(tm)) if 0 <= d['fill'] < th]
     if not dets:
@@ -185,7 +185,7 @@ def clear_all(tm, args):
     n = 0
     for classes in order:
         for _ in range(int(tm.g('max_clear_items'))):
-            tm.observe_table()
+            getattr(tm, 'observe_detect', tm.observe_table)()
             dets = tm.detect_all(classes)
             if not dets:
                 break
@@ -197,7 +197,7 @@ def clear_all(tm, args):
 # ---------------------------------------------------------------------- 5. "물 줘" + 컵 잡기 → 따르기 → 손 옆 테이블에 내려놓기
 def pour_water(tm, args):
     wp = tm.wp['pour']
-    tm.observe_table()
+    getattr(tm, 'observe_detect', tm.observe_table)()
     cup = tm.detect_one(tm.g('cup_class'))
     tm.say('물 따라 드릴게요')
     tm.pick('cup', cup)
@@ -214,11 +214,10 @@ def pour_water(tm, args):
 
 
 # ---------------------------------------------------------------------- 6. "N명이야" + 자리 콕 N번 → 자리마다 세팅
-def seat_frame(seat_xy):
-    """자리 좌표계: u = 자리 → 로봇 베이스 방향(테이블 안쪽), v = u 를 왼쪽으로 90°"""
-    s = np.array(seat_xy, float)
-    u = -s / (np.linalg.norm(s) + 1e-6)
-    return s, u, np.array([-u[1], u[0]])
+def seat_frame(seat_xy, layout=None):
+    """자리 좌표계 (table_planner.seat_frame 과 같음: 식탁 가장자리 안쪽 방향)"""
+    from assist_arm.execution.table_planner import seat_frame as _frame
+    return _frame(seat_xy, layout)
 
 
 def seat_setting(tm, args):
@@ -240,7 +239,7 @@ def seat_setting(tm, args):
             e.spoken = True
             raise e
         for seat in seats:
-            s, u, v = seat_frame(seat)
+            s, u, v = seat_frame(seat, tm.layout)
             for it in tm.layout['seat_layout']:
                 if it.get('from', 'rack') == 'rack':
                     continue
@@ -253,7 +252,7 @@ def seat_setting(tm, args):
         return
     tm.rack_used = {}
     for i, seat in enumerate(seats):
-        s, u, v = seat_frame(seat)
+        s, u, v = seat_frame(seat, tm.layout)
         for it in tm.layout['seat_layout']:
             off = it.get('offset', [0, 0])
             xy = s + off[0] * u + off[1] * v
@@ -341,7 +340,7 @@ def scan_scene(tm, args):
     /table/snapshot (자세한 3D) 과 /assist/scene (decision_node 용 요약) 에 발행. 물건은 건드리지 않음."""
     groups = tm.layout.get('classes', {})
     classes = dish_classes(tm) + groups.get('cups', ['cup']) + groups.get('utensils', ['spoon', 'fork', 'chopsticks'])
-    tm.observe_table()
+    getattr(tm, 'observe_detect', tm.observe_table)()
     dets = tm.detect_all(classes)
     spill = {'detected': False}
     try:

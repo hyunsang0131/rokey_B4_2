@@ -1,0 +1,2708 @@
+{
+ "pure_rl": true,
+ "init": "scratch",
+ "imitation_episodes": 0,
+ "seed": 96,
+ "requested_steps": 1499136,
+ "stage": "g",
+ "feature_version": 5,
+ "hyperparameters": {
+  "learning_rate": 0.001,
+  "n_steps": 1024,
+  "batch_size": 256,
+  "n_epochs": 5,
+  "gamma": 0.99,
+  "gae_lambda": 0.95,
+  "ent_coef": 0.01,
+  "clip_range": 0.2
+ },
+ "prior_strength": 0.12,
+ "variant": "A",
+ "scene_proportions": {
+  "demo_inventory": 0.24,
+  "contained": 0.15,
+  "mixed_partial": 0.12,
+  "original": 0.09,
+  "exceptions": 0.3,
+  "exceptions_set": 0.1
+ },
+ "validation_seeds": {
+  "demo_inventory": [
+   131000,
+   131319
+  ],
+  "mixed_partial": [
+   132000,
+   132319
+  ],
+  "contained": [
+   133000,
+   133319
+  ],
+  "exceptions": [
+   134000,
+   134639
+  ],
+  "exceptions_set": [
+   135000,
+   135319
+  ]
+ },
+ "validation_interval": 65536,
+ "reward": {
+  "action": -1.0,
+  "distance_m": -1.0,
+  "relocate": -2.0,
+  "burial": -1.0,
+  "blocked": -20.0,
+  "complete": 20.0,
+  "clear_temp": -0.35,
+  "nudge_extra": -0.2,
+  "nudge_short": -1.0
+ },
+ "actual_steps": 1499136,
+ "selected": {
+  "steps": 1114112,
+  "elapsed_s": 4475.1,
+  "score": [
+   true,
+   3,
+   true,
+   true,
+   866,
+   -9.78175519630485
+  ],
+  "demo_inventory": {
+   "count": 320,
+   "completed": 320,
+   "measured": 320,
+   "actions": 11.834375,
+   "relocates": 0.0,
+   "clear_temp": 0.590625,
+   "end_temp": 0.0
+  },
+  "mixed_partial": {
+   "count": 320,
+   "completed": 320,
+   "measured": 320,
+   "actions": 6.3375,
+   "relocates": 0.0,
+   "clear_temp": 0.0,
+   "end_temp": 0.0
+  },
+  "contained": {
+   "count": 320,
+   "completed": 320,
+   "measured": 320,
+   "actions": 14.0,
+   "relocates": 0.0,
+   "clear_temp": 0.64375,
+   "end_temp": 0.0
+  },
+  "exceptions": {
+   "count": 640,
+   "completed": 578,
+   "measured": 640,
+   "actions": 10.9671875,
+   "relocates": 0.003125,
+   "clear_temp": 0.9453125,
+   "end_temp": 0.446875
+  },
+  "exceptions_set": {
+   "count": 320,
+   "completed": 288,
+   "measured": 320,
+   "actions": 7.109375,
+   "relocates": 0.015625,
+   "clear_temp": 1.1375,
+   "end_temp": 1.028125
+  },
+  "checks": {
+   "G1_normal": true,
+   "G2_exceptions": true,
+   "G3_shield": true
+  },
+  "intervals": {
+   "normal": {
+    "demo_inventory": {
+     "completion": [
+      0.0038649190530841183,
+      0.03363508094691588
+     ],
+     "actions": [
+      0.0,
+      0.0
+     ]
+    },
+    "mixed_partial": {
+     "completion": [
+      0.0,
+      0.0
+     ],
+     "actions": [
+      -0.20298366480430668,
+      -0.12201633519569331
+     ]
+    },
+    "contained": {
+     "completion": [
+      0.012156233886718035,
+      0.050343766113281965
+     ],
+     "actions": [
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "exceptions": {
+    "completion": [
+     0.012616982908070833,
+     0.031133017091929165
+    ],
+    "actions": [
+     -0.26782785544018084,
+     -0.2102786534355588
+    ]
+   }
+  },
+  "shield_violations": 0,
+  "nudges": 0
+ },
+ "validation": [
+  {
+   "steps": 65536,
+   "elapsed_s": 325.5,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    851,
+    -9.719153936545242
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 314,
+    "measured": 320,
+    "actions": 11.796875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 310,
+    "measured": 320,
+    "actions": 13.93125,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 564,
+    "measured": 640,
+    "actions": 10.9421875,
+    "relocates": 0.0015625,
+    "clear_temp": 0.95,
+    "end_temp": 0.434375
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 287,
+    "measured": 320,
+    "actions": 7.278125,
+    "relocates": 0.190625,
+    "clear_temp": 0.425,
+    "end_temp": 0.415625
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.00048584203620076396,
+      0.012014157963799236
+     ],
+     "actions": [
+      -0.20665216486396146,
+      -0.15353740859575418
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 131072,
+   "elapsed_s": 568.2,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    850,
+    -9.72
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 314,
+    "measured": 320,
+    "actions": 11.796875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 310,
+    "measured": 320,
+    "actions": 13.93125,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 564,
+    "measured": 640,
+    "actions": 10.928125,
+    "relocates": 0.003125,
+    "clear_temp": 0.9421875,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 286,
+    "measured": 320,
+    "actions": 7.278125,
+    "relocates": 0.196875,
+    "clear_temp": 0.403125,
+    "end_temp": 0.409375
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      -0.0009109868230896458,
+      0.011327653489756312
+     ],
+     "actions": [
+      -0.204390569710389,
+      -0.15148131641060747
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 196608,
+   "elapsed_s": 810.8,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    850,
+    -9.756470588235294
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 318,
+    "measured": 320,
+    "actions": 11.821875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 318,
+    "measured": 320,
+    "actions": 13.9875,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 565,
+    "measured": 640,
+    "actions": 10.9296875,
+    "relocates": 0.0015625,
+    "clear_temp": 0.94375,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 285,
+    "measured": 320,
+    "actions": 7.371875,
+    "relocates": 0.296875,
+    "clear_temp": 0.409375,
+    "end_temp": 0.5125
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.00030773794907215483,
+       0.024692262050927845
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.007867014709835942,
+       0.04213298529016406
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      -0.0009109868230896467,
+      0.011327653489756312
+     ],
+     "actions": [
+      -0.17233587696281852,
+      -0.11947906965639857
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 262144,
+   "elapsed_s": 1053.1,
+   "score": [
+    false,
+    2,
+    false,
+    true,
+    852,
+    -9.724178403755868
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 319,
+    "measured": 320,
+    "actions": 11.828125,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.50625,
+    "relocates": 0.16875,
+    "clear_temp": 0.0,
+    "end_temp": 0.16875
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 566,
+    "measured": 640,
+    "actions": 10.9265625,
+    "relocates": 0.0015625,
+    "clear_temp": 0.94375,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 286,
+    "measured": 320,
+    "actions": 7.253125,
+    "relocates": 0.171875,
+    "clear_temp": 0.4375,
+    "end_temp": 0.521875
+   },
+   "checks": {
+    "G1_normal": false,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0020152223310778462,
+       0.029234777668922154
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.05690577441289744,
+       0.06940577441289744
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.0005324315601278841,
+      0.014050901773205449
+     ],
+     "actions": [
+      -0.21777602494156842,
+      -0.15470321586507454
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 327680,
+   "elapsed_s": 1294.3,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    854,
+    -9.752927400468383
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 319,
+    "measured": 320,
+    "actions": 11.828125,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 568,
+    "measured": 640,
+    "actions": 10.93125,
+    "relocates": 0.0015625,
+    "clear_temp": 0.946875,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 286,
+    "measured": 320,
+    "actions": 7.290625,
+    "relocates": 0.209375,
+    "clear_temp": 0.425,
+    "end_temp": 0.4375
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0020152223310778462,
+       0.029234777668922154
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.002033769424508558,
+      0.01671623057549144
+     ],
+     "actions": [
+      -0.2006323393598995,
+      -0.148122109038677
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 393216,
+   "elapsed_s": 1535.9,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    852,
+    -9.744131455399062
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 319,
+    "measured": 320,
+    "actions": 11.828125,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 567,
+    "measured": 640,
+    "actions": 10.9296875,
+    "relocates": 0.0015625,
+    "clear_temp": 0.946875,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 285,
+    "measured": 320,
+    "actions": 7.2875,
+    "relocates": 0.2125,
+    "clear_temp": 0.478125,
+    "end_temp": 0.503125
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0020152223310778462,
+       0.029234777668922154
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.0005324315601278841,
+      0.014050901773205449
+     ],
+     "actions": [
+      -0.2012436376253515,
+      -0.147510810773225
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 458752,
+   "elapsed_s": 1776.7,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    855,
+    -9.75906432748538
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 319,
+    "measured": 320,
+    "actions": 11.828125,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.49375,
+    "relocates": 0.15625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 569,
+    "measured": 640,
+    "actions": 10.934375,
+    "relocates": 0.0015625,
+    "clear_temp": 0.9421875,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 286,
+    "measured": 320,
+    "actions": 7.278125,
+    "relocates": 0.196875,
+    "clear_temp": 0.409375,
+    "end_temp": 0.428125
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0020152223310778462,
+       0.029234777668922154
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.018499999999999996,
+       0.005999999999999997
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.0028019552414573507,
+      0.01803137809187598
+     ],
+     "actions": [
+      -0.2037695292014489,
+      -0.15210235691954757
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 524288,
+   "elapsed_s": 2020.8,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    848,
+    -9.73938679245283
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 319,
+    "measured": 320,
+    "actions": 11.828125,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.00625
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.003125
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 566,
+    "measured": 640,
+    "actions": 10.925,
+    "relocates": 0.0015625,
+    "clear_temp": 0.9453125,
+    "end_temp": 0.4453125
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 282,
+    "measured": 320,
+    "actions": 7.2875,
+    "relocates": 0.23125,
+    "clear_temp": 0.415625,
+    "end_temp": 0.44375
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0020152223310778462,
+       0.029234777668922154
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      -0.0014384008626341397,
+      0.00768840086263414
+     ],
+     "actions": [
+      -0.19371233468050655,
+      -0.1427805563147541
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 589824,
+   "elapsed_s": 2267.7,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    854,
+    -9.804449648711945
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0125
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.003125
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 572,
+    "measured": 640,
+    "actions": 10.9484375,
+    "relocates": 0.0046875,
+    "clear_temp": 0.9421875,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 282,
+    "measured": 320,
+    "actions": 7.296875,
+    "relocates": 0.240625,
+    "clear_temp": 0.409375,
+    "end_temp": 0.44375
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.0026260617443130043,
+      0.016123938255686997
+     ],
+     "actions": [
+      -0.18973006771139317,
+      -0.13965381854453102
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 655360,
+   "elapsed_s": 2540.0,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    861,
+    -9.792102206736352
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.43125,
+    "relocates": 0.09375,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 574,
+    "measured": 640,
+    "actions": 10.9546875,
+    "relocates": 0.0046875,
+    "clear_temp": 0.9421875,
+    "end_temp": 0.4453125
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 287,
+    "measured": 320,
+    "actions": 7.228125,
+    "relocates": 0.140625,
+    "clear_temp": 0.603125,
+    "end_temp": 0.521875
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0965170807947481,
+       -0.040982919205251905
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.008064529962337471,
+      0.025268803370995862
+     ],
+     "actions": [
+      -0.22632194659256183,
+      -0.16941265056383625
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 720896,
+   "elapsed_s": 2811.8,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    865,
+    -9.8
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.440625,
+    "relocates": 0.103125,
+    "clear_temp": 0.0,
+    "end_temp": 0.103125
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 577,
+    "measured": 640,
+    "actions": 10.9671875,
+    "relocates": 0.00625,
+    "clear_temp": 0.9453125,
+    "end_temp": 0.45
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.18125,
+    "relocates": 0.0875,
+    "clear_temp": 1.1375,
+    "end_temp": 1.0375
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.11555657585121115,
+       -0.0031934241487888496
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.01179362414250958,
+      0.029873042524157085
+     ],
+     "actions": [
+      -0.24604319067881628,
+      -0.18235917618508904
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 786432,
+   "elapsed_s": 3084.3,
+   "score": [
+    false,
+    2,
+    false,
+    true,
+    860,
+    -9.774418604651164
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.50625,
+    "relocates": 0.16875,
+    "clear_temp": 0.0,
+    "end_temp": 0.16875
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 573,
+    "measured": 640,
+    "actions": 10.95,
+    "relocates": 0.0046875,
+    "clear_temp": 0.94375,
+    "end_temp": 0.4484375
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 287,
+    "measured": 320,
+    "actions": 7.2125,
+    "relocates": 0.125,
+    "clear_temp": 0.946875,
+    "end_temp": 0.93125
+   },
+   "checks": {
+    "G1_normal": false,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.05690577441289744,
+       0.06940577441289744
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.0072608651660389135,
+      0.023989134833961086
+     ],
+     "actions": [
+      -0.23409851773142037,
+      -0.16874508416431422
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 851968,
+   "elapsed_s": 3374.8,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    860,
+    -9.804651162790698
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 574,
+    "measured": 640,
+    "actions": 10.95,
+    "relocates": 0.003125,
+    "clear_temp": 0.94375,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 286,
+    "measured": 320,
+    "actions": 7.265625,
+    "relocates": 0.184375,
+    "clear_temp": 0.61875,
+    "end_temp": 0.56875
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.006776031116331337,
+      0.024473968883668665
+     ],
+     "actions": [
+      -0.21124579273833238,
+      -0.15648848958669725
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 917504,
+   "elapsed_s": 3660.1,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    862,
+    -9.80046403712297
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 318,
+    "measured": 320,
+    "actions": 11.821875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.43125,
+    "relocates": 0.09375,
+    "clear_temp": 0.0,
+    "end_temp": 0.03125
+   },
+   "contained": {
+    "count": 320,
+    "completed": 317,
+    "measured": 320,
+    "actions": 13.98125,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 576,
+    "measured": 640,
+    "actions": 10.959375,
+    "relocates": 0.0046875,
+    "clear_temp": 0.94375,
+    "end_temp": 0.45
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 286,
+    "measured": 320,
+    "actions": 7.171875,
+    "relocates": 0.090625,
+    "clear_temp": 0.61875,
+    "end_temp": 0.5875
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.00030773794907215483,
+       0.024692262050927845
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.10778428432371442,
+       -0.029715715676285594
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.005822896906799609,
+       0.03792710309320039
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.008414702945007712,
+      0.02700196372165895
+     ],
+     "actions": [
+      -0.24152034405207293,
+      -0.1807809608115095
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 983040,
+   "elapsed_s": 3925.9,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    861,
+    -9.787456445993032
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 318,
+    "measured": 320,
+    "actions": 11.821875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 317,
+    "measured": 320,
+    "actions": 13.98125,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 573,
+    "measured": 640,
+    "actions": 10.946875,
+    "relocates": 0.0015625,
+    "clear_temp": 0.94375,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.26875,
+    "relocates": 0.175,
+    "clear_temp": 1.128125,
+    "end_temp": 1.046875
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.00030773794907215483,
+       0.024692262050927845
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.005822896906799609,
+       0.03792710309320039
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.008564120332549682,
+      0.02476921300078365
+     ],
+     "actions": [
+      -0.21514025995001013,
+      -0.16119110099673545
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 1048576,
+   "elapsed_s": 4194.7,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    864,
+    -9.814814814814815
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.609375,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.765625,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 576,
+    "measured": 640,
+    "actions": 10.9578125,
+    "relocates": 0.003125,
+    "clear_temp": 0.9515625,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.2625,
+    "relocates": 0.16875,
+    "clear_temp": 1.13125,
+    "end_temp": 1.05
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.010075489003928873,
+      0.02950784432940446
+     ],
+     "actions": [
+      -0.21689200363778233,
+      -0.16270467489128054
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 1114112,
+   "elapsed_s": 4475.1,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    866,
+    -9.78175519630485
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.3375,
+    "relocates": 0.0,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 578,
+    "measured": 640,
+    "actions": 10.9671875,
+    "relocates": 0.003125,
+    "clear_temp": 0.9453125,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.109375,
+    "relocates": 0.015625,
+    "clear_temp": 1.1375,
+    "end_temp": 1.028125
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.20298366480430668,
+       -0.12201633519569331
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.012616982908070833,
+      0.031133017091929165
+     ],
+     "actions": [
+      -0.26782785544018084,
+      -0.2102786534355588
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 1179648,
+   "elapsed_s": 4754.4,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    865,
+    -9.79421965317919
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.321875
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.3375,
+    "relocates": 0.0,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.346875
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 577,
+    "measured": 640,
+    "actions": 10.9609375,
+    "relocates": 0.003125,
+    "clear_temp": 0.94375,
+    "end_temp": 0.6640625
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.18125,
+    "relocates": 0.0875,
+    "clear_temp": 1.125,
+    "end_temp": 1.10625
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.20298366480430668,
+       -0.12201633519569331
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.01179362414250958,
+      0.029873042524157085
+     ],
+     "actions": [
+      -0.24683373999147154,
+      -0.19103608249373558
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 1245184,
+   "elapsed_s": 5014.1,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    866,
+    -9.825635103926096
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 318,
+    "measured": 320,
+    "actions": 11.821875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.09375
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.421875,
+    "relocates": 0.084375,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.1125
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 578,
+    "measured": 640,
+    "actions": 10.96875,
+    "relocates": 0.003125,
+    "clear_temp": 0.946875,
+    "end_temp": 0.4734375
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.240625,
+    "relocates": 0.146875,
+    "clear_temp": 1.1375,
+    "end_temp": 1.09375
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.00030773794907215483,
+       0.024692262050927845
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.10757543838255663,
+       -0.048674561617443365
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.012616982908070833,
+      0.031133017091929165
+     ],
+     "actions": [
+      -0.22260772589582734,
+      -0.16792481848287089
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 1310720,
+   "elapsed_s": 5288.3,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    861,
+    -9.736353077816492
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 318,
+    "measured": 320,
+    "actions": 11.821875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.3375,
+    "relocates": 0.0,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 317,
+    "measured": 320,
+    "actions": 13.98125,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 573,
+    "measured": 640,
+    "actions": 10.9515625,
+    "relocates": 0.0015625,
+    "clear_temp": 0.946875,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.1125,
+    "relocates": 0.01875,
+    "clear_temp": 1.1375,
+    "end_temp": 0.996875
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.00030773794907215483,
+       0.024692262050927845
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.20298366480430668,
+       -0.12201633519569331
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.005822896906799609,
+       0.03792710309320039
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.008564120332549682,
+      0.02476921300078365
+     ],
+     "actions": [
+      -0.26659542200853426,
+      -0.20914422296187996
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 1376256,
+   "elapsed_s": 5557.3,
+   "score": [
+    true,
+    3,
+    true,
+    true,
+    866,
+    -9.833718244803695
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 318,
+    "measured": 320,
+    "actions": 11.821875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.0
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.503125,
+    "relocates": 0.165625,
+    "clear_temp": 0.0,
+    "end_temp": 0.0
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.0
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 578,
+    "measured": 640,
+    "actions": 10.96875,
+    "relocates": 0.003125,
+    "clear_temp": 0.9421875,
+    "end_temp": 0.446875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.265625,
+    "relocates": 0.171875,
+    "clear_temp": 1.1375,
+    "end_temp": 1.05625
+   },
+   "checks": {
+    "G1_normal": true,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.00030773794907215483,
+       0.024692262050927845
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.0029999999999999983,
+       0.009249999999999998
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.012616982908070833,
+      0.031133017091929165
+     ],
+     "actions": [
+      -0.21514025995001013,
+      -0.16119110099673545
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 1441792,
+   "elapsed_s": 5825.0,
+   "score": [
+    false,
+    2,
+    false,
+    true,
+    863,
+    -9.790266512166859
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 318,
+    "measured": 320,
+    "actions": 11.821875,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.025
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.50625,
+    "relocates": 0.16875,
+    "clear_temp": 0.0,
+    "end_temp": 0.16875
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.009375
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 575,
+    "measured": 640,
+    "actions": 10.959375,
+    "relocates": 0.00625,
+    "clear_temp": 0.94375,
+    "end_temp": 0.4796875
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.2125,
+    "relocates": 0.11875,
+    "clear_temp": 1.1375,
+    "end_temp": 1.034375
+   },
+   "checks": {
+    "G1_normal": false,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.00030773794907215483,
+       0.024692262050927845
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.05690577441289744,
+       0.06940577441289744
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.010165060505082936,
+      0.02733493949491706
+     ],
+     "actions": [
+      -0.237521821059972,
+      -0.17194563456132977
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  },
+  {
+   "steps": 1499136,
+   "elapsed_s": 6065.3,
+   "score": [
+    false,
+    2,
+    false,
+    true,
+    862,
+    -9.763341067285383
+   ],
+   "demo_inventory": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 11.834375,
+    "relocates": 0.0,
+    "clear_temp": 0.590625,
+    "end_temp": 0.090625
+   },
+   "mixed_partial": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 6.49375,
+    "relocates": 0.15625,
+    "clear_temp": 0.0,
+    "end_temp": 0.15625
+   },
+   "contained": {
+    "count": 320,
+    "completed": 320,
+    "measured": 320,
+    "actions": 14.0,
+    "relocates": 0.0,
+    "clear_temp": 0.64375,
+    "end_temp": 0.121875
+   },
+   "exceptions": {
+    "count": 640,
+    "completed": 574,
+    "measured": 640,
+    "actions": 10.959375,
+    "relocates": 0.00625,
+    "clear_temp": 0.94375,
+    "end_temp": 0.528125
+   },
+   "exceptions_set": {
+    "count": 320,
+    "completed": 288,
+    "measured": 320,
+    "actions": 7.1625,
+    "relocates": 0.06875,
+    "clear_temp": 1.11875,
+    "end_temp": 0.996875
+   },
+   "checks": {
+    "G1_normal": false,
+    "G2_exceptions": true,
+    "G3_shield": true
+   },
+   "intervals": {
+    "normal": {
+     "demo_inventory": {
+      "completion": [
+       0.0038649190530841183,
+       0.03363508094691588
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     },
+     "mixed_partial": {
+      "completion": [
+       0.0,
+       0.0
+      ],
+      "actions": [
+       -0.06820255383220523,
+       0.05570255383220523
+      ]
+     },
+     "contained": {
+      "completion": [
+       0.012156233886718035,
+       0.050343766113281965
+      ],
+      "actions": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "exceptions": {
+     "completion": [
+      0.009360844595521257,
+      0.02605582207114541
+     ],
+     "actions": [
+      -0.2522330792439745,
+      -0.19037047105188346
+     ]
+    }
+   },
+   "shield_violations": 0,
+   "nudges": 0
+  }
+ ],
+ "validation_rule": {
+  "demo_inventory": {
+   "count": 320,
+   "completed": 314,
+   "measured": 320,
+   "actions": 11.853125,
+   "relocates": 0.05625,
+   "clear_temp": 0.590625,
+   "end_temp": 0.0
+  },
+  "mixed_partial": {
+   "count": 320,
+   "completed": 320,
+   "measured": 320,
+   "actions": 6.828125,
+   "relocates": 0.490625,
+   "clear_temp": 0.0,
+   "end_temp": 0.325
+  },
+  "contained": {
+   "count": 320,
+   "completed": 310,
+   "measured": 320,
+   "actions": 13.9375,
+   "relocates": 0.0,
+   "clear_temp": 0.64375,
+   "end_temp": 0.0
+  },
+  "exceptions": {
+   "count": 640,
+   "completed": 564,
+   "measured": 640,
+   "actions": 10.975,
+   "relocates": 0.0453125,
+   "clear_temp": 0.94375,
+   "end_temp": 0.4328125
+  },
+  "exceptions_set": {
+   "count": 320,
+   "completed": 281,
+   "measured": 320,
+   "actions": 7.703125,
+   "relocates": 0.653125,
+   "clear_temp": 0.3625,
+   "end_temp": 0.696875
+  }
+ },
+ "source": "~/data/assist_arm/rl/task3g-L2-A-s96 (원본 training.json 전체는 저장소 밖)",
+ "layout": "2026-11-30 새 식탁 배치 (table_rect x 0~900 y ±325, 좌석 (450,±265)·(670,0), temp_2 (140,230), 공용 접시 반경 간격 20 mm)",
+ "final_evaluation": "~/data/assist_arm/rl/task3g-L2-final-evaluation.json (최종 시드 8,000장면, 규칙·예전 s95·s94/s95/s96 비교)"
+}

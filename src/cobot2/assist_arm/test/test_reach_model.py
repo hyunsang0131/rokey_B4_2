@@ -51,10 +51,10 @@ def test_margin_only_removes_points():
 
 def test_item_heights_follow_executor_tip_model():
     p = planner()
-    # 숟가락: 식탁 −7.8 + 손끝 6 + 72 (조작점), +120 (접근점)
-    assert p._tcp_heights('spoon') == [70.2, 190.2]
+    # 숟가락: 식탁 −2.8 + 손끝 2 + 72 (조작점), +120 (접근점)
+    assert p._tcp_heights('spoon') == [71.2, 191.2]   # grasp_z 2 (11-29 실물 보정)
     # 테두리 식기: 림 높이 − 집는 깊이
-    assert p._tcp_heights('rice_bowl') == [114.2, 234.2]
+    assert p._tcp_heights('rice_bowl') == [109.2, 229.2]   # 58 − 18 (2026-11-29 실물 보정)
 
 
 def test_far_points_blocked_near_points_open():
