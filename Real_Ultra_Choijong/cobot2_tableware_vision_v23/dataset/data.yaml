@@ -1,0 +1,15 @@
+# 협동2 v2.3 제안: config/yolo_classes.yaml의 순서와 실제 저장소에서 대조 필요
+# v2.3 실제 YOLO 코드가 사용하는 이름: bowl, plate, cup, spoon, fork, chopsticks
+# 밥그릇과 국그릇은 bowl로 학습하고 첫 시연에서는 위치 기반 구분
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: rice_bowl
+  1: soup_bowl
+  2: plate
+  3: cup
+  4: spoon
+  5: fork
+  6: bottle
+  

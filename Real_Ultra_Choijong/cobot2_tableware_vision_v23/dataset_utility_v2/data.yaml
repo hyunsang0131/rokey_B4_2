@@ -1,0 +1,10 @@
+train: images/train
+val: images/val
+test: images/test
+nc: 5
+names:
+  0: bottle
+  1: cup
+  2: magic_block
+  3: tissue
+  4: tissue_box

@@ -1,0 +1,95 @@
+{
+  "original_zip": "soup_rice separated.v2i.coco-segmentation.zip",
+  "type": "YOLO11 instance segmentation polygons",
+  "resize_original": "432x432 stretch (retained as source exported)",
+  "class_mapping": {
+    "0": "rice_bowl",
+    "1": "soup_bowl",
+    "2": "plate",
+    "3": "cup",
+    "4": "spoon",
+    "5": "fork",
+    "6": "bottle"
+  },
+  "cleaning_rules": [
+    "remove mask area < 100px^2",
+    "remove plate polygon fragments < 700px^2 when a dominant >5000px^2 plate mask exists in the same image",
+    "remove same-class small masks >95% covered by larger same-class mask",
+    "RLE masks converted into largest exterior polygon (do not treat separate disconnected components as independent object labels)",
+    "preserve ambiguous medium-sized occluded objects, flag for manual inspection"
+  ],
+  "preserved_source_splits": true,
+  "limitations": [
+    "Potential near-duplicate frames across source train/val/test because images were captured in rapid succession. Not a reliable independent holdout.",
+    "Segmentation class correctness and object identity cannot be guaranteed automatically. Review occluded/nested bowls and plate annotations.",
+    "Original Roboflow exported 432x432 stretch, which cannot be undone by this conversion."
+  ],
+  "splits": {
+    "train": {
+      "images": 616,
+      "source_annotations": 2917,
+      "kept_annotations": 2335,
+      "removed": 582,
+      "removed_reasons": {
+        "mask_area_below_100_px2": 574,
+        "small_plate_fragment_beside_dominant_plate": 5,
+        "covered_by_larger_same_class_mask": 3
+      },
+      "class_counts": {
+        "rice_bowl": 373,
+        "soup_bowl": 391,
+        "plate": 342,
+        "cup": 105,
+        "spoon": 478,
+        "fork": 451,
+        "bottle": 195
+      },
+      "empty_images": 18,
+      "max_labels_per_image": 9
+    },
+    "val": {
+      "images": 177,
+      "source_annotations": 899,
+      "kept_annotations": 675,
+      "removed": 224,
+      "removed_reasons": {
+        "mask_area_below_100_px2": 222,
+        "small_plate_fragment_beside_dominant_plate": 2
+      },
+      "class_counts": {
+        "rice_bowl": 125,
+        "soup_bowl": 106,
+        "plate": 97,
+        "cup": 34,
+        "spoon": 129,
+        "fork": 127,
+        "bottle": 57
+      },
+      "empty_images": 2,
+      "max_labels_per_image": 9
+    },
+    "test": {
+      "images": 88,
+      "source_annotations": 379,
+      "kept_annotations": 323,
+      "removed": 56,
+      "removed_reasons": {
+        "mask_area_below_100_px2": 55,
+        "small_plate_fragment_beside_dominant_plate": 1
+      },
+      "class_counts": {
+        "rice_bowl": 54,
+        "soup_bowl": 51,
+        "plate": 48,
+        "cup": 17,
+        "spoon": 65,
+        "fork": 62,
+        "bottle": 26
+      },
+      "empty_images": 5,
+      "max_labels_per_image": 9
+    }
+  },
+  "excluded_count": 862,
+  "manual_review_rows": 118
+}

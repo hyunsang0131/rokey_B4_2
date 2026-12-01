@@ -1,0 +1,10 @@
+path: /yolo_train/cobot2_tableware_vision_v23/dataset_utility_v1
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: bottle
+  1: cup
+  2: magic_block
+  3: tissue
+  4: tissue_box

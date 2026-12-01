@@ -1,0 +1,119 @@
+﻿split,file_name,annotation_id,class,reason
+train,tableware_20261127_123139_968981_0436_jpg.rf.3e030fcd42215eed707c82f77458c3ac.jpg,26,rice_bowl,RLE_main_component_fraction_0.89
+train,tableware_20261127_123139_968981_0436_jpg.rf.3e030fcd42215eed707c82f77458c3ac.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 2}"
+train,tableware_20261127_123257_692822_0462_jpg.rf.c0dbb851f0c1c6a265f583bc78016e9d.jpg,48,soup_bowl,RLE_main_component_fraction_0.77
+train,tableware_20261127_123257_692822_0462_jpg.rf.c0dbb851f0c1c6a265f583bc78016e9d.jpg,,,"multiple_large_instances_or_high_count {'soup_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261127_123105_829322_0427_jpg.rf.0e0a3737b028a1af6a86c5c4704e088a.jpg,72,rice_bowl,RLE_main_component_fraction_0.76
+train,tableware_20261127_123105_829322_0427_jpg.rf.0e0a3737b028a1af6a86c5c4704e088a.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160200_711295_0237_jpg.rf.4cc38fc9bc40bdafc1373e1061d43900.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_155858_626505_0171_jpg.rf.f36e316016a57c38bf9d57f5f0d866d1.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 2, 'spoon': 2}"
+train,tableware_20261127_123436_571018_0501_jpg.rf.8b9676d3b4abee735448af0b49be3da0.jpg,177,spoon,RLE_main_component_fraction_0.88
+train,tableware_20261127_123436_571018_0501_jpg.rf.8b9676d3b4abee735448af0b49be3da0.jpg,174,spoon,RLE_main_component_fraction_0.82
+train,tableware_20261128_155959_275624_0194_jpg.rf.62c64522ac1a7b48bca17dd1c97a8f48.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 2, 'cup': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261127_123247_412796_0458_jpg.rf.42004031fd40163fa305fac86491d8ec.jpg,344,soup_bowl,RLE_main_component_fraction_0.79
+train,tableware_20261127_123247_412796_0458_jpg.rf.42004031fd40163fa305fac86491d8ec.jpg,,,"multiple_large_instances_or_high_count {'soup_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_155905_653722_0175_jpg.rf.f4fe934d123cacc11722a904730564e2.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'cup': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261127_123107_820788_0428_jpg.rf.e92ea1d5ce623c61f2b817369bbebaff.jpg,417,rice_bowl,RLE_main_component_fraction_0.85
+train,tableware_20261127_123107_820788_0428_jpg.rf.e92ea1d5ce623c61f2b817369bbebaff.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160155_395843_0234_jpg.rf.31a41aab343ba2e40e66547de137fbfa.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_155929_271886_0183_jpg.rf.2d41cfc5877b9e775140f0b43048e738.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261128_155903_784356_0174_jpg.rf.6cce1b1e1e3927cda428bd01249aa563.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261127_123236_210945_0454_jpg.rf.7be26226ddc99c3645e9f87afe462e81.jpg,,,"multiple_large_instances_or_high_count {'soup_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261127_121203_562865_0255_jpg.rf.1772aef362ce132cc5e1625845dc3fe2.jpg,652,soup_bowl,RLE_main_component_fraction_0.88
+train,tableware_20261128_155919_728397_0180_jpg.rf.5522f2e96521f2207db597cdeb099ce0.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261128_160331_068591_0270_jpg.rf.f968ccb39fee0f95da715b1874a5559e.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'bottle': 1, 'cup': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_155913_807967_0177_jpg.rf.4c698f430c8025b8207d957c318e2fa5.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261128_160220_001426_0244_jpg.rf.6937b40e1a4a64d041082c2c38bdafa3.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'fork': 1, 'spoon': 1}"
+train,tableware_20261128_160323_686080_0269_jpg.rf.94ebcd18eb466b65a99a928f746fdfef.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261127_123338_455191_0477_jpg.rf.4039346c90db022b33c2cc1e39adf01d.jpg,810,spoon,RLE_main_component_fraction_0.90
+train,tableware_20261127_123230_935338_0452_jpg.rf.7b5aae2e123f4a72d90edec3dc0ab89e.jpg,830,soup_bowl,RLE_main_component_fraction_0.81
+train,tableware_20261127_123230_935338_0452_jpg.rf.7b5aae2e123f4a72d90edec3dc0ab89e.jpg,,,"multiple_large_instances_or_high_count {'soup_bowl': 2, 'fork': 1, 'spoon': 1}"
+train,tableware_20261128_155900_429633_0172_jpg.rf.3a4e40233017f33846d21af9f7762cd5.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261128_160206_046156_0238_jpg.rf.e92a02c3770dc75def6ffc367eeb94cc.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 2, 'bottle': 1, 'soup_bowl': 2, 'fork': 1, 'spoon': 1}"
+train,tableware_20261128_160228_915085_0248_jpg.rf.d5021660d565b43a44d512dce90f46cb.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'bottle': 1, 'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160233_191087_0250_jpg.rf.e4ff90fa0fb798ec807af6632fb22c41.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261127_123428_562102_0497_jpg.rf.26735278e42622cc06743d4fd1f231cc.jpg,1066,fork,RLE_main_component_fraction_0.90
+train,tableware_20261128_160146_009769_0229_jpg.rf.bb27f4d13b12cb0d9c399c0edede4e57.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_155942_270634_0188_jpg.rf.e66e2c1545d9f16661821a12093cd7e0.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261128_155853_970230_0169_jpg.rf.7baf9688fa0f6c42a22b50f993b63483.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261127_123443_943463_0506_jpg.rf.040fea32be968f9f7b401eff65aa659f.jpg,1267,spoon,RLE_main_component_fraction_0.89
+train,tableware_20261128_155950_585318_0191_jpg.rf.d42fa325cbeb67e44ff3eb8b6b0c7d90.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 2, 'cup': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261127_123441_406331_0504_jpg.rf.2a41292608efc0df7f62a6a45a2f7a63.jpg,1325,spoon,RLE_main_component_fraction_0.88
+train,tableware_20261127_123111_961639_0430_jpg.rf.91b3ac0b23bef894953340a16775dfa5.jpg,1365,rice_bowl,RLE_main_component_fraction_0.77
+train,tableware_20261127_123111_961639_0430_jpg.rf.91b3ac0b23bef894953340a16775dfa5.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261127_121835_065439_0328_jpg.rf.14f028cfb9222c517ae10f5d682ca999.jpg,1393,spoon,RLE_main_component_fraction_0.89
+train,tableware_20261128_155946_286724_0189_jpg.rf.f09a9aeeb9e15d56bde24eed2a88797b.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'cup': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261128_160305_139919_0261_jpg.rf.4a983423ef0322f045d6e6d31bc89692.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160333_421310_0271_jpg.rf.4313a68a4075222b69b6bc8561c4b753.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'bottle': 1, 'cup': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261127_121743_028381_0320_jpg.rf.2e1c88db9bff06e9444dc0ccf200275d.jpg,1650,spoon,RLE_main_component_fraction_0.77
+train,tableware_20261128_160224_934755_0246_jpg.rf.354092de63ca5d7b2244730250eec4df.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_155911_692716_0176_jpg.rf.5093e454b23cbe5491479a03cbdfc91d.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261128_155923_317206_0182_jpg.rf.48bdb6092486ecadf0de5738e004a514.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261128_155918_008738_0179_jpg.rf.3858d823fb3f07be23f430c875b17af6.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 3, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261128_155938_990679_0187_jpg.rf.efcb60ef1af839291d11477b0e67b697.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261128_160010_075816_0198_jpg.rf.06a641d96f514f09e164dc77b126bcf3.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261127_123133_917563_0435_jpg.rf.17b126ad8239a326c9d120de3c03f322.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261127_123426_742149_0496_jpg.rf.a6d17ac1b56b03b37f7a77c4f9c4739f.jpg,1982,fork,RLE_main_component_fraction_0.90
+train,tableware_20261128_160159_063311_0236_jpg.rf.262d030dae776c2489f7f83021d47a8a.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160019_405631_0201_jpg.rf.7af455fb0bd14dc656d85d466ed1de83.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261128_160315_462427_0265_jpg.rf.ad21bb679f48a592a36e92f18ab49b8e.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_155921_627974_0181_jpg.rf.9095aec3cf9d9000b6b5c375b66a9571.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261128_160217_499962_0243_jpg.rf.0285ff13f5c106b508b1a47947ca91ec.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'bottle': 1, 'fork': 1, 'spoon': 1}"
+train,tableware_20261128_160251_074708_0258_jpg.rf.748434013ea157a0da2436f3aaa52c8a.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160157_317486_0235_jpg.rf.c030d070df80ee53883ee8df25ca4abf.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'fork': 1, 'spoon': 1}"
+train,tableware_20261128_155936_946225_0186_jpg.rf.61914829227a6cc12ef760b824ea14c9.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261127_123149_988931_0440_jpg.rf.13c491cc3d4f27fdb237983fee9d540d.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160210_655099_0240_jpg.rf.275546bef4a2ba8c0f03b7153864638d.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160245_476910_0255_jpg.rf.b02f913af7db5908c9cbb721c73e68ac.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261127_121745_955367_0321_jpg.rf.65616cb0003f4ca0bd51a90d29565fc4.jpg,2442,spoon,RLE_main_component_fraction_0.90
+train,tableware_20261128_160249_159464_0257_jpg.rf.9dfa0d4a0d9ee406dff755423a7a13d5.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160306_783719_0262_jpg.rf.6b2639efca85ce89515db784e3c48d04.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160236_667528_0251_jpg.rf.d3a4b705583ca2de7caafa70cf92f434.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_155952_760056_0192_jpg.rf.45921bdf22554c30219810c35323152e.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'spoon': 2, 'fork': 2}"
+train,tableware_20261128_155930_975843_0184_jpg.rf.be0cb7cce6ef2fa3ba327d45e713c9d6.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'spoon': 1, 'fork': 2}"
+train,tableware_20261128_160300_420550_0259_jpg.rf.d117fa227265eb0eb743a8b000dbe543.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+train,tableware_20261128_160310_883713_0264_jpg.rf.43bc6e3063f99e5996913327bdf7c414.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'fork': 1, 'spoon': 1}"
+train,tableware_20261127_123141_982146_0437_jpg.rf.8ce92c090e502d1c6f74979c6d573aec.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 2}"
+train,tableware_20261128_155901_709754_0173_jpg.rf.4852506123796f4c797167adafb3a3a3.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+train,tableware_20261128_160302_717701_0260_jpg.rf.8f3e00b6f7a72c5b714ab09374f2a630.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261127_123103_470060_0426_jpg.rf.9dc9f69e705a991806e92760249a5d5c.jpg,1,rice_bowl,RLE_main_component_fraction_0.88
+val,tableware_20261127_123103_470060_0426_jpg.rf.9dc9f69e705a991806e92760249a5d5c.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160336_004719_0272_jpg.rf.20b814c7ba51574f99b6ceb337161176.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'cup': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160316_559698_0266_jpg.rf.aefb1a2bcbc76f369cc9fc2d7428041a.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160247_258883_0256_jpg.rf.d1dd422dbdd58961b089b24ca664e210.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160227_192574_0247_jpg.rf.51d9b7552409052a79f8fca5b8cc69fb.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261127_123129_557501_0434_jpg.rf.f2645ff57d5b5dff34a0a1e7a51f9387.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'fork': 1, 'spoon': 1}"
+val,tableware_20261128_160222_642020_0245_jpg.rf.11088289def145d208365976bb2fc7f4.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'bottle': 1, 'fork': 1, 'spoon': 1}"
+val,tableware_20261128_160001_859087_0195_jpg.rf.02f12bff58c6a682c78def841142dae4.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 2, 'cup': 1, 'spoon': 1, 'fork': 2}"
+val,tableware_20261128_160243_619092_0254_jpg.rf.45daec2e19de3c10e2a045d079a1615a.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160318_863684_0267_jpg.rf.9c9e9b0fe75f6d2f90aea26d0547003e.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160241_645575_0253_jpg.rf.78266a20cdf217f3d4e64b8a5a755a21.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160154_633905_0233_jpg.rf.d10f0c56723823a7c182fd1bdd0f29f1.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261127_123114_538380_0431_jpg.rf.854a925db4a5e188cb9803eb4d2b18e9.jpg,478,rice_bowl,RLE_main_component_fraction_0.85
+val,tableware_20261127_123114_538380_0431_jpg.rf.854a925db4a5e188cb9803eb4d2b18e9.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160004_735660_0196_jpg.rf.1eac99733f9afaa6b25f17a3b9ef6667.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'cup': 1, 'spoon': 1, 'fork': 2}"
+val,tableware_20261128_155948_255791_0190_jpg.rf.fd43f70bdd429a0717c2db4111d9d5eb.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 3, 'cup': 1, 'spoon': 1, 'fork': 2}"
+val,tableware_20261128_160208_555100_0239_jpg.rf.fd7bd0b1234f095f8b7a6e52f267033b.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'bottle': 1, 'fork': 1, 'spoon': 1}"
+val,tableware_20261128_160148_387499_0230_jpg.rf.a49b6e95b8685fb6f9bc8350dc7f43e4.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'bottle': 1, 'rice_bowl': 2, 'fork': 1, 'spoon': 1}"
+val,tableware_20261128_160230_827446_0249_jpg.rf.c0670f04deda1b0716b5625973e628ad.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'fork': 1, 'spoon': 1}"
+val,tableware_20261128_160150_524998_0231_jpg.rf.53ee95555a87f80ad37874ac3b04ca01.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'bottle': 1, 'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160309_107093_0263_jpg.rf.6b5371944b05b3829a71321790eeab51.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_160321_236476_0268_jpg.rf.c6922843e5de3eafdeba93fd0ac055f9.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261127_123434_821012_0500_jpg.rf.2eb1c69a5be13c370aad919cf831e39d.jpg,699,fork,RLE_main_component_fraction_0.89
+val,tableware_20261128_160239_331527_0252_jpg.rf.6227ba41428dc2bc852b1af6409b2b96.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+val,tableware_20261127_123147_034756_0439_jpg.rf.fd0cf1b83b71f13e34c3a20348ba7674.jpg,769,rice_bowl,RLE_main_component_fraction_0.80
+val,tableware_20261127_123147_034756_0439_jpg.rf.fd0cf1b83b71f13e34c3a20348ba7674.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 2}"
+val,tableware_20261127_123109_855955_0429_jpg.rf.5b4c3fe2ec1e08f90e8a33ff1ef6493f.jpg,817,rice_bowl,RLE_main_component_fraction_0.77
+val,tableware_20261127_123109_855955_0429_jpg.rf.5b4c3fe2ec1e08f90e8a33ff1ef6493f.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+val,tableware_20261128_155956_804846_0193_jpg.rf.661e50666eb80e7983ea9d9ff4ffa752.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'cup': 1, 'spoon': 1, 'fork': 2}"
+val,tableware_20261128_155934_531359_0185_jpg.rf.636918df96b6620eed9725d9a74879d0.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'rice_bowl': 1, 'soup_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 2}"
+test,tableware_20261127_123452_382825_0511_jpg.rf.c42d24ac4ee7477a23ab4e9019fbaed0.jpg,67,spoon,RLE_main_component_fraction_0.90
+test,tableware_20261127_123120_282343_0433_jpg.rf.67bbc5f8655339c0b94e7de0a54f36f1.jpg,71,rice_bowl,RLE_main_component_fraction_0.83
+test,tableware_20261127_123120_282343_0433_jpg.rf.67bbc5f8655339c0b94e7de0a54f36f1.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+test,tableware_20261128_160339_481724_0273_jpg.rf.3a10293547ca8f057d0bc6cff072f3f4.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'cup': 1, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+test,tableware_20261127_123117_084514_0432_jpg.rf.b82148d523b917ebb625edd3e822eb5b.jpg,232,rice_bowl,RLE_main_component_fraction_0.77
+test,tableware_20261127_123117_084514_0432_jpg.rf.b82148d523b917ebb625edd3e822eb5b.jpg,,,"multiple_large_instances_or_high_count {'rice_bowl': 2, 'spoon': 1, 'fork': 1}"
+test,tableware_20261128_155851_320928_0168_jpg.rf.50ed551f9fa5f75df04d7d06bdde3944.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+test,tableware_20261128_160152_584675_0232_jpg.rf.78deca751952da7c6dc5ba860c49ab12.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 1, 'rice_bowl': 2, 'bottle': 1, 'spoon': 1, 'fork': 1}"
+test,tableware_20261128_155915_860359_0178_jpg.rf.38588ec54d3cfa15faad526f6824e279.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 1, 'spoon': 2}"
+test,tableware_20261128_155855_651534_0170_jpg.rf.a4beb7a963fb44ba1b2613a1be7e4780.jpg,,,"multiple_large_instances_or_high_count {'plate': 1, 'soup_bowl': 2, 'rice_bowl': 1, 'bottle': 1, 'fork': 2, 'spoon': 2}"
