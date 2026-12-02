@@ -169,6 +169,10 @@ class Executor:
         # 집기
         t0 = time.monotonic()
         handle_yaw = None
+        if a.det is not None and hasattr(tm, 'refine_target'):   # 12-01 집기 직전 그 물체 바로 위에서 다시 보기
+            a.det, refined = tm.refine_target(a.det, getattr(self, 'dets', None) or [])
+            if getattr(self, 'dets', None) is not None:
+                self.dets = refined
         line = a.det.get('line') if a.det is not None and a.item in CONTAINABLE else None
         if line is not None:                           # 3D 축을 아는 수저 (기울어짐·그릇 안·포갬 위)
             xyz = np.array(a.det['xyz'], float)

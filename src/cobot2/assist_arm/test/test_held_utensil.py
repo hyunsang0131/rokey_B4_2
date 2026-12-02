@@ -55,3 +55,14 @@ def test_held_points_picks_mask_mostly_near_camera():
     assert pts is not None and np.allclose(pts[:, 2], 200.0)
     v = pts[:, 1] / pts[:, 2] * 640 + 240
     assert v.max() - v.min() > 200                         # 겹친 일부가 아니라 쥔 수저 전체
+
+
+def test_tilt_far_from_plan_is_not_used_12_01():
+    """12-01 실물: 포크 머리 쪽 측정 16.0° vs 계획(비전 기울기 34.2° − 숙임 25°) 9.2° → 그대로 수평 보정하자 기울게 놓임.
+    손잡이 쪽 측정(10.9 vs 11.1, 21.0 vs 21.3)처럼 계획과 5° 안이면 쓴다."""
+    import math
+    plan = {'rel_pitch': 9.2, 'bottom_above_tip': 4.0, 'handle_in_tool': [0.0, -1.0, 0.0]}
+    ok, note = hu.check_tilt(plan, {'a': -4.88, 'b': math.tan(math.radians(16.0)), 'n': 11, 'rms': 0.85}, 'head')
+    assert not ok and '6.8° 달라' in note and plan['bottom_above_tip'] == 4.0
+    ok, _ = hu.check_tilt({'rel_pitch': 11.1}, {'a': -2.2, 'b': math.tan(math.radians(10.9)), 'n': 14, 'rms': 0.34}, 'handle')
+    assert ok

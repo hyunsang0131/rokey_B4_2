@@ -7,7 +7,7 @@ import yaml
 
 from assist_arm.execution import utensil_grasp as ug
 from assist_arm.execution.perception_v2 import grip_yaw_for_handle
-from assist_arm.execution.robot_io import RobotIO
+from assist_arm.execution.robot_io import RobotIO, TaskFailed
 
 CFG = Path(__file__).resolve().parents[1] / 'config'
 LAYOUT = yaml.safe_load((CFG / 'table_layout.yaml').read_text())
@@ -93,7 +93,7 @@ def test_narrow_rice_bowl_inside_only_refuses_and_fallback_is_optional():
     """밥그릇(좁음)에서 벌린 손가락이 안벽에 닿으면: 기본(11-30 사용자 결정, inside_only)은 잡지 않고 이유를 돌려준다.
     inside_only 를 끄면 예전처럼 밖으로 나온 손잡이를 잡는다."""
     bowl = {'xy': [450, 0], 'radius': 55.0, 'rim_top_z': TABLE + 58, 'floor_z': TABLE + 7}
-    g, why = plan(tilted_line([440, 0, TABLE + 7], 30.0), dishes=[bowl])
+    g, why = plan(tilted_line([440, 0, TABLE + 7], 30.0), dishes=[bowl], end_grasp=False)
     assert g is None and why.startswith('inside')
     g, _ = plan(tilted_line([440, 0, TABLE + 7], 30.0), dishes=[bowl], inside_only=False)
     assert g['where'] in ('outside', 'above_rim')
@@ -331,3 +331,63 @@ def test_bent_spoon_line_below_bowl_floor_is_lifted_inside():
     g, why = plan(line, dishes=[bowl])
     assert g, why
     assert g['where'] == 'inside_dish' and g['tip'][2] >= bowl['floor_z'] + LAYOUT['utensil_3d']['floor_clear_mm'] - 1e-6
+
+
+def test_end_grasp_when_inside_is_impossible_12_01():
+    """12-01 실물: 국그릇 안 밥그릇, 숟가락 손잡이가 밥그릇 중심에서 23 mm 비켜 테두리에 걸침 → 그릇 안 잡기는 안벽에
+    닿음. 사용자 결정: 손잡이 끝에서 머리 쪽 10 mm 를 그릇 안 잡기와 같은 숙임(25°)으로 잡는다."""
+    soup = {'xy': [386.8, 120.2], 'radius': 69.5, 'rim_top_z': TABLE + 56, 'floor_z': TABLE + 6}
+    rice = {'xy': [393.0, 120.7], 'radius': 55.0, 'rim_top_z': TABLE + 6 + 58, 'floor_z': TABLE + 13}
+    line = {'head': np.array([410.1, 155.8, 10.7]), 'axis': np.array([-0.737, -0.392, 0.551]), 'length': 138.5,
+            'handle_width': 16.3}
+    g, why = plan(line, dishes=[soup, rice], end_grasp=False)
+    assert g is None and why == 'inside_wall'
+    g, why = plan(line, dishes=[soup, rice])
+    assert g, why
+    assert g['end_grasp'] and abs(g['t'] - (138.5 - 10.0)) < 1e-6
+    assert g['tilt'] == LAYOUT['utensil_3d']['tilt_max_deg']                      # 그릇 안 잡기와 같은 숙임
+    assert g['where'] in ('above_rim', 'outside')
+
+
+def test_inside_grasp_still_preferred_over_end():
+    bowl = {'xy': [496.7, -2.5], 'radius': 55.0, 'rim_top_z': TABLE + 58, 'floor_z': TABLE + 7}   # 11-30 20:09 성공 배치
+    line = {'head': np.array([510.0, -21.0, 14.0]), 'axis': np.array([-0.502, 0.65, 0.57]), 'length': 127.5}
+    g, why = plan(line, dishes=[bowl])
+    assert g and g['where'] == 'inside_dish' and not g['end_grasp']
+
+
+def test_place_puts_utensil_centre_on_target_even_for_end_grasp_12_01():
+    """12-01 실물: 손잡이 끝 쪽(머리에서 127/137 mm)을 잡은 포크를 (300, −150)에 놓으니 잡은 점이 그 자리에 와서 포크
+    가운데가 +y 로 ~58 mm 치우침 (같은 y 로 놓은 다른 수저 둘과 안 맞음). dst = 수저 가운데."""
+    g, _ = plan(tilted_line([300, 0, TABLE + 19], 0.0), cls='fork')
+    for t in (g['t'], g['length'] - 10.0):                      # 보통 잡기 · 끝 잡기
+        held = {**g, 't': t}
+        p = ug.plan_place(held, [400, -150], support, LAYOUT, place_tip_z=2.0)
+        head = p['tip'][:2] - t * np.array([0.0, -1.0])         # 놓인 뒤 손잡이 −y → 머리 = 잡은 점 + t·(+y)
+        centre = head + 0.5 * g['length'] * np.array([0.0, -1.0])
+        assert np.allclose(centre, [400, -150], atol=1e-6)
+
+
+def test_tilt_is_reduced_when_arm_cannot_reach_12_01():
+    """12-01 실물·에뮬레이터: 그릇 안 35° 숟가락을 25° 숙여 잡으면 접근점에 팔이 안 닿음 (5축 141°). 숙임을 줄여
+    닿는 계획을 고른다. 아무 숙임으로도 안 닿으면 이유와 함께 거부."""
+    io = _io()
+    io.wp = {}
+    io.dr = type('DR', (), {'get_current_solution_space': staticmethod(lambda: 2)})()
+    msgs = []
+    io.get_logger = lambda: type('L', (), {'info': lambda s, m: msgs.append(m), 'warn': lambda s, m: msgs.append(m)})()
+
+    def ik(pose, solution, label, limit=160.0):
+        if pose[4] < limit:                            # ry < 160 = 숙임 20° 초과 → 안 닿음
+            raise TaskFailed(f'자세 불가: {label} 5축 141.00° (한계 ±135°)')
+        return np.array([0.0, 30.0, 60.0, 0.0, 120.0, 0.0])
+    io._approach_ik = ik
+    det = {'cls': 'spoon', 'line': tilted_line([500, -170, TABLE + 10], 35.0)}
+    g = io.plan_utensil_grasp('spoon', det, [det])
+    assert abs(g['tilt'] - 20.0) < 1e-6 and any('20° 로 줄임' in m for m in msgs)
+    io._approach_ik = lambda pose, solution, label: ik(pose, solution, label, limit=181.0)
+    try:
+        io.plan_utensil_grasp('spoon', det, [det])
+        assert False
+    except TaskFailed as e:
+        assert '팔이 닿지 않아요' in str(e)

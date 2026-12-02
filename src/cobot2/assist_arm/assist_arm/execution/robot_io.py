@@ -724,12 +724,187 @@ class RobotIO:
                 return []
         except Exception:  # noqa: BLE001
             pass
+        ad = self.adaptive_cfg()
+        if ad:
+            return [(n, list(q)) for n, q, _ in ad]
         views = wp.get('table_detect_views')
         if views:
             return [(f'table_detect_{i}', list(q)) for i, q in enumerate(views)]
         if wp.get('table_detect_j') is not None:
             return [('table_detect_j', list(wp['table_detect_j']))]
         return []
+
+    def adaptive_cfg(self):
+        """waypoints.table_detect_adaptive → [(이름, 관절, 방향 xy 또는 None)]. 첫째가 먼저 보는 자세, 나머지는
+        잘린 물체가 그 방향에 있을 때만 가는 자세 (12-01). 관절은 teach_views 에서. 없거나 틀리면 None."""
+        wp = getattr(self, 'wp', None) or {}
+        ad, tv = wp.get('table_detect_adaptive'), wp.get('teach_views') or {}
+        if not ad or ad.get('first') not in tv:
+            return None
+        out = [(ad['first'], list(tv[ad['first']]), None)]
+        for name, d in (ad.get('extra') or {}).items():
+            if name in tv:
+                v = np.asarray(d, float)
+                out.append((name, list(tv[name]), v / np.linalg.norm(v)))
+        return out
+
+    def _view_at(self, name, q):
+        """인식 자세로 가서 멈추고 → 카메라 중심 xy (베이스)."""
+        self.movej(q)                                  # 이미 그 자세면 움직임 없이 바로 끝남
+        self.at_observe = False
+        time.sleep(float(self.g('settle_sec')))
+        self.view_name = name
+        return (get_robot_pose_matrix(*self.posx()[:6]) @ self.T_g2c)[:2, 3]
+
+    def _detect_adaptive(self, classes, views):
+        """12-01: 먼저 views[0](table_top) 에서 본다. 화면 끝에 걸린(잘린) 물체가 있으면 그 물체가 있는 쪽의
+        다시 보기 자세(table_top_left/right) 로 가서 다시 보고, 그 자세 결과 중 잘렸던 물체에 해당하는 것만 가져와
+        merge_views 로 합친다 (나머지는 table_top 결과가 기준). 잘린 검출은 버림
+        (잘린 상자 중심은 안쪽으로 치우치고, 숟가락이 남은 부분을 갈라 그릇이 둘로 보이기도 함)."""
+        min_cos = float((self.wp.get('table_detect_adaptive') or {}).get('min_cos', 0.5))
+        name, q, _ = views[0]
+        cam = self._view_at(name, q)
+        found = []
+        for d in self._detect_here(classes, edges=True):
+            d['view'], d['view_dist'] = name, float(np.hypot(*(np.asarray(d['xyz'][:2]) - cam)))
+            found.append(d)
+        todo = {}
+        for e in self.last_edge_dets:
+            vec = np.asarray(e['xyz'][:2], float) - cam
+            n = float(np.linalg.norm(vec))
+            best = max(((float(vec @ v) / max(n, 1e-6), k) for k, (_, _, v) in enumerate(views) if k), default=(-1.0, None))
+            where = f"{e['cls']} ({e['xyz'][0]:.0f}, {e['xyz'][1]:.0f}) 가장자리 {e['edge']}"
+            if best[1] is None or best[0] < min_cos:
+                self.get_logger().warn(f'{name}: 잘린 {where} → 그쪽 다시 보기 자세가 없어 뺌')
+                continue
+            todo.setdefault(best[1], []).append(e)
+            self.get_logger().info(f'{name}: 잘린 {where} → {views[best[1]][0]} 에서 다시 봄')
+        for k in sorted(todo):
+            vname, vq, _ = views[k]
+            vcam = self._view_at(vname, vq)
+            got = []
+            for d in self._detect_here(classes, edges=True):
+                d['view'], d['view_dist'] = vname, float(np.hypot(*(np.asarray(d['xyz'][:2]) - vcam)))
+                got.append(d)
+            # 12-01 실물: 이 자세의 결과는 잘렸던 물체를 채우는 데만 쓴다. table_top 에서 온전히 본 물체까지 다시
+            # 넣으면 자세마다 위치가 치우쳐(국 안 밥그릇 40 mm) merge_views 반경을 넘고 중복이 생김
+            used = set()
+            for e in todo[k]:
+                hit = [i for i, d in enumerate(got) if self._same_object(e, d)]
+                if not hit:
+                    self.get_logger().warn(f"{vname}: 잘렸던 {e['cls']} 를 안쪽에서 다시 못 찾음")
+                used.update(hit)
+            # 12-01 실물: table_top 에서 깜빡여 아예 빠진 물체(화면 끝 포크 — 잘림으로도 안 나옴)는 이 자세에서 보이면
+            # 넣는다. table_top 결과·잘린 검출 어느 것과도 같은 물체가 아닐 때만 (자세마다 위치 치우침 ≤ 40 mm 라
+            # 반지름 + 30 mm 안이면 같은 물체 → 중복 안 생김). 다시 보기 자세로 이미 왔을 때만 (일부러 가지는 않음)
+            known = found + [e for es in todo.values() for e in es]
+            new = [i for i, d in enumerate(got) if i not in used and not any(self._same_object(o, d) for o in known)]
+            for i in new:
+                d = got[i]
+                self.get_logger().info(f"{vname}: {name} 에서 빠졌던 {d['cls']} "
+                                       f"({d['xyz'][0]:.0f}, {d['xyz'][1]:.0f}) 추가")
+            skipped = len(got) - len(used) - len(new)
+            if skipped:
+                self.get_logger().info(f'{vname}: 잘렸던 물체 {len(used)}개만 씀 (나머지 {skipped}개는 {name} 결과 사용)')
+            found += [got[i] for i in sorted(used | set(new))]
+        return merge_views(found)
+
+    def refine_cfg(self):
+        """집기 직전 가까이 다시 보기 설정 (waypoints.grasp_refine_view). 스위치 refine_before_grasp 가 꺼져 있거나
+        항목이 없으면 None."""
+        c = self.wp.get('grasp_refine_view') if isinstance(getattr(self, 'wp', None), dict) else None
+        if not c or not self.flag('refine_before_grasp'):
+            return None
+        return {'camera_above_mm': float(c.get('camera_above_mm', 380.0)),
+                'euler': [float(v) for v in c['euler']],
+                'update_radius_mm': float(c.get('update_radius_mm', 150.0)),
+                'utensil_radius_mm': float(c.get('utensil_radius_mm', 60.0))}
+
+    def refine_view_pose(self, xy, cfg):
+        """카메라가 xy 바로 위 (지지면 + camera_above_mm) 에서 수직으로 보는 TCP posx. 손목 방향은 교시 table_top 과 같게
+        (화면 가로 = 베이스 x, 손눈 보정 카메라 축이 수직 하향 ±1°)."""
+        tcp = np.array([0.0, 0.0, 0.0, *cfg['euler']])
+        P = get_robot_pose_matrix(*tcp)
+        cam = (P @ self.T_g2c)[:3, 3]                  # TCP 가 원점일 때 카메라 위치 = TCP→카메라 오프셋 (베이스 방향)
+        target = np.array([float(xy[0]), float(xy[1]), self.support_z(xy) + cfg['camera_above_mm']])
+        return [*(target - cam).tolist(), *cfg['euler']]
+
+    def refine_target(self, det, dets=()):
+        """12-01: 집기 직전, 그 물체 바로 위에서 카메라를 수직으로 내려 다시 인식한다 (넓게 본 자세들은 화면 가장자리·
+        비스듬한 시선 때문에 같은 그릇이 자세마다 14~40 mm 다르게 나옴. 같은 자세 반복은 3~5 mm).
+        → (다시 잰 det, 갱신한 dets). 그 물체를 못 찾으면 경고하고 원래 값. 가까이 본 화면 가운데(update_radius 안)의
+        다른 물체(담은 그릇 등)도 같은 물체가 다시 보이면 새 값으로 바꾼다 (수저 그릇 안 판정·포갬 판정에 씀)."""
+        cfg = self.refine_cfg()
+        if cfg is None or det is None or 'xyz' not in det or getattr(self, 'holding', None) \
+                or self.use_fake_detections():
+            return det, list(dets or [])
+        xy = np.asarray(det['xyz'][:2], float)
+        if self.on_shelf(xy):                          # 선반은 손목 방향·높이를 따로 안 정함 (선반 관찰 자세 결과 사용)
+            return det, list(dets or [])
+        pose = self.refine_view_pose(xy, cfg)
+        try:
+            self.move_approach(pose, pose, self.speed('speed_free_mms'))
+        except TaskFailed as e:                        # 닿지 않는 자리 등 → 넓게 본 값으로 그대로 집는다
+            self.get_logger().warn(f"가까이 다시 보기 자세로 못 감 ({e}) → 넓게 본 값 그대로")
+            return det, list(dets or [])
+        self.at_observe = False
+        time.sleep(float(self.g('settle_sec')))
+        self.view_name = 'refine'
+        classes = sorted({det['cls'], *[d['cls'] for d in dets or [] if 'cls' in d]})
+        got = self._detect_here(classes, edges=True)
+        for d in got:
+            d['view'] = 'refine'
+
+        def match(old):
+            r = cfg['utensil_radius_mm'] if old['cls'] in ug_classes() else self._refind_radius(old['cls'])
+            near = [(float(np.hypot(*(np.asarray(d['xyz'][:2]) - np.asarray(old['xyz'][:2])))), i)
+                    for i, d in enumerate(got) if old['cls'] == d['cls']]
+            near = [t for t in near if t[0] < r]
+            return got[min(near)[1]] if near else None
+        new = match(det)
+        if new is None:
+            self.get_logger().warn(f"가까이 다시 보기: {det['cls']} 를 못 찾음 → 넓게 본 값 그대로")
+            return det, list(dets or [])
+        moved = float(np.hypot(*(np.asarray(new['xyz'][:2]) - xy)))
+        self.get_logger().info(f"가까이 다시 보기: {det['cls']} {np.round(det['xyz'][:2], 1).tolist()} → "
+                               f"{np.round(new['xyz'][:2], 1).tolist()} ({moved:.0f} mm), z {det['xyz'][2]:.1f} → "
+                               f"{new['xyz'][2]:.1f}")
+        out = []
+        for old in dets or []:
+            if old is det:
+                out.append(new)
+                continue
+            if 'xyz' in old and np.hypot(*(np.asarray(old['xyz'][:2]) - xy)) < cfg['update_radius_mm']:
+                m = match(old)
+                if m is not None and m is not new:
+                    out.append(m)
+                    continue
+            out.append(old)
+        if not any(o is new for o in out):
+            out.append(new)
+        # 넓게 볼 때 깜빡여 빠졌던 이웃(12-01 실물: −y 국·밥그릇이 3번 중 1번 빠져 그 안 숟가락이 '밖' 잡기로 계획됨)도
+        # 가까이 본 화면 가운데에 있으면 넣는다 — 수저 그릇 안 판정·간섭 검사가 그릇을 알아야 함
+        for d in got:
+            if any(o is d for o in out) or np.hypot(*(np.asarray(d['xyz'][:2]) - xy)) >= cfg['update_radius_mm']:
+                continue
+            if not any(o.get('cls') == d['cls'] and 'xyz' in o and np.hypot(*(np.asarray(o['xyz'][:2]) -
+                       np.asarray(d['xyz'][:2]))) < self._refind_radius(d['cls']) for o in out):
+                self.get_logger().info(f"가까이 다시 보기: 넓게 볼 때 없던 {d['cls']} "
+                                       f"{np.round(d['xyz'][:2], 1).tolist()} 추가")
+                out.append(d)
+        return new, out
+
+    def _same_object(self, cut, d):
+        """잘린 검출과 다시 본 온전한 검출이 같은 물체인가: 거리 (그 물체 반지름 + 30 mm) 안이고 같은 종류
+        (그릇끼리는 자세마다 밥·국이 바뀌기도 해서 그릇이면 됨)."""
+        dishes = ('rice_bowl', 'soup_bowl', 'plate', 'bowl', 'cup')
+        same = cut['cls'] == d['cls'] or (cut['cls'] in dishes and d['cls'] in dishes)
+        return same and float(np.hypot(*(np.asarray(d['xyz'][:2]) - np.asarray(cut['xyz'][:2])))) < \
+            self._refind_radius(cut['cls'])
+
+    def _refind_radius(self, cls):
+        """잘린 검출 중심 ↔ 다시 본 온전한 검출 중심 허용 거리: 그 물체 반지름 + 30 mm (잘린 상자는 중심이 치우침)."""
+        return float((self.item_cfg(cls).get('rim') or {}).get('radius_mm', 60.0)) + 30.0
 
     def detect_all(self, classes):
         """→ [{'cls', 'xyz'(base), 'score', 'fill'}]. 인식 자세가 여러 개면 차례로 보고 합친다 (11-30: 식탁 y ±325 를
@@ -738,6 +913,9 @@ class RobotIO:
             return self._fake_detections(classes)
         if self.flag('perception_v2'):
             return self._detect_v2('all2:', classes)
+        ad = self.adaptive_cfg()
+        if ad and self.g('detect_pose') != 'observe':
+            return self._detect_adaptive(classes, ad)
         views = self.detect_views()
         if len(views) <= 1:
             return self._detect_here(classes)
@@ -754,17 +932,35 @@ class RobotIO:
                 merged.append(d)
         return merge_views(merged)
 
-    def _detect_here(self, classes):
-        flat = self._call_detect('all:' + ','.join(classes))
+    def _detect_here(self, classes, edges=False):
+        """→ 화면 안쪽 검출들. edges=True 면 화면 끝에 걸린 검출도 받아 self.last_edge_dets 에 따로 둔다
+        ([{cls, xyz, score, edge}], 작업 범위 안만. edge: 1 왼 · 2 위 · 4 오른 · 8 아래)."""
+        self.last_edge_dets = []
+        stride = 6
+        if edges:
+            flat = self._call_detect('alle:' + ','.join(classes))
+            if len(flat) % 7 == 0:
+                stride = 7
+            else:                                       # 예전 컨테이너(alle: 모름) → 가장자리 정보 없이
+                self.get_logger().warn("인식 서비스가 'alle:' 를 몰라요 (컨테이너 재빌드 필요) → 'all:' 로")
+                flat = self._call_detect('all:' + ','.join(classes))
+        else:
+            flat = self._call_detect('all:' + ','.join(classes))
         cur = self.posx()
         out = []
         raw = []
-        for i in range(0, len(flat) - 5, 6):
+        edge_raw = []
+        for i in range(0, len(flat) - stride + 1, stride):
             x, y, z, s, k, fill = flat[i:i + 6]
             cls = classes[int(k)]
             xyz = transform_to_base([x, y, z], self.T_g2c, cur)
             xyz[2] += self.vision_dz()
+            if stride == 7 and int(flat[i + 6]):
+                xyz = np.array([*self.correct_xy(xyz[:2]), xyz[2]])
+                edge_raw.append({'cls': cls, 'xyz': xyz, 'score': s, 'edge': int(flat[i + 6])})
+                continue
             raw.append((x, y, z, s, cls, fill, xyz))
+        self.last_edge_dets = self.in_workspace(edge_raw)
         rims = [(j, r[6][:2], float((self.item_cfg(r[4]).get('rim') or {}).get('radius_mm', 0.0)))
                 for j, r in enumerate(raw) if (self.item_cfg(r[4]).get('rim') or {}).get('height_mm')]
         for j, (x, y, z, s, cls, fill, xyz) in enumerate(raw):
@@ -869,14 +1065,22 @@ class RobotIO:
         return float(contact[surface]) - float(self.layout.get('tip_below_tcp_mm', 72.0))
 
     def dish_rims(self, dets):
-        """수저 집기 간섭 검사용 그릇·접시 테두리 [{'xy','radius','rim_top_z'}]."""
+        """수저 집기 간섭 검사용 그릇·접시 테두리 [{'xy','radius','rim_top_z'}].
+        안에 다른 그릇이 포개진 바깥 그릇은 받침 = 그 자리 지지면 (12-01 실물: 국그릇 안을 밥그릇이 다 덮어 국그릇 바닥이
+        안 보이고, 마스크도 테두리 고리뿐이라 비전 z 가 안쪽 밥그릇 바닥·숟가락을 재서 국그릇 테두리가 ~28 mm 높게
+        → 손잡이 끝 쪽 잡기까지 '테두리에 닿음' 으로 거부됨)."""
+        from assist_arm.execution.dish_nudge import nested_pairs
+        items = (getattr(self, 'layout', None) or {}).get('items') or {}
+        outers = {id(o) for _, o in nested_pairs([d for d in dets or [] if 'xyz' in d], items)}
         out = []
         for d in dets or []:
             rim = (self.item_cfg(d['cls']).get('rim') or {})
             if 'height_mm' not in rim:
                 continue
             support = self.support_z(d['xyz'][:2])
-            if d.get('stacked', True) and 'inner_depth_mm' in rim and np.isfinite(d['xyz'][2]):
+            if id(d) in outers:
+                pass                                   # 바깥 그릇: 지지면 위에 놓였다고 봄 (비전 z 는 안쪽 그릇 것)
+            elif d.get('stacked', True) and 'inner_depth_mm' in rim and np.isfinite(d['xyz'][2]):
                 measured = float(d['xyz'][2]) - (float(rim['height_mm']) - float(rim['inner_depth_mm']))
                 support = max(support, measured)
             floor = support + float(rim['height_mm']) - float(rim.get('inner_depth_mm', rim['height_mm']))
@@ -889,12 +1093,51 @@ class RobotIO:
         tip_below = float(self.layout.get('tip_below_tcp_mm', 72.0))
         guard = lambda xy: self.support_z(xy)   # noqa: E731
         others = [d['line'] for d in dets or () if d is not det and d.get('line') is not None]   # 아래 깔린 수저
-        plan, why = ug.plan_grasp(det['line'], item, self.layout, guard, self.dish_rims(dets),
-                                  grip_from_head=shape.get('grip_from_head_mm'),
-                                  grip_yaw_for_handle=grip_yaw_for_handle, tip_below_tcp=tip_below, others=others)
-        if plan is None:
-            raise TaskFailed(f'수저를 안전하게 잡을 곳이 없어요 ({why})')
-        return plan
+        rims = self.dish_rims(dets)
+        u3 = self.layout.get('utensil_3d') or {}
+        tilt_max = float(u3.get('tilt_max_deg', ug.DEFAULTS['tilt_max_deg']))
+        # 12-01 실물·에뮬레이터: (536, −173) 그릇 안 숟가락을 25° 숙여 잡으면 손이 바깥(+x)으로 누워 접근점(120 mm 위)이
+        # 팔 닿는 범위 밖 (8개 해 공간 모두, 5축 141°). 15° 면 닿음 → 팔이 안 닿으면 숙임을 줄여 다시 계획
+        tilts = [None] + [t for t in (20.0, 15.0, 10.0) if t < tilt_max]
+        first_why, reach_why = None, None
+        for t in tilts:
+            lay = self.layout if t is None else {**self.layout, 'utensil_3d': {**u3, 'tilt_max_deg': t}}
+            plan, why = ug.plan_grasp(det['line'], item, lay, guard, rims,
+                                      grip_from_head=shape.get('grip_from_head_mm'),
+                                      grip_yaw_for_handle=grip_yaw_for_handle, tip_below_tcp=tip_below, others=others)
+            if plan is None:
+                first_why = first_why or why
+                continue
+            reach_why = self._utensil_reach(item, plan)
+            if not reach_why:
+                if t is not None:
+                    self.get_logger().info(f'수저 {item}: 숙임 {tilt_max:.0f}° 로는 팔이 안 닿아 {t:.0f}° 로 줄임')
+                return plan
+        if reach_why:
+            raise TaskFailed(f'수저 잡는 자세에 팔이 닿지 않아요 ({reach_why})')
+        raise TaskFailed(f'수저를 안전하게 잡을 곳이 없어요 ({first_why})')
+
+    def _utensil_reach(self, item, plan):
+        """집기 계획의 접근점·잡는 점에 지금 해 공간으로 팔이 닿는가 → '' 또는 이유. 로봇이 없으면(dry·시험) ''."""
+        dr = getattr(self, 'dr', None)
+        if dr is None:
+            return ''
+        lift = float(self.item_cfg(item).get('pre_lift', 120.0))
+        grasp = np.array([*plan['tcp'], *plan['euler']], float)
+        pre = grasp.copy()
+        pre[2] += lift
+        try:
+            solution = dr.get_current_solution_space()
+            pre_j = self._approach_ik(pre, solution, '접근점')
+            tgt_j = self._approach_ik(grasp, solution, '조작점')
+        except TaskFailed as e:
+            return str(e)
+        except Exception as e:                         # noqa: BLE001 — 해 공간 조회 실패 등은 실행 단계 검사에 맡김
+            self.get_logger().warn(f'수저 잡기 도달 미리 보기 실패 ({e})')
+            return ''
+        if pre_j[4] * tgt_j[4] < 0:
+            return '자세 불가: 수직 조작 구간이 5축 특이점을 가로지름'
+        return ''
 
     def pick_utensil_line(self, item, det, dets=()):
         """기울어진 수저: 3D 축으로 잡는 점·손목 yaw·(25° 넘으면) 숙임을 정해 집는다."""
@@ -952,12 +1195,18 @@ class RobotIO:
             return None
         if m is None:
             return None
+        if m['side'] is None:                          # 12-01: 점은 있는데 손잡이·머리 어느 쪽 구간도 안 잡힘
+            self.get_logger().info(f"쥔 수저 재기 {item}: 점 {m['n_points']}개, 수저 축 구간 {len(m['profile'])}개 → "
+                                   f"보이는 쪽을 못 정해 계획 높이로 놓음")
+            return m
         ref = self.held_refs().get(f"{item}:{m['side']}")
         if not ref:
             self.get_logger().info(f"쥔 수저 기준 없음 ({item}:{m['side']}) → 계획 높이로 놓음")
             return m
         fit = hu.compare(m['profile'], {float(k): float(v) for k, v in ref['profile'].items()})
-        ok, note = hu.apply(plan, fit, float(ref['bottom_above_tip']))
+        ok, note = hu.check_tilt(plan, fit, m['side'])
+        if ok:
+            ok, note = hu.apply(plan, fit, float(ref['bottom_above_tip']))
         m.update(fit=fit, applied=ok, note=note)
         self.get_logger().info(f"쥔 수저 재기 {item}:{m['side']}: {'반영 ' if ok else '안 씀 '}{note}")
         return m

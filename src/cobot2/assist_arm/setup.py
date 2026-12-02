@@ -35,6 +35,7 @@ setup(
             'intent_node = assist_arm.intent.intent_node:main',
             # 결정·실행층
             'task_manager = assist_arm.execution.task_manager:main',
+            'rl_table_test = assist_arm.execution.rl_table_test:main',   # 12-02 RL 실물 시험 (rl_test.launch.py)
             'decision_node = assist_arm.execution.decision_node:main',
             'music_node = assist_arm.execution.music_node:main',
             # 안전층

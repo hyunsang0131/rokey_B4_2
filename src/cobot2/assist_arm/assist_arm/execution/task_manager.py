@@ -125,6 +125,7 @@ class TaskManager(Node, RobotIO):
         p('detect_pose', 'detect')         # 물체 인식 자세: detect(수직 650 mm, table_detect_j) | observe(예전 비스듬한 관찰 자세)
         p('utensil_3d', True)              # 수저 3D 축(grasp:): 기울어짐·그릇 안·포갬 위 수저. 인식이 지원 안 하면 상자 중심으로 대체
         p('perception_v2', False)          # 식탁 all2: (포갬 상태·애매함·손잡이 방향) + 애매하면 다시 보기
+        p('refine_before_grasp', True)     # 집기 직전 물체 바로 위에서 다시 인식 (waypoints.grasp_refine_view, 12-01)
         p('held_measure', True)            # 수저를 든 뒤 손목 카메라로 쥔 높이를 재 놓을 높이에 반영 (held:, 기준 필요)
         p('shelf_perception', False)       # 세팅 전 선반 수저 구역을 보고 가상 칸 U1~U6 배정 (shelf2:spoon,fork)
         p('shelf_stack_check', False)      # 세팅 전 선반 그릇 더미 맨 위를 DB 와 대조 (shelf2:rice_bowl,…)

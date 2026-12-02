@@ -24,7 +24,8 @@ DEFAULTS = {'tip_below_top_mm': 2.0, 'tilt_start_deg': 25.0, 'tilt_max_deg': 25.
             'inside_grasp': True, 'prefer_inside': True, 'flat_pitch_deg': 8.0, 'flat_grasp_z_mm': 2.0, 'anchor': True, 'end_top_mm': 4.0, 'anchor_max_mm': 10.0, 'finger_span_mm': 30.0, 'finger_thick_mm': 10.0, 'wall_margin_mm': 6.0,
             'wall_thick_mm': 3.0, 'wall_slope': 0.35, 'finger_reach_mm': 55.0, 'floor_clear_mm': 2.0,
             'handle_thick_mm': 7.0, 'below_bottom_mm': 1.5, 'place_bottom_clear_mm': 0.5, 'place_min_tip_mm': 0.5, 'flat_on_floor_mm': 5.0,
-            'place_surface_clear_mm': 0.5, 'anchor_up_max_mm': 2.0, 'below_bottom_tilted_mm': 4.0, 'inside_only': True, 'inside_lift_max_mm': 30.0}
+            'place_surface_clear_mm': 0.5, 'anchor_up_max_mm': 2.0, 'below_bottom_tilted_mm': 4.0, 'inside_only': True, 'inside_lift_max_mm': 30.0,
+            'end_grasp': True, 'end_grasp_from_end_mm': 10.0}
 
 
 def center_shift(rot, layout):
@@ -178,14 +179,17 @@ def plan_grasp(line, cls, layout, support_z, dishes=(), grip_from_head=None, gri
         stages = ('outside',)
     elif contained and c['inside_only']:
         # 11-30 사용자 결정: 그릇 안에 걸친 수저는 그릇 안에서만 잡는다 (손잡이 끝·테두리 위 잡기는 높이가 자주 모자람)
-        stages = ('inside',)
+        # 12-01 사용자 결정: 그릇 안에서 못 잡으면(손잡이가 중심에서 비켜 안벽에 걸림 등) 손잡이 끝에서 머리 쪽으로
+        # end_grasp_from_end_mm 떨어진 점을 같은 기울기 자세로 잡아 뺀다
+        stages = ('inside', 'end') if c['end_grasp'] else ('inside',)
     elif c['prefer_inside']:
         stages = ('inside', 'any')
     else:
         stages = ('outside', 'any')
+    t_end = max(0.0, length - c['end_grasp_from_end_mm'])
     for stage in stages:
         inside_ok = stage != 'outside'
-        for t in sorted(ts, key=lambda v: abs(v - t0)):
+        for t in ([t_end] if stage == 'end' else sorted(ts, key=lambda v: abs(v - t0))):
             top = head + t * axis
             floor_here = support_z(top[:2])
             floor_kind = 'surface'                     # 바닥이 무엇인가: 식탁·선반 면 / 그릇 바닥 / 아래 깔린 수저
@@ -241,7 +245,7 @@ def plan_grasp(line, cls, layout, support_z, dishes=(), grip_from_head=None, gri
             tcp = tcp + center_shift(rot, layout)       # 손가락 가운데가 잡는 점에 오도록
             return {'tip': tip, 'tcp': tcp, 'rot': rot, 'euler': to_euler(rot),
                     'grip_yaw': yaw, 'tilt': tilt, 't': float(t), 'pitch': pitch, 'rel_pitch': rel,
-                    'handle_in_tool': rot.inv().apply(hax), 'length': length, 'where': where,
+                    'handle_in_tool': rot.inv().apply(hax), 'length': length, 'where': where, 'end_grasp': stage == 'end',
                     'open_mm': open_mm, 'flat': flat, 'anchor_shift': anchor_shift,
                     'bottom_above_tip': float(max(bottom, floor_here) - tip[2]),
                     'floor_kind': floor_kind, 'on_floor': bool(flat and bottom <= floor_here)}, ''
@@ -313,6 +317,11 @@ def plan_place(held, dst_xy, support_z, layout, tip_below_tcp=72.0, handle_targe
     xy = np.asarray(dst_xy, float).copy()
     if head_edge_y is not None:
         xy[1] = head_edge_y + held['t'] * float(np.asarray(handle_target, float)[1])
+    elif held.get('length'):
+        # 12-01 실물: dst_xy = 수저 가운데. 잡은 점(머리에서 t)을 그대로 dst 에 두면, 손잡이 끝 쪽을 잡은 수저(끝 잡기,
+        # t 127 / 길이 137)는 가운데가 머리 쪽(+y)으로 ~58 mm 치우쳐 놓였다. 잡은 점 = 가운데 + (t − 길이/2)·손잡이 방향
+        hdir = np.asarray(handle_target, float)[:2]
+        xy = xy + (float(held['t']) - 0.5 * float(held['length'])) * hdir
     if 'bottom_above_tip' in held:                     # 11-30: 쥔 손잡이 아랫면이 놓을 면 + 여유에 오게 (공중에서 떨구지 않게)
         tip_z = max(support_z(xy) + c['place_bottom_clear_mm'] - float(held['bottom_above_tip']),
                     support_z(xy) + c['place_min_tip_mm'])

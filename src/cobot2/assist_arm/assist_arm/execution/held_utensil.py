@@ -71,6 +71,21 @@ def compare(meas, ref, min_bins=4, outlier_mm=2.0):
     return {'a': float(coef[0]), 'b': float(coef[1]), 'n': int(keep.sum()), 'rms': float(np.sqrt(np.mean(res ** 2)))}
 
 
+def check_tilt(plan, fit, side, max_diff_deg=5.0):
+    """잰 손 안 기울기가 계획(비전 손잡이 기울기 − 숙임 = rel_pitch)과 크게 다르면 쓰지 않는다 → (써도 되나, 메모).
+    12-01 실물: 손잡이 쪽 측정은 계획과 0.3° 안(포크 10.9/11.1, 숟가락 21.0/21.3)인데 포크 머리 쪽 측정은 16.0° 로
+    계획 9.2° 와 7° 달라, 그대로 수평 보정하자 놓인 포크가 기울었다. 머리(갈퀴·목 굽음)는 모양이 있어서 기준을 잴 때와
+    잡은 점이 다르면 같은 s 가 다른 부분을 가리켜 거짓 기울기가 생김. 높이(a)도 그 기울기로 맞춘 값이라 같이 버린다."""
+    if fit is None or 'rel_pitch' not in plan:
+        return True, ''
+    meas = math.degrees(math.atan(fit['b']))
+    want = abs(float(plan['rel_pitch']))
+    if abs(meas - want) > max_diff_deg:
+        return False, (f'손 안 기울기 {meas:+.1f}° 가 계획 {want:.1f}° 와 {abs(meas - want):.1f}° 달라 안 씀'
+                       f' ({side} 쪽, 계획 높이로 놓음)')
+    return True, ''
+
+
 def apply(plan, fit, ref_bottom_above_tip, max_shift=15.0, max_rms=1.5):
     """비교 결과로 plan 의 bottom_above_tip·handle_in_tool 을 고친다. 믿기 어려우면 그대로 두고 이유를 돌려준다.
     → (고쳤나, 메모)."""

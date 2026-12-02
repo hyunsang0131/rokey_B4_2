@@ -17,6 +17,10 @@
   "all:bowl,plate,cup" → 해당 클래스 전부, 1개당 6개 값을 이어 붙임:
                          [x, y, z, score, class_index(요청 목록 순서), fill]
                          fill = 그릇 안쪽이 채워진 정도 0~1 (임시 규칙), 계산 불가면 -1
+  "alle:..."           → all: 과 같고 1개당 7번째 값 = 걸린 화면 가장자리 (1 왼·2 위·4 오른·8 아래, 0 안쪽) (12-01)
+  all:/alle: 는 파라미터 stabilize(기본 true)면 은상 시간 안정화(stabilize.py: 10 fps 로 고른 영상들에서 조각 병합 →
+  겹침 분리 → 마스크 윗면 3D 중앙값 → 추적·종류 투표·확신도 EMA, 5장 중 3장)를 거친 물체만. score = 확신도 EMA,
+  xyz = 창(5장) 상자 중앙값의 중심 광선 + 그 둘레 깊이 (예전과 같은 방식. 마스크 중앙값은 가려진 그릇에서 ~30 mm 치우침). -p stabilize:=false 면 예전(상자 중심 깊이, 1초 중 절반 이상 보인 것)
 별칭: aliases 파라미터 "요청이름:모델클래스" (예: "rice_bowl:bowl", "plate:bowl") — 커스텀 모델 전까지 COCO 로 대체
 model_path 기본 yolov8n.pt (COCO: cup 41, fork 42, knife 43, spoon 44, bowl 45, bottle 39) — 첫 실행 시 다운로드.
   (이미 받아 둔 파일: /yolo_train/Fruits/yolov8n.pt — -p model_path:=/yolo_train/Fruits/yolov8n.pt 로 다운로드 없이)
@@ -33,6 +37,7 @@ from ultralytics import YOLO
 from od_msg.srv import SrvDepthPosition
 from object_detection.detection import ObjectDetectionNode
 from object_detection.yolo import YoloModel
+from assist_yolo.stabilize import same_size_box
 
 
 class ConfigurableYolo(YoloModel):
@@ -75,6 +80,7 @@ def _iou(a, b):
     return inter / union if union > 0 else 0.0
 
 
+FLOOR_DEPTH_CLASSES = ('rice_bowl', 'soup_bowl', 'bowl', 'plate', 'cup')   # 12-01: z = 안쪽 바닥 (stabilize.floor_depth)
 DISH_GROUP = ('rice_bowl', 'soup_bowl', 'plate', 'bowl', 'side_dish', 'side_dish_bowl', 'cup')
 
 
@@ -90,7 +96,8 @@ def dedupe_cross_class(dets, names, iou_min=0.8, logger=None):
         if name in DISH_GROUP:
             for j in keep:
                 other = names.get(dets[j]['label'], '') if isinstance(names, dict) else ''
-                if other in DISH_GROUP and dets[j]['label'] != d['label'] and _iou(dets[j]['box'], d['box']) >= iou_min:
+                if other in DISH_GROUP and dets[j]['label'] != d['label'] and _iou(dets[j]['box'], d['box']) >= iou_min \
+                        and same_size_box(dets[j]['box'], d['box']):          # 12-01: 잘린 포갬 밥·국그릇은 크기가 달라 남김
                     dup = j
                     break
         if dup is None:
@@ -100,9 +107,10 @@ def dedupe_cross_class(dets, names, iou_min=0.8, logger=None):
     return [dets[i] for i in sorted(keep)]
 
 
-def fresh_frames(img_node, duration=1.0):
+def fresh_frames(img_node, duration=1.0, with_depth=False):
     """요청 뒤에 들어온 영상만 모은다. (기존 YoloModel.get_frames 는 첫 장으로 지난 요청 때의 마지막 영상을
-    넣어서, 식기를 옮기기 전 위치가 유령처럼 검출됐다 — 2026-11-30 실측)"""
+    넣어서, 식기를 옮기기 전 위치가 유령처럼 검출됐다 — 2026-11-30 실측)
+    with_depth=True 면 [(영상, 그때의 정렬 깊이 mm, 받은 시각 s)] (12-01 안정화용, 깊이 없으면 그 영상 버림)."""
     import time
     img_node.color_frame = None
     old = img_node.color_frame_stamp
@@ -110,8 +118,13 @@ def fresh_frames(img_node, duration=1.0):
     while time.time() < end:
         img_node.spin_once()
         f, st = img_node.get_color_frame(), img_node.get_color_frame_stamp()
-        if f is not None and st is not None and st != old:
-            frames[st] = f
+        if f is not None and st is not None and st != old and st not in frames:
+            if with_depth:
+                d = img_node.get_depth_frame()
+                if d is not None:
+                    frames[st] = (f, np.array(d, copy=True), time.time())
+            else:
+                frames[st] = f
         time.sleep(0.01)
     return list(frames.values())
 
@@ -175,9 +188,11 @@ class AssistDetectionNode(ObjectDetectionNode):
                                            'plate:bowl', 'water_bottle:bottle'])
         self.declare_parameter('min_score', 0.4)
         self.declare_parameter('min_support', 0.5)    # 모은 영상 중 이 비율 이상에서 보인 물체만 (한두 장 오검출 제거)
-        self.declare_parameter('edge_margin_px', 3)
+        self.declare_parameter('edge_margin_px', 10)   # 12-01: 3 → 10. 위 끝에 잘린 국그릇 상자 y1 이 4~5 px 라 잘림으로 안 잡혀 다시 보러 안 감
         self.declare_parameter('axis_frames', 8)
         self.declare_parameter('held_max_depth_mm', 320.0)   # 쥔 수저: 손목 카메라에서 이 거리 안
+        self.declare_parameter('stable_duration_sec', 2.0)   # 12-01: 안정화에 모을 시간 (10 fps → 20장, 다수결)
+        self.declare_parameter('stabilize', True)     # 12-01: all:/alle: 를 은상 시간 안정화(stabilize.py)로
         self.declare_parameter('dup_iou', 0.8)        # 같은 물체를 다른 그릇 종류로 두 번 본 검출 합치기 (상자 겹침)      # 수저 손잡이 방향을 평균할 최근 영상 수   # 상자가 화면 가장자리에서 이 안이면 잘린 것으로 보고 제외
         from object_detection.realsense import ImgNode
         self.img_node = ImgNode()
@@ -297,6 +312,77 @@ class AssistDetectionNode(ObjectDetectionNode):
                                + ('' if pts is None else f' (깊이 중앙 {np.median(pts[:, 2]):.0f} mm)'))
         return [] if pts is None else pts.reshape(-1).tolist()
 
+    def all_stable(self, names, ids, edges):
+        """all:/alle: 를 은상 시간 안정화로 (12-01). 1초 영상 중 10 fps 간격 장들 → 마스크·깊이·추적·투표 →
+        마지막 영상의 안정 물체. 위치 = 창 상자 중앙값의 중심 + 그 둘레 깊이 (마스크 중앙값은 가려진 그릇에서 치우침)."""
+        from assist_yolo import stabilize as stb
+        got = fresh_frames(self.img_node, duration=float(self.get_parameter('stable_duration_sec').value),
+                           with_depth=True)
+        if not got:
+            self.get_logger().warn('새 영상 없음 (카메라 토픽 확인)')
+            return []
+        pick = stb.pick_frames(len(got), [g[2] for g in got])
+        got = [got[i] for i in pick]
+        frames = [g[0] for g in got]
+        results = self.model.model(frames, verbose=False)
+        names_by_id = self.model.model.names
+        records_per_frame, depths_m = [], []
+        for (bgr, depth_mm, _), r in zip(got, results):
+            recs = []
+            if r.masks is not None:
+                for box, score, label, m in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist(),
+                                                _masks_full(r, bgr.shape)):
+                    recs.append({'label': names_by_id[int(label)], 'confidence': float(score),
+                                 'bbox': [float(v) for v in box], 'mask': m.astype(np.uint8)})
+            records_per_frame.append(recs)
+            depths_m.append(np.asarray(depth_mm, np.float32) / 1000.0)
+        stable, status, merged = stb.stable_objects(records_per_frame, depths_m, self.intrinsics)
+        h, w = frames[-1].shape[:2]
+        margin = self.get_parameter('edge_margin_px').value
+        class_ids = {v: int(k) for k, v in names_by_id.items()}
+        dets = stb.stable_detections(stable, class_ids, w, h, margin, self.get_parameter('min_score').value)
+        min_score = float(self.get_parameter('min_score').value)
+        for o in stable:                                # 안정인데 결과에서 빠진 것 (12-01 +y 밥그릇 추적용)
+            why = ('확신도 %.2f < %.2f' % (o['confidence'], min_score) if o['confidence'] < min_score else
+                   None if o['class'] in names else '요청 안 한 종류')
+            if why:
+                self.get_logger().info(f"안정이지만 제외: {o['class']} 상자 {[round(v) for v in o['bbox_xyxy']]} ({why})")
+        kept = []
+        for d in dets:
+            if d['edge'] and not edges:
+                self.get_logger().warn(f'가장자리에 걸림 → 제외: 클래스 {d["label"]} 상자 {[round(v) for v in d["box"]]}')
+                continue
+            kept.append(d)
+        dets = dedupe_cross_class(kept, names_by_id, self.get_parameter('dup_iou').value, self.get_logger())
+        bgr, depth = frames[-1], got[-1][1]
+        out = []
+        for d in dets:
+            for k, cid in enumerate(ids):
+                if cid is None or d['label'] != cid:
+                    continue
+                b = d['box_med']                # 위치 = 창 상자 중앙값의 중심 광선 + 그 둘레 깊이 (예전 all: 과 같은 방식)
+                cx, cy = int((b[0] + b[2]) / 2), int((b[1] + b[3]) / 2)
+                cz = None
+                if names[k] in FLOOR_DEPTH_CLASSES:     # 그릇·접시: 자기 마스크의 보이는 가장 낮은 안쪽 면 (stb.floor_depth)
+                    cz = stb.floor_depth(depth, b, d.get('own_mask'), d.get('exclude'))
+                if cz is None:
+                    dz = depth
+                    if d.get('exclude') is not None and d['exclude'].shape == depth.shape[:2]:
+                        dz = np.where(d['exclude'], 0, depth)   # 가운데를 덮은 더 작은 물체(숟가락 등) 화소는 빼고 잼
+                    cz = depth_near(dz, cx, cy, b, wins=(5, 12, 25, 40))   # 5 = 예전 _get_depth 창
+                    if cz is None and dz is not depth:
+                        cz = depth_near(depth, cx, cy, b, wins=(5, 12, 25, 40))
+                if cz is None:
+                    self.get_logger().warn(f'깊이 없음: {names[k]} 상자 중심 ({cx},{cy}) 주변 전체')
+                    continue
+                out += [*self._pixel_to_camera_coords(cx, cy, cz), d['score'], float(k), fill_ratio(bgr, depth, d['box'])]
+                if edges:
+                    out.append(float(d['edge']))
+        stride = 7 if edges else 6
+        self.get_logger().info(f'{"alle" if edges else "all"}(안정화 {len(frames)}장): {names} → {len(out) // stride}개'
+                               f' | 마지막 장 상태 {dict(status)}' + (f' | 조각 병합 {merged}' if merged else ''))
+        return out
+
     def _cls(self, name):
         name = name.strip()
         if name in self.model.reversed_class_dict:
@@ -314,6 +400,9 @@ class AssistDetectionNode(ObjectDetectionNode):
         if t.startswith('grasp:'):                  # 수저 3D 축 (all: 이 아닌 요청을 '물체 하나' 로 보기 전에)
             response.depth_position = [float(v) for v in self.utensil_grasp([n for n in t[6:].split(',') if n.strip()])]
             return response
+        edges = t.startswith('alle:')             # 12-01: 가장자리에 걸린 것도 표시해서 돌려줌 (다시 보기 판단용)
+        if edges:
+            t = 'all:' + t[5:]
         if not t.startswith('all:'):
             original = t
             request.target = t if t in self.model.reversed_class_dict else self.alias.get(t, t)
@@ -321,6 +410,9 @@ class AssistDetectionNode(ObjectDetectionNode):
             return self.handle_get_depth(request, response)
         names = [n for n in t[4:].split(',') if n.strip()]
         ids = [self._cls(n) for n in names]
+        if self.get_parameter('stabilize').value:
+            response.depth_position = [float(v) for v in self.all_stable(names, ids, edges)]
+            return response
         frames = fresh_frames(self.img_node)
         if not frames:
             self.get_logger().warn('새 영상 없음 (카메라 토픽 확인)')
@@ -334,7 +426,9 @@ class AssistDetectionNode(ObjectDetectionNode):
         kept = []
         for d in dets:                                  # 화면 가장자리에 걸린 상자는 중심이 안쪽으로 치우친다
             x1, y1, x2, y2 = d['box']
-            if x1 < margin or y1 < margin or x2 > w - 1 - margin or y2 > h - 1 - margin:
+            d['edge'] = ((1 if x1 < margin else 0) | (2 if y1 < margin else 0)
+                         | (4 if x2 > w - 1 - margin else 0) | (8 if y2 > h - 1 - margin else 0))
+            if d['edge'] and not edges:
                 self.get_logger().warn(f'가장자리에 걸림 → 제외: 클래스 {d["label"]} 상자 {[round(v) for v in d["box"]]}')
                 continue
             kept.append(d)
@@ -357,7 +451,11 @@ class AssistDetectionNode(ObjectDetectionNode):
                     self.get_logger().info(f'{names[k]}: 중심 깊이 구멍 → 주변 중앙값 {cz:.0f} mm')
                 x, y, z = self._pixel_to_camera_coords(cx, cy, cz)
                 out += [x, y, z, d['score'], float(k), fill_ratio(bgr, depth, b)]
-        self.get_logger().info(f'all: {names} → {len(out) // 6}개')
+                if edges:                   # alle: 7번째 값 = 걸린 가장자리 (1 왼 · 2 위 · 4 오른 · 8 아래, 0 = 안쪽)
+                    out.append(float(d['edge']))
+        stride = 7 if edges else 6
+        self.get_logger().info(f'{"alle" if edges else "all"}: {names} → {len(out) // stride}개'
+                               + (f' (가장자리 {sum(1 for i in range(6, len(out), 7) if out[i])})' if edges else ''))
         response.depth_position = [float(v) for v in out]
         return response
 
