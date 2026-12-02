@@ -23,7 +23,7 @@ from od_msg.srv import SrvDepthPosition
 
 
 # M0609 dsr_description2/urdf/m0609.urdf, rounded inward to whole degrees.
-_JOINT_LIMITS_DEG = np.array([360, 360, 150, 360, 135, 360])   # 5축: 컨트롤러 안전 설정 ±135° (11-30 알람 1207)
+_JOINT_LIMITS_DEG = np.array([360, 95, 135, 360, 135, 360])   # 펜던트 Robot Limits 일반·감소 모드 (12-02 확인: J2 ±95, J3 ±135, J5 ±135)
 _WRIST_MARGIN_DEG = 15.0
 _IK_POSITION_TOL_MM = 0.1
 _IK_ORIENTATION_TOL_DEG = 0.1

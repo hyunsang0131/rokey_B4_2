@@ -183,7 +183,10 @@ storage:
     U6: {type: fork, pos: [340.0, -568.0], z_mm: -8.0, max: 1, orientation: [0, 180, 0], handle_toward: [0, -1]}
   temp_slots:
     temp_1: {pos: [170.0, -110.0], z_mm: 0.0, diameter_mm: 140}   # 2026-11-30 상차림 확정 뒤 로봇 앞으로 (예전 (180, −245): −y 자리 밥그릇과 겹침). 전원선 띠와 18 mm
-    temp_2: {pos: [160.0, 80.0], z_mm: 0.0, diameter_mm: 140}    # 2026-11-30 상차림 확정 뒤 로봇 앞으로 (예전 (140, 230): +y 자리 포크와 겹침)
+    temp_2: {pos: [190.0, 70.0], z_mm: 0.0, diameter_mm: 140}    # 12-02 (160, 80) → (190, 70): 수저를 놓는 낮은 자세(TCP z 74)가 J3 136° 로 펜던트 운용 제한
+                                                                 #   ±135° 를 넘어 실물 1206 NOT REACHABLE → J3 133.6° (temp_1 133° 은 실물로 됨). 자리·가운데 접시와 35 mm,
+                                                                 #   temp_1 과 41 mm. (200, 80) 은 3인 흔들림 장면에서 가운데 접시와 겹침
+                                                                 #   (11-30 상차림 확정 뒤 로봇 앞으로. 예전 (140, 230): +y 자리 포크와 겹침)
                                                                  #   11-28 전원선 구멍 때문에 비운 띠(y −315~−175)와 겹치지 않음
   stack_height_mm:                   # 위 → 아래 순서, 아래 테두리에서 위 테두리까지
     rice_bowl: {rice_bowl: 18.5, soup_bowl: 11.0, plate: 41.0}   # rice/rice 18.5 는 11-29 집기 보정 1~3단 dz 같음으로 확인. 접시 위 밥그릇 전체 63 mm (중앙, 3 cm 옆 62) → 접시 높이 22 실측으로 43→41
@@ -200,7 +203,9 @@ reach_model:                         # 플래너 도달 판정 (수직 하향 �
   flange_to_tcp: 174.0
   margin_mm: 20.0                    # 반경 방향으로 이만큼 바깥 점도 닿아야 함
   wrist_margin_deg: 15.0             # 실행기 _WRIST_MARGIN_DEG 와 같음
-  j3_limit_deg: 150.0
+  j3_limit_deg: 135.0                # 12-02 펜던트 Robot Limits(일반·감소 모드): J2 ±95, J3 ±135, J5 ±135 (하드웨어 J3 ±150).
+  j2_limit_deg: 95.0                 #   J3 136° 인 temp_2 수저 놓기가 실물 1206 으로 거부됨
+  j5_limit_deg: 135.0
 planner_workspace:                   # table_planner 가 '팔이 닿는다' 고 보는 범위 (식탁 + 오른쪽 선반).
   min: [90.0, -640.0, 0.0]          # waypoints.workspace(손 옆 내려놓기 클리핑용)와 따로 둠
   max: [800.0, 450.0, 450.0]

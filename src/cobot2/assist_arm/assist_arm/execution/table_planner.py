@@ -235,6 +235,27 @@ class TablePlanner:
         except (KeyError, TypeError):
             return None
 
+    def stack_place_rise(self, entry, item, storage, unknown_mm=60.0):
+        """보관 더미에 놓을 때 놓는 높이가 식탁에 혼자 놓을 때보다 얼마나 높은지 (mm): 더미 자리 높이(z_mm) +
+        지금 더미 위에 포갠 높이 (executor.stack_top_offset 과 같은 식). 12-02: 예전엔 더미면 무조건 60 mm 로 봐서
+        식탁 접시 → 접시 더미 C (실제 +0, 실물로 놓임) 를 '못 닿음'으로 거름. 모르는 조합이면 unknown_mm."""
+        name, site = entry[0], entry[1]
+        if site != 'stack':
+            return 0.0
+        cfg = self.location(name) or {}
+        inv = list(storage.get(name, []))
+        stack = inv + [item]
+        if len(stack) == 1:
+            return float(cfg.get('z_mm', 0.0))
+        heights = self.storage.get('stack_height_mm', {}) or {}
+        items = self.layout.get('items', {})
+        try:
+            rise = sum(float(heights[above][below]) for below, above in zip(stack, stack[1:]))
+            top = float(items[stack[0]]['rim']['height_mm']) + rise - float(items[item]['rim']['height_mm'])
+        except (KeyError, TypeError):
+            return unknown_mm
+        return float(cfg.get('z_mm', 0.0)) + top
+
     def _table_stack_lift(self, dish, seats):
         """dish 가 식탁 위 포갬의 위 식기면 (높이, 미측정 여부). 아니면 (0, False)."""
         below = getattr(self, '_stack_below', {}).get(id(dish)) if dish is not None else None
@@ -439,7 +460,8 @@ class TablePlanner:
             j2 = math.atan2(radial, vertical) - math.atan2(forearm * math.sin(j3), upper + forearm * math.cos(j3))
             j5 = (math.pi - j2 - j3 + math.pi) % (2 * math.pi) - math.pi
             if abs(math.degrees(j3)) <= float(m.get('j3_limit_deg', 150.0)) and \
-                    abs(math.degrees(j5)) >= float(m.get('wrist_margin_deg', 15.0)):
+                    abs(math.degrees(j2)) <= float(m.get('j2_limit_deg', 360.0)) and \
+                    float(m.get('wrist_margin_deg', 15.0)) <= abs(math.degrees(j5)) <= float(m.get('j5_limit_deg', 360.0)):
                 return True
         return False
 
@@ -700,7 +722,7 @@ class TablePlanner:
                 continue
             reachable_dst = [entry for entry in destinations
                              if self.place_reachable(item, _xy(d), False, entry[2],
-                                                     extra_z=60.0 if entry[1] == 'stack' else 0.0)]
+                                                     extra_z=self.stack_place_rise(entry, item, storage))]
             if not reachable_dst:
                 why.append(f'{item}:place_out_of_reach')
                 continue

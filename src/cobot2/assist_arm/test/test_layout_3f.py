@@ -9,8 +9,9 @@ from test_layout_3e import LAYOUT
 
 
 @pytest.mark.parametrize('seats', [
-    ((605, -175), (615, 225)),
-    ((605, -175), (615, 225), (700, 25)),
+    ((400, -265), (400, 265)),                # 12-02: 11-30 확정 자리(배치도 1·2·3)로. 예전 3f 자리
+    ((400, -265), (400, 265), (670, 0)),      #   ((605, −175), (615, 225)…)는 temp_2 (190, 70) 에서 가운데 자리가 없음
+    ((412, -253), (388, 277), (658, 12)),     #   자리 흔들림(±12)
 ])
 def test_center_plate_clears_empty_or_occupied_table_temp_slots(seats):
     planner = TablePlanner(LAYOUT, LAYOUT['planner_workspace'])
@@ -51,7 +52,7 @@ def test_seat_template_keepout_blocks_without_picking(db):
     tm.planner = TablePlanner(layout, layout['planner_workspace'])
     for name in ('U1', 'U2', 'U3'):
         assert db.inventory_set(name, ['spoon'] if name == 'U1' else [])
-    assert run_plan(tm, 'set_table', seats={1: {'xy': (160, 80)}}) == 'BLOCKED'       # 11-30 temp_2 자리
+    assert run_plan(tm, 'set_table', seats={1: {'xy': (190, 70)}}) == 'BLOCKED'       # temp_2 자리 (12-02 (190, 70))
     assert tm.moves == []
     assert db.query('SELECT reason FROM episodes') == [{'reason': 'seat1:spoon:keepout'}]
 

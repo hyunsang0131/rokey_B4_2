@@ -74,7 +74,7 @@ def test_one_item_per_fixed_utensil_slot_and_measured_gap():
     assert min(b - a - 35 for a, b in zip(xs, xs[1:])) == 15
     assert all(slot['pos'][1] == {'spoon': -563, 'fork': -568}[slot['type']] and slot['handle_toward'] == [0, -1]
                for slot in storage['holders'].values())   # 11-29 실물 보정: 머리 +y, 무게중심 집기
-    assert storage['temp_slots']['temp_2']['pos'] == [160, 80]        # 2026-11-30 상차림 확정 뒤 로봇 앞으로
+    assert storage['temp_slots']['temp_2']['pos'] == [190, 70]        # 12-02 (160, 80) → (190, 70): 수저 놓기 J3 136° (실물 제한 135°)
 
 
 def test_guest_footprints_protect_temp_slots_through_scene_jitter():
