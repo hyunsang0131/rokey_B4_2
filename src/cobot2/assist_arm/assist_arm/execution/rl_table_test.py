@@ -12,9 +12,11 @@ task_manager 와 같은 TaskManager 를 그대로 쓴다 (실물에서 맞춘 �
   ... "{data: 'seed'}"   선반 재고를 rl_test_inventory 로 다시 넣음 (선반을 손으로 다시 채운 뒤)
   ... "{data: 'inv'}"    지금 DB 재고 보기
   ... "{data: 'home'}"   홈으로
+  ... "{data: 'scan'}"   식탁 관찰 스냅샷만 (/table/snapshot → 호연 world_bridge 가 물체 위치 DB 에 반영)
   ... "{data: 'stop'}"   지금 동작 취소 (다음 명령을 기다림)
 파라미터: seats ('' 또는 '1,3' → 시작하자마자 세팅), seed (시작 때 재고 넣기, 기본 true),
-         speed (slow | normal | full, 기본 normal = utensil_check 와 같음)
+         speed (slow | normal | full, 기본 normal = utensil_check 와 같음),
+         world_snapshot (세팅·정리 뒤 식탁 스냅샷 발행 + seed 때 world_bridge 식탁 기록 지우기, 기본 false)
 """
 import os
 import queue
@@ -27,8 +29,10 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.parameter import Parameter
 from std_msgs.msg import String
+from std_srvs.srv import Trigger
 
 from assist_arm.execution.executor import load_seats, run_plan
+from assist_arm.execution.skills import scan_scene
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.execution.task_manager import TaskManager
 
@@ -62,6 +66,8 @@ class RLTableTest(TaskManager):
         self.declare_parameter('seed', True)
         self.declare_parameter('speed', 'normal')
         self.declare_parameter('connect_retry_sec', 60.0)
+        self.declare_parameter('world_snapshot', False)
+        self.world_reset_cli = self.create_client(Trigger, '/assist/world/reset_table')
         self.commands = queue.Queue()
         self.create_subscription(String, '/rl_test/command', self._on_command, 10)
         self.presets = seat_presets(self.layout)
@@ -97,6 +103,12 @@ class RLTableTest(TaskManager):
         for loc, items in inv.items():
             self.db.inventory_set(loc, list(items))
         self.get_logger().info('[RL 시험] 선반 재고를 rl_test_inventory 로 넣었어요')
+        if self.g('world_snapshot'):                     # 호연 물체 위치 DB: 식탁 위 기록만 지움 (선반은 위 재고를 따라감)
+            if self.world_reset_cli.wait_for_service(timeout_sec=3.0):
+                self.world_reset_cli.call_async(Trigger.Request())
+                self.get_logger().info('[RL 시험] world_bridge 식탁 기록 지움')
+            else:
+                self.get_logger().warn('[RL 시험] world_bridge 가 없어 식탁 기록은 그대로')
         self.show_inventory()
 
     def show_inventory(self):
@@ -143,12 +155,28 @@ class RLTableTest(TaskManager):
         elif cmd == 'home':
             self.home()
             return
+        elif cmd == 'scan':
+            self.snapshot_table(force=True)
+            self.home()
+            return
         else:
             self.get_logger().warn(f'[RL 시험] 모르는 명령: {text!r} (set 1 3 / clear / seed / inv / home / stop)')
             return
         self.get_logger().info(f'[RL 시험] {cmd} 결과 {status}, {time.monotonic() - t0:.1f} s')
         self.show_inventory()
+        self.snapshot_table()
         self.home()
+
+    def snapshot_table(self, force=False):
+        """식탁을 보고 /table/snapshot 발행 (호연 world_bridge 가 물체 위치를 맞춤). 실패해도 시험은 계속."""
+        if not (force or self.g('world_snapshot')):
+            return
+        try:
+            scan_scene(self, {})
+            n = len((getattr(self, 'snapshot', None) or {}).get('objects', []))
+            self.get_logger().info(f'[RL 시험] 식탁 스냅샷 발행: {n}개')
+        except TaskFailed as e:
+            self.get_logger().warn(f'[RL 시험] 식탁 스냅샷 실패: {e}')
 
     def run(self):
         speed = SPEEDS.get(str(self.g('speed')), SPEEDS['normal'])

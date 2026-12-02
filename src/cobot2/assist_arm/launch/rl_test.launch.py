@@ -5,6 +5,7 @@
   ros2 launch assist_arm rl_test.launch.py robot:=false       # 로봇 드라이버는 따로 켰을 때 (sodreal)
   ros2 launch assist_arm rl_test.launch.py seg_view:=true     # 은상 세그멘테이션 화면도 띄움
   ROS_DOMAIN_ID=77 ros2 launch assist_arm rl_test.launch.py dry_run:=true seats:=3   # 로봇 없이 흐름만 (가짜 검출, DB 는 실제 것을 씀)
+  ros2 launch assist_arm rl_test.launch.py world:=false        # 호연 물체 위치 DB 없이
   ros2 launch assist_arm rl_test.launch.py speed:=slow         # 처음 한 번은 느리게 (slow | normal | full)
 
 켜지는 것
@@ -13,6 +14,8 @@
   detection  인식 서비스 assist_detection. yolo-detection 컨테이너 안에서 자동으로 켜고, 런치를 끄면 같이 끈다
              (컨테이너에 따로 들어갈 필요 없음. 모델 /yolo_train/merged_v2/best.pt)
   seg_view   (선택) 은상 디버그 노드 + rqt_image_view (화면 전용, 로봇 인식에는 영향 없음)
+  world      호연 world_bridge (DB_1130): 우리 DB·설정을 읽기만 해서 물체 위치를 ~/data/assist_arm/world_state.db 에 모음.
+             세팅·정리가 끝날 때마다 식탁 스냅샷(/table/snapshot)으로 위치를 맞춤. 확인: ros2 run assist_world world_show
   rl_table_test  선반 → 자리 세팅 → 정리 (정책 L2 s96). 명령은 /rl_test/command, 자세한 건 노드 설명
 
 명령 (다른 터미널)
@@ -84,6 +87,11 @@ def setup(ctx):
                                    name='seg_debug', output='screen'))
         acts.append(Node(package='rqt_image_view', executable='rqt_image_view', output='screen',
                          arguments=['/assist/perception/rim_click_image']))
+    if _b(ctx, 'world'):
+        world_cfg = os.path.join(get_package_share_directory('assist_world'), 'config', 'world_bridge.yaml')
+        layout = os.path.join(get_package_share_directory('assist_arm'), 'config', 'table_layout.yaml')
+        acts.append(Node(package='assist_world', executable='world_bridge', name='world_bridge', output='screen',
+                         parameters=[world_cfg, {'layout_path': layout}]))
     imp = os.path.join(get_package_prefix('dsr_common2'), 'lib', 'dsr_common2', 'imp')
     env = {'PYTHONPATH': imp + os.pathsep + os.environ.get('PYTHONPATH', '')}
     params = [ctx.launch_configurations['params_file'],
@@ -91,7 +99,7 @@ def setup(ctx):
                'speed': ctx.launch_configurations['speed'], 'planner_mode': ctx.launch_configurations['planner'],
                'shelf_perception': not _b(ctx, 'dry_run'),   # 수저는 구역 안 아무 순서 → 세팅 전에 인식해 U1~U6 배정 (dry 는 가짜 선반 검출 없음)
                'shelf_stack_check': False,     # 그릇 더미 인식(shelf2:)은 서비스 미지원 → DB 재고를 믿음
-               'start_observing': False, 'return_to_observe': False, 'dry_run': _b(ctx, 'dry_run')}]
+               'start_observing': False, 'return_to_observe': False, 'dry_run': _b(ctx, 'dry_run'), 'world_snapshot': _b(ctx, 'world')}]
     test = Node(package='assist_arm', executable='rl_table_test', name='task_manager', output='screen',
                 emulate_tty=True, parameters=params, additional_env=env)
     delay = float(ctx.launch_configurations['start_delay']) if (_b(ctx, 'robot') or _b(ctx, 'detection')) else 0.0
@@ -103,6 +111,6 @@ def generate_launch_description():
     cfg = os.path.join(get_package_share_directory('assist_arm'), 'config', 'assist_arm.yaml')
     args = {'params_file': cfg, 'robot': 'true', 'robot_ip': '192.168.1.100', 'camera': 'true',
             'detection': 'true', 'seg_view': 'false', 'seats': '', 'seed': 'true', 'speed': 'normal',
-            'planner': 'rl', 'start_delay': '12.0', 'rviz': 'false', 'dry_run': 'false'}
+            'planner': 'rl', 'start_delay': '12.0', 'rviz': 'false', 'dry_run': 'false', 'world': 'true'}
     return LaunchDescription([DeclareLaunchArgument(k, default_value=v) for k, v in args.items()]
                              + [OpaqueFunction(function=setup)])
