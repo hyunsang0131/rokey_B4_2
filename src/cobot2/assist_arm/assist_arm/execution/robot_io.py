@@ -733,8 +733,41 @@ class RobotIO:
         except (SafetyAbort, TaskCancelled):
             self.holding = item                   # 닫는 명령이 나간 뒤 정지 → 쥔 것으로 보고 복구 대상으로
             raise
+        self._raise_if_empty(item, pre, vf)
         self.holding = item
         self.movel(pre, vf * 0.6)
+
+    def grasp_check(self):
+        """12-02: 닫은 뒤 실제로 쥐었는지. → (True/False, 폭 mm) 또는 (None, None) = 모름 (가상·서비스 그리퍼·연결 안 됨).
+        RG2 상태 비트 1 = 잡힘 감지(닫다가 물체에 막혀 멈춤). 빈손이면 끝까지 닫혀 이 비트가 0."""
+        g = getattr(self, 'gripper', None)
+        if g is None or not getattr(g, 'connected', False) or not hasattr(g, 'get_width'):
+            return None, None
+        try:
+            status = g.get_status()
+            width = float(g.get_width())
+        except Exception as e:                        # noqa: BLE001 — 읽기 실패는 모름으로
+            self.get_logger().warn(f'그리퍼 상태 읽기 실패 ({e}) → 쥐었는지 확인 못 함')
+            return None, None
+        if len(status) < 2:
+            return None, width
+        return bool(status[1]), width
+
+    def _raise_if_empty(self, item, pre, vf):
+        """12-02 실물: 국그릇을 허공(49 mm 위)에서 쥐고도 그대로 더미 A 에 '놓아' DB 에 국그릇이 하나 더 기록됨.
+        쥐지 못했으면 열고 위로 빠진 뒤 실패로 (DB 는 그대로, 다음 단계에서 다시 봄)."""
+        if not (self.layout.get('grip_check') or {}).get('enabled', True):
+            return
+        ok, width = self.grasp_check()
+        if ok is None:
+            return
+        self.get_logger().info(f"{item} 쥐기 확인: {'잡힘' if ok else '빈손'} (손가락 폭 {width:.1f} mm)")
+        if ok:
+            return
+        self.holding = None
+        self.grip(False)
+        self.movel(pre, vf * 0.6)
+        raise TaskFailed(f'{item} 을 쥐지 못했어요 (빈손, 손가락 폭 {width:.1f} mm)')
 
     def place_pose(self, item, xy, z_offset=0.0):
         """place 가 쓰는 놓기 자세 계산 → (tgt, pre). 테두리로 쥐었으면 쥔 오프셋을 더한다."""
@@ -1437,6 +1470,11 @@ class RobotIO:
             self.grip(True)
         except (SafetyAbort, TaskCancelled):
             self.holding, self.held_utensil = item, plan
+            raise
+        try:
+            self._raise_if_empty(item, pre, vf)
+        except TaskFailed:
+            self.held_utensil = None
             raise
         self.holding, self.held_utensil = item, plan
         self.movel(pre, vf * 0.6)

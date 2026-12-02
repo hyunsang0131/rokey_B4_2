@@ -1289,3 +1289,59 @@ def test_push_inside_without_force_runs_full_distance_12_02():
     io.movel = lambda pos, v: moves.append(pos)
     RobotIO.push_inside(io, [500.0, 0.0], [530.0, 0.0], 20.0, contact_from_mm=10.0)
     assert io.last_push_mm == pytest.approx(20.0)                      # 가상: 힘이 없으니 계획대로
+
+
+class _FakeRG:
+    def __init__(self, grip):
+        self.connected, self.grip_bit, self.cmds = True, grip, []
+
+    def get_status(self):
+        return [0, int(self.grip_bit), 0, 0, 0, 0, 0]
+
+    def get_width(self):
+        return 3.6 if self.grip_bit else 0.4
+
+    def close_gripper(self):
+        self.cmds.append('close')
+
+    def open_gripper(self):
+        self.cmds.append('open')
+
+    def move_gripper(self, w):
+        self.cmds.append(('move', w))
+
+
+def _grip_io(grip):
+    io = RobotIO.__new__(RobotIO)
+    io.layout, io.table_z, io.dr = CURRENT, CURRENT['table_z_mm'], None
+    io.gripper = _FakeRG(grip)
+    io.check = lambda: None
+    io.item_cfg = lambda c: {**CURRENT['items'].get('default', {}), **CURRENT['items'][c]}
+    io.on_shelf = lambda xy: False
+    io.tcp_z_for_tip = lambda z: z
+    io.speed = lambda k: 100.0
+    io.move_approach = lambda pre, tgt, v: None
+    io.moves = []
+    io.movel = lambda pos, v: io.moves.append(pos)
+    io.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
+    return io
+
+
+def test_empty_grip_is_detected_and_nothing_is_held_12_02():
+    """12-02 실물: 국그릇을 허공에서 쥐고도 더미 A 에 '놓아' DB 에 국그릇이 하나 더 기록됨 → 빈손이면 실패로."""
+    from assist_arm.execution.robot_io import TaskFailed
+    io = _grip_io(False)
+    with pytest.raises(TaskFailed, match='빈손'):
+        RobotIO.pick(io, 'soup_bowl', [500.0, 0.0, 0.0])
+    assert io.holding is None and io.gripper.cmds[-1] == 'open'
+    io = _grip_io(True)
+    RobotIO.pick(io, 'soup_bowl', [500.0, 0.0, 0.0])
+    assert io.holding == 'soup_bowl'
+
+
+def test_grip_check_skipped_without_real_gripper_12_02():
+    io = _grip_io(False)
+    io.gripper.connected = False                                       # 가상(연결 안 된 RG)·서비스 그리퍼
+    assert RobotIO.grasp_check(io) == (None, None)
+    RobotIO.pick(io, 'soup_bowl', [500.0, 0.0, 0.0])
+    assert io.holding == 'soup_bowl'
