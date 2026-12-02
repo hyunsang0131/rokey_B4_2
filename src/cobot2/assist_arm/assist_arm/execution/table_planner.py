@@ -411,8 +411,22 @@ class TablePlanner:
         else:
             norm = float(np.linalg.norm(src))
             offset = -r * src / norm if norm > 0 else np.zeros(2)
-        point = dst + offset
-        return all(self._ik_reach(point, z + extra_z) for z in self._tcp_heights(item))
+        if self._on_shelf(dst):                        # 선반은 실물 보정한 쥔 방향 그대로 (실행기도 안 돌림)
+            point = dst + offset
+            return all(self._ik_reach(point, z + extra_z) for z in self._tcp_heights(item))
+        # 12-02: 식탁에서는 실행기가 쥔 모양을 그릇 가운데 기준으로 돌려 놓을 수 있다 (옆 식기·관절 한계) → 돌린 것 중 하나
+        for phi in [0] + [s * d for d in range(15, 181, 15) for s in (1, -1)][:-1]:
+            c, s_ = math.cos(math.radians(phi)), math.sin(math.radians(phi))
+            point = dst + np.array([c * offset[0] - s_ * offset[1], s_ * offset[0] + c * offset[1]])
+            if all(self._ik_reach(point, z + extra_z) for z in self._tcp_heights(item)):
+                return True
+        return False
+
+    def _on_shelf(self, xy):
+        b = self.layout.get('shelf_bounds_xy_mm')
+        if not b:
+            return False
+        return b['min'][0] <= float(xy[0]) <= b['max'][0] and b['min'][1] <= float(xy[1]) <= b['max'][1]
 
     def _item_cfg(self, item):
         items = self.layout.get('items', {})
@@ -444,9 +458,16 @@ class TablePlanner:
         m = self.reach_model
         x, y = float(xy[0]), float(xy[1])
         r = math.hypot(x, y)
+        inner = float(m.get('inner_margin_mm', 0.0))
+        if r > 0 and inner > 0 and not self._ik_reach_at(x * (r - inner) / r, y * (r - inner) / r, z_tcp):
+            return False                               # 12-02: 로봇 쪽으로 inner_margin 만큼 가까운 점도 (J3 한계)
         if r > 0:
             scale = (r + float(m.get('margin_mm', 20.0))) / r
             x, y = x * scale, y * scale
+        return self._ik_reach_at(x, y, z_tcp)
+
+    def _ik_reach_at(self, x, y, z_tcp):
+        m = self.reach_model
         radial_sq = x * x + y * y - m['lateral'] ** 2
         if radial_sq < 0:
             return False

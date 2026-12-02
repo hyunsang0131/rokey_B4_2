@@ -203,6 +203,7 @@ reach_model:                         # 플래너 도달 판정 (수직 하향 �
   flange_to_tcp: 174.0
   margin_mm: 20.0                    # 반경 방향으로 이만큼 바깥 점도 닿아야 함
   wrist_margin_deg: 15.0             # 실행기 _WRIST_MARGIN_DEG 와 같음
+  inner_margin_mm: 10.0              # 12-02: 로봇 쪽으로 이만큼 가까운 점도 닿아야 함 (예전엔 바깥쪽 margin 만 봐서 J3 한계에 느슨. 10 mm ≈ J3 1°)
   j3_limit_deg: 135.0                # 12-02 펜던트 Robot Limits(일반·감소 모드): J2 ±95, J3 ±135, J5 ±135 (하드웨어 J3 ±150).
   j2_limit_deg: 95.0                 #   J3 136° 인 temp_2 수저 놓기가 실물 1206 으로 거부됨
   j5_limit_deg: 135.0

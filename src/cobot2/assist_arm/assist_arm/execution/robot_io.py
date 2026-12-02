@@ -692,13 +692,14 @@ class RobotIO:
         return tgt, pre
 
     def place_hold_rotation(self, item, xy, offset, orientation, rim, z, lift):
-        """12-02 실물: 선반에서 +y 테두리를 쥔 밥그릇을 자리 3(국그릇이 +y 바로 옆)에 그대로 놓아 그리퍼가 국그릇을 침.
+        """12-02 실물: (1) 선반에서 +y 테두리를 쥔 밥그릇을 자리 3(국그릇이 +y 바로 옆)에 그대로 놓아 그리퍼가 국그릇을 침.
+        (2) 식탁에서 로봇 쪽 테두리를 쥔 국그릇을 임시 칸에 그대로 놓으면 손이 로봇 받침 가까이 가 J3 > 135° (1206).
         그릇은 둥글어서 쥔 모양을 그릇 가운데 기준으로 φ 돌려 놓아도 같다 → 그리퍼(쥔 점)가 이웃 식기
         (place_neighbors: 실행기가 넘김) 외곽에서 grip_clearance_mm 이상 떨어지고 팔이 닿는 φ 중 가장 작게 돌린 것.
-        → (돌린 offset, 돌린 자세). 이웃이 없거나 지금 그대로 괜찮으면 그대로."""
-        neighbors = getattr(self, 'place_neighbors', None) or []
-        if not neighbors or self.on_shelf(xy):
+        → (돌린 offset, 돌린 자세). 지금 그대로 괜찮으면 그대로. 선반은 실물 보정한 쥔 방향 그대로."""
+        if self.on_shelf(xy):
             return offset, orientation
+        neighbors = getattr(self, 'place_neighbors', None) or []
         need = float(self.layout.get('grip_clearance_mm', 20.0))
         # 바깥 손가락: 쥔 점에서 그릇 바깥쪽으로 테두리 반두께 + 벌림 여유 + 손가락 두께 (그 끝도 이웃에서 띄움)
         out_mm = 0.5 * float(rim.get('thickness_mm', 3.0)) + float(
@@ -706,17 +707,29 @@ class RobotIO:
             (self.layout.get('utensil_3d') or {}).get('finger_thick_mm', 10.0))
         out_need = float(self.layout.get('grip_outer_clearance_mm', 10.0))
         xy = np.asarray(xy, float)
+        planner = getattr(self, 'planner', None)
 
         def gap(off):
             """필요 간격을 뺀 여유 (≥ 0 이면 통과): 쥔 점 − grip_clearance, 바깥 손가락 끝 − grip_outer_clearance."""
+            if not neighbors:
+                return float('inf')
             g = xy + off + held_tilt_shift(rim, off, self.layout)
             u = off / max(float(np.linalg.norm(off)), 1e-9)
             return min(min(neighbor_gap(g, n) - need, neighbor_gap(g + out_mm * u, n) - out_need) for n in neighbors)
-        if gap(offset) >= 0.0:
+
+        def reach(off, ori):
+            """'' 이면 닿음. 플래너 도달 모델(관절 한계, 로봇 없이도) + 로봇이 있으면 실제 IK."""
+            g = xy + off + held_tilt_shift(rim, off, self.layout)
+            if planner is not None and getattr(planner, 'reach_model', None) and hasattr(planner, '_ik_reach'):
+                if not all(planner._ik_reach(g, zz) for zz in (z, z + lift)):      # z: TCP 높이 (플래너와 같은 기준)
+                    return '관절 한계 (도달 모델)'
+            return self._pose_reach([*g, z, *ori], lift)
+        if gap(offset) >= 0.0 and not reach(offset, orientation):
             return offset, orientation
+        before_gap = gap(offset)
         steps = [s * d for d in range(15, 181, 15) for s in (1, -1)][:-1]
         why = ''
-        extra = float(self.layout.get('place_rotate_extra_mm', 10.0))   # 위치 오차 여유: 먼저 이만큼 더 띄우는 φ
+        extra = float(self.layout.get('place_rotate_extra_mm', 10.0)) if neighbors else 0.0
         for want, phi in [(extra, p) for p in steps] + [(0.0, p) for p in steps]:
             r = np.radians(phi)
             R = np.array([[np.cos(r), -np.sin(r)], [np.sin(r), np.cos(r)]])
@@ -724,15 +737,15 @@ class RobotIO:
             if gap(off) < want:
                 continue
             ori = [orientation[0], orientation[1], float(orientation[2]) - phi]   # ZYZ [0,180,c]: 베이스 yaw = −c
-            g = xy + off + held_tilt_shift(rim, off, self.layout)
-            why = self._pose_reach([*g, z, *ori], lift)
+            why = reach(off, ori)
             if why:
                 continue
-            self.get_logger().info(f'{item} 놓기: 그리퍼가 옆 식기에 닿음(여유 {gap(offset):+.0f} mm) → 쥔 쪽을 '
-                                   f'{phi:+d}° 돌려 여유 {gap(off):+.0f} mm')
+            what = (f'그리퍼가 옆 식기에 닿음(여유 {before_gap:+.0f} mm)' if before_gap < 0 else '그대로는 팔이 안 닿음')
+            self.get_logger().info(f'{item} 놓기: {what} → 쥔 쪽을 {phi:+d}° 돌림'
+                                   + (f' (여유 {gap(off):+.0f} mm)' if neighbors else ''))
             return off, ori
-        raise TaskFailed(f'{item} 을 놓을 때 그리퍼가 옆 식기에 닿아요 (돌려도 간격을 못 띄움'
-                         + (f', {why}' if why else '') + ')')
+        raise TaskFailed(f'{item} 을 놓을 수 있게 쥔 쪽을 돌려 봐도 안 돼요 '
+                         f'({"옆 식기 간격" if before_gap < 0 else "팔 도달"}' + (f', {why}' if why else '') + ')')
 
     def _pose_reach(self, tgt, lift):
         """놓기 자세·그 위 접근점에 지금 해 공간으로 닿는가 → '' 또는 이유. 로봇이 없으면 ''."""

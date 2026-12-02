@@ -166,3 +166,26 @@ def test_place_rotates_hold_away_from_neighbor_dish_12_02():
                           for a in np.linspace(0, 2 * np.pi, 12, endpoint=False)]
     with pytest.raises(TaskFailed):
         io.place_pose('rice_bowl', rice)
+
+
+def test_place_rotates_hold_when_joint_limit_is_hit_12_02():
+    """식탁에서 로봇 쪽 테두리를 쥔 국그릇을 temp_2 에 그대로 놓으면 손이 로봇 받침 가까이(J3 > 135°) →
+    쥔 쪽을 돌려 도달 모델(관절 한계) 안으로. 플래너도 돌린 자세를 포함해 '닿음'으로 본다."""
+    import numpy as np
+    from assist_arm.execution.table_planner import TablePlanner
+    io = RobotIO()
+    io.layout = LAYOUT
+    io.table_z = LAYOUT['table_z_mm']
+    io.planner = TablePlanner(LAYOUT, LAYOUT['planner_workspace'])
+    io.get_logger = lambda: type('L', (), {'info': lambda *_: None})()
+    rim = LAYOUT['items']['soup_bowl']['rim']
+    offset, ori = io.rim_pose([490.0, 195.0], rim)               # 자리 2 국그릇: 로봇 쪽 테두리
+    io.holding, io.held_rim, io.place_neighbors = 'soup_bowl', (offset, ori), None
+    temp2 = LAYOUT['storage']['temp_slots']['temp_2']['pos']
+    straight = np.asarray(temp2) + offset
+    lift = LAYOUT['items']['soup_bowl'].get('pre_lift', 120.0)
+    tgt, _ = io.place_pose('soup_bowl', temp2)
+    assert not io.planner._ik_reach(straight, tgt[2])           # 그대로는 관절 한계
+    assert io.planner._ik_reach(tgt[:2], tgt[2]) and io.planner._ik_reach(tgt[:2], tgt[2] + lift)
+    assert np.hypot(*tgt[:2]) > np.hypot(*straight)              # 손이 로봇에서 더 멀어짐
+    assert io.planner.place_reachable('soup_bowl', [490.0, 195.0], False, temp2)
