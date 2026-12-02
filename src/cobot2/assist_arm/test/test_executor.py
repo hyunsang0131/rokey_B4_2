@@ -1030,10 +1030,21 @@ def test_push_that_moved_bowl_is_followed_by_pick_12_02(db):
     def refine(d, dets):
         if d['cls'] != 'rice_bowl':
             return d, dets
-        return dict(d, xyz=np.array([float(d['xyz'][0]) - 1.0, 45.0, 13.0])), dets
+        return dict(d, xyz=np.array([float(d['xyz'][0]), float(d['xyz'][1]), 13.0])), dets   # 계획대로 밀림
     tm = _nested_tm(db, 13.0, refine)
     run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
     assert tm.picks[0][0] == 'rice_bowl'
+
+
+def test_push_that_left_short_gap_is_not_followed_by_pick_12_02(db):
+    """12-02 실물: 민 뒤 잡다가 국그릇 테두리를 건드림. 다시 본 위치로 손끝 높이 틈을 다시 재서 모자라면 잡지 않는다."""
+    def refine(d, dets):
+        if d['cls'] != 'rice_bowl':
+            return d, dets
+        return dict(d, xyz=np.array([float(d['xyz'][0]) - 3.0, float(d['xyz'][1]), 13.0])), dets   # 3 mm 덜 밀림
+    tm = _nested_tm(db, 13.0, refine)
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert tm.pushes and not [p for p in tm.picks if p[0] == 'rice_bowl']
 
 
 def test_rice_on_plate_is_not_pushed(db):

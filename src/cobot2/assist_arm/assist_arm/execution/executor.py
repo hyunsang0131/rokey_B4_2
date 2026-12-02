@@ -308,6 +308,22 @@ class Executor:
             if plan > 1e-6 and got < ratio * plan:
                 self._log('nested_push', a, 'nested_push', success=False, code='TASK_FAILED', t0=t0)
                 raise TaskFailed(f'포갠 {inner_cls} 를 {plan:.0f} mm 밀었는데 {got:.0f} mm 만 움직였어요 (허공을 민 듯)')
+        # 12-02 실물: 민 뒤 잡다가 바깥 국그릇 테두리를 건드림 (틈 여유 3 mm 를 넓게 본 국그릇 위치 오차·덜 밀림이 넘음)
+        # → 다시 본 두 그릇 위치로 손끝 높이 틈을 다시 재고, 모자라면 잡지 않는다
+        if self._nested_cfg_value('regrip_gap_check', True) and hasattr(tm, 'inside_push_plan'):
+            now = [d for d in (getattr(self, 'dets', None) or []) if 'xyz' in d and d.get('cls') not in CONTAINABLE]
+            if not any(d is a.det for d in now):
+                now.append(a.det)
+            out2 = next((o for i, o in nested_pairs(now, items) if i is a.det), None)
+            if out2 is not None:
+                pl = tm.inside_push_plan(inner_cls, a.det['xyz'][:2], out2['cls'], out2['xyz'][:2])
+                if hasattr(tm, 'get_logger'):
+                    tm.get_logger().info(f"포갠 {inner_cls} 민 뒤 잡는 쪽 틈 {pl['gap_before']:.1f} mm "
+                                         f"(필요 {pl['need']:.0f}, 손끝 높이 안벽 기준)")
+                if pl['gap_before'] < pl['need']:
+                    self._log('nested_push', a, 'nested_push', success=False, code='TASK_FAILED', t0=t0)
+                    raise TaskFailed(f"포갠 {inner_cls}: 민 뒤 잡는 쪽 틈 {pl['gap_before']:.0f} mm < 필요 "
+                                     f"{pl['need']:.0f} mm → 바깥 그릇 테두리에 닿을 수 있어 잡지 않음")
         return True
 
     def _nested_cfg_value(self, key, default):

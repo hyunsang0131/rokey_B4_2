@@ -260,3 +260,14 @@ def test_nested_rule_leaves_same_class_and_utensils_alone_12_02():
     recs[1]['label'] = 'soup_bowl'
     out, n = stb.bowls_nested_on_top(recs)
     assert n == 1 and not (np.asarray(out[0]['mask'], bool) & small.astype(bool)).any()
+
+
+def test_ring_depth_for_outer_bowl_whose_floor_is_hidden_12_02():
+    """12-02 실물: 밥그릇이 든 국그릇을 바로 위에서 보면 바닥 깊이 영역이 비어(유효 0/0) 국그릇이 빠졌다 → 고리 깊이."""
+    soup, rice = _disk(640, 400, 150).astype(bool), _disk(640, 400, 110).astype(bool)
+    d = np.full((H, W), 0.40, np.float32)
+    d[soup] = 0.36
+    d[rice] = 0.0                                        # 밥그릇 바닥은 깊이 구멍
+    assert stb.floor_depth(d, [490, 250, 790, 550], soup, rice) is None
+    assert abs(stb.ring_depth(d, soup, rice) - 0.36) < 1e-6
+    assert stb.ring_depth(d, rice, None) is None         # 깊이가 없으면 None

@@ -295,6 +295,18 @@ def stable_detections(stable, class_ids, w, h, margin, min_score):
     return out
 
 
+def ring_depth(depth, own_mask, exclude, min_pixels=30):
+    """12-02: 바닥 깊이를 못 잴 때(안에 다른 그릇이 들어 마스크가 테두리 고리뿐) 보이는 마스크 깊이의 중앙값. 없으면 None."""
+    if own_mask is None:
+        return None
+    m = np.asarray(own_mask, bool)
+    if exclude is not None:
+        m = m & ~np.asarray(exclude, bool)
+    v = np.asarray(depth, float)[m]
+    v = v[np.isfinite(v) & (v > 0)]
+    return float(np.median(v)) if v.size >= min_pixels else None
+
+
 def floor_depth(depth, box, own_mask, exclude, inner_frac=0.75, erode_px=5, quantile=80.0, min_pixels=50, info=None):
     """그릇 안쪽 바닥 깊이 (깊이 단위 그대로, 없으면 None). 12-01: 로봇은 그릇 z 를 '안쪽 바닥' 으로 쓴다
     (robot_io.dish_rims: 받침 = z − (높이 − 안쪽 깊이)). 상자 가운데 한 점은 그 위를 덮은 숟가락 윗면이나 안에 포갠 작은

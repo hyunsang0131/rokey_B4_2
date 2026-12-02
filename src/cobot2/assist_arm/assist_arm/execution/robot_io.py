@@ -603,6 +603,11 @@ class RobotIO:
         cfg = {**np_cfg, 'outer_wall_mm': float(ro['thickness_mm']), 'inner_wall_mm': float(ri['thickness_mm']),
                'inner_slope': float((self.layout.get('utensil_3d') or {}).get('wall_slope', 0.35)),
                'depth_below_rim_mm': float(ri['inner_depth_mm']) - float(np_cfg.get('tip_above_floor_mm', 15.0))}
+        # 12-02: 안쪽 그릇을 잡을 때 손끝이 바깥 테두리보다 내려가는 깊이 = 잡는 깊이(rim.depth_mm) − 포갬 높이
+        nest = ((self.layout.get('storage') or {}).get('stack_height_mm') or {}).get(inner_cls, {}).get(outer_cls)
+        if nest is not None:
+            below = max(0.0, float(ri.get('depth_mm', 0.0)) - float(nest))
+            cfg['outer_wall_drop_mm'] = float(np_cfg.get('outer_wall_slope', 0.35)) * below
         return dn.plan_inside_push(inner_xy, outer_xy, float(ri['radius_mm']), float(ro['radius_mm']), cfg)
 
     def push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where='식탁'):
@@ -1084,6 +1089,10 @@ class RobotIO:
             if 'xyz' in old and np.hypot(*(np.asarray(old['xyz'][:2]) - xy)) < cfg['update_radius_mm']:
                 m = match(old)
                 if m is not None and m is not new:
+                    if (self.item_cfg(old['cls']).get('rim') or {}).get('height_mm') and m['cls'] not in ug_classes():
+                        # 12-02 실물: 가까이 보면 그릇 바닥에 깊이 구멍이 잦고(유효 19~41%), 밥그릇이 든 국그릇은 고리 깊이만
+                        # 나온다 → 이웃 그릇은 xy 만 새로(테두리 높이 광선이라 깊이와 무관), z 는 넓게 본 값 (포갬 위아래 판정용)
+                        m = dict(m, xyz=np.array([float(m['xyz'][0]), float(m['xyz'][1]), float(old['xyz'][2])]))
                     out.append(m)
                     continue
             out.append(old)
