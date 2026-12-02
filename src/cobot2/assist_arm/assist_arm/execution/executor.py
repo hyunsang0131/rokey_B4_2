@@ -18,7 +18,7 @@ import numpy as np
 import yaml
 
 from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils, check_shelf_stacks, free_utensil_x,
-                                                infer_stack, merge_reobserve, pack_count, plan_shelf_arrangement,
+                                                infer_stack, merge_reobserve, pack_count, plan_local_space,
                                                 utensil_segment,
                                                 needs_reobserve, utensil_grip_point)
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed, neighbor_gap
@@ -180,7 +180,7 @@ class Executor:
         if self._needs_shelf_spot(a) and not tm.holding and not getattr(self, 'shelf_arranged', False):
             if getattr(self, 'shelf_segments', None) is None:
                 self._look_shelf_utensils()            # 집기 전에 (쥔 수저가 손목 카메라를 가리지 않게)
-            self._arrange_shelf_if_needed()            # 식탁 수저가 다 안 들어가면 선반 수저를 칸에 맞춰 다시 놓음
+            self._arrange_shelf_if_needed(a)           # 식탁 수저가 다 안 들어가면 넣을 자리 옆 수저만 비켜 놓음
             self.shelf_arranged = True
         place_z_offset = _loc_z(tm, a.dst)
         if a.dst_site == 'stack':
@@ -390,7 +390,12 @@ class Executor:
             self._look_shelf_utensils()
         edge, length = float(shape['head_edge_y_mm']), float(shape.get('length_mm', 142.0))
         gap = float(shape.get('free_gap_mm', 48.0))
-        x = free_utensil_x(zone, edge, length, float(a.dst_xy[0]), self.shelf_segments, gap_mm=gap,
+        want = float(a.dst_xy[0])
+        planned = list(getattr(self, 'shelf_planned_spots', None) or [])
+        if planned:                                     # 12-02: 비켜 놓아 만든 자리부터 쓴다
+            want = min(planned, key=lambda v: abs(v - want))
+            self.shelf_planned_spots.remove(want)
+        x = free_utensil_x(zone, edge, length, want, self.shelf_segments, gap_mm=gap,
                            min_gap_mm=float(shape.get('free_gap_min_mm', 36.0)),
                            reserve=self._table_utensils_left(exclude=a.det))
         if x is None:
@@ -427,31 +432,41 @@ class Executor:
 
     def _table_utensils_left(self, exclude=None):
         """식탁에 남은 수저 수 (지금 옮기는 것 제외) — 선반에 그만큼 자리가 남아야 한다."""
+        # 12-02 실물: 끝내 다시 못 본 잘린 포크(로봇 받침 옆 (106, 163), 집지 않는 애매한 물체)까지 세어 선반 자리를
+        # 하나 더 남기려다 '빈자리 없음' → 숟가락이 임시 칸 두 곳을 오감. 치울 수 있는 수저만 센다
         return sum(1 for d in (getattr(self, 'dets', None) or [])
-                   if d is not exclude and d.get('cls') in CONTAINABLE)
+                   if d is not exclude and d.get('cls') in CONTAINABLE and not d.get('uncertain'))
 
-    def _arrange_shelf_if_needed(self):
+    def _arrange_shelf_if_needed(self, a=None):
         """12-02 사용자 요청: 정리에서 수저를 처음 선반에 놓기 전(빈손), 지금 선반 배치로는 식탁 수저가 다 안 들어가면
-        선반 수저를 정해진 칸(U1~U6, 50 mm 간격)으로 다시 놓아 자리를 만든다. 밀지 않고 집어서 옮긴다(실물 확인된 동작).
-        수저끼리 위아래를 모르거나 서로 자리를 막으면 옮기지 않는다."""
+        넣을 자리를 먼저 정하고 그 자리 양옆 수저만 필요한 만큼 비켜 놓는다 (예전: 선반 수저를 칸 U1~U6 에 전부 맞춰
+        다시 놓음 — 몇 mm 차이도 다 옮김). 밀지 않고 집어서 옮긴다. 수저끼리 위아래를 모르면 옮기지 않는다."""
         tm = self.tm
         layout = tm.layout
         shape = utensil_shape(layout)
         zone = utensil_zone(layout)
         edge, length = float(shape['head_edge_y_mm']), float(shape.get('length_mm', 142.0))
+        gap = float(shape.get('free_gap_mm', 48.0))
         gap_min = float(shape.get('free_gap_min_mm', 36.0))
         need = self._table_utensils_left()
         room = pack_count(zone, edge, length, self.shelf_segments, gap_min)
+        self.shelf_planned_spots = []
         if room >= need or not hasattr(tm, 'pick_utensil_line'):
             return
         dets = list(getattr(self, 'shelf_utensils', []) or [])
         if any(d.get('stack_state') not in (None, 0) or d.get('uncertain') or d.get('line') is None for d in dets):
-            tm.get_logger().warn(f'선반 수저 자리 {room}개 < 식탁 수저 {need}개인데, 겹치거나 모르는 수저가 있어 정렬하지 않음')
+            tm.get_logger().warn(f'선반 수저 자리 {room}개 < 식탁 수저 {need}개인데, 겹치거나 모르는 수저가 있어 옮기지 않음')
             return
         holders = (layout.get('storage', {}) or {}).get('holders') or {}
-        slots = sorted({float(c['pos'][0]) for c in holders.values()})
-        moves = plan_shelf_arrangement(slots, edge, length, self.shelf_segments)
-        tm.get_logger().info(f'선반 수저 자리 {room}개 < 식탁 수저 {need}개 → 선반 수저 {len(moves)}개를 칸에 맞춰 다시 놓음')
+        want = float(a.dst_xy[0]) if a is not None and a.dst_xy is not None else float(np.mean(zone[0]))
+        plan = plan_local_space(zone, edge, length, self.shelf_segments, want, count=need, gap_mm=gap, min_gap_mm=gap_min)
+        if plan is None:
+            tm.get_logger().warn(f'선반 수저 자리 {room}개 < 식탁 수저 {need}개, 옆 수저를 비켜도 자리를 못 만듦')
+            return
+        spots, moves = plan
+        self.shelf_planned_spots = list(spots)
+        tm.get_logger().info(f"선반 수저 자리 {room}개 < 식탁 수저 {need}개 → 넣을 자리 x "
+                             f"{', '.join(f'{x:.0f}' for x in spots)}, 옆 수저 {len(moves)}개만 비켜 놓음")
         for i, x in moves:
             d = dets[i]
             hy = next((float(c['pos'][1]) for c in holders.values() if c.get('type') == d['cls']), -563.0)
@@ -463,7 +478,7 @@ class Executor:
             finally:
                 tm.place_handle_dir = None
             self.shelf_segments[i] = (np.array([x, edge]), np.array([x, edge - length]))
-        tm.get_logger().info(f'선반 수저 정렬 뒤 자리 {pack_count(zone, edge, length, self.shelf_segments, gap_min)}개')
+        tm.get_logger().info(f'선반 수저 비켜 놓은 뒤 자리 {pack_count(zone, edge, length, self.shelf_segments, gap_min)}개')
 
     def _place_after_pick(self, a, place_z_offset):
         tm = self.tm

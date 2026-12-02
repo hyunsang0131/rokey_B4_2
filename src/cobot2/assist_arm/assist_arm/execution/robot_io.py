@@ -571,27 +571,64 @@ class RobotIO:
             self.movel(end, float(cfg.get('push_speed_mms', 20.0)))
         self.movel([*end[:2], pre[2], 0.0, 180.0, yaw], self.speed('speed_free_mms'))
 
-    def push_inside(self, start_xy, end_xy, tip_z):
-        """닫은 손가락을 그릇 안 start 로 내려 end 까지 천천히 민다 (dish_nudge, 11-30). 힘이 force_limit 넘게 늘면 멈춤.
-        손가락 면이 미는 방향과 수직이 되게 yaw. 끝나면 위로 빠진다."""
+    def push_inside(self, start_xy, end_xy, tip_z, contact_from_mm=None):
+        """닫은 손가락을 그릇 안 start 로 내려 end 까지 천천히 민다 (dish_nudge, 11-30). 손가락 면이 미는 방향과 수직이
+        되게 yaw. 끝나면 위로 빠진다. → 힘 변화(N). self.last_push_mm = 실제로 민 거리(contact_from_mm 뒤부터).
+        12-02 사용자 요청: contact_from_mm 가 있으면 그 지점(손가락이 안쪽 그릇 벽에 닿는 곳)까지 간 뒤 push_step_mm 씩
+        멈추며 밀고, 멈출 때마다 힘을 읽어 contact_stop_n 이상 늘면(안쪽 그릇이 바깥 그릇 벽에 닿음) 거기서 멈춘다.
+        더 밀면 바깥 그릇까지 끌려가 잡는 쪽 틈이 안 생긴다 (12-02 실물: 12 mm 계획에 7.6 mm 만 움직이고 틈 12 mm).
+        힘은 0.1 s 마다 갱신, 움직이는 중엔 3~4 N 잡음이라 멈춘 뒤 읽는다 (M0609 실측)."""
         cfg = self.layout.get('nested_push') or {}
         start, end = np.asarray(start_xy, float), np.asarray(end_xy, float)
         u = end - start
+        total = float(np.linalg.norm(u))
         yaw = float(np.rad2deg(np.arctan2(u[1], u[0]))) % 180.0
+        u = u / max(total, 1e-9)
         z = self.tcp_z_for_tip(tip_z)
         low = [*start, z, 0.0, 180.0, yaw]
         pre = [*start, z + 120.0, 0.0, 180.0, yaw]
-        fin = [*end, z, 0.0, 180.0, yaw]
+        speed = float(cfg.get('push_speed_mms', 10.0))
         self.grip(True)
         self.move_approach(pre, low, self.speed('speed_free_mms'))
         self.movel(low, self.speed('speed_final_approach_mms'))
-        before = float(np.linalg.norm(self.tool_force())) if self.dr is not None else 0.0
-        self.movel(fin, float(cfg.get('push_speed_mms', 10.0)))
-        rise = (float(np.linalg.norm(self.tool_force())) - before) if self.dr is not None else 0.0
-        self.movel([*end, z + 120.0, 0.0, 180.0, yaw], self.speed('speed_free_mms'))
+        self.last_push_mm = None
+        if contact_from_mm is None or self.dr is None:          # 예전 방식 (가상·dry_run: 힘 없음)
+            before = float(np.linalg.norm(self.tool_force())) if self.dr is not None else 0.0
+            self.movel([*end, z, 0.0, 180.0, yaw], speed)
+            rise = (float(np.linalg.norm(self.tool_force())) - before) if self.dr is not None else 0.0
+            self.last_push_mm = None if contact_from_mm is None else max(0.0, total - float(contact_from_mm))
+        else:
+            touch = start + float(contact_from_mm) * u
+            self.movel([*touch, z, 0.0, 180.0, yaw], speed)
+            before = self._static_force()
+            step = float(cfg.get('push_step_mm', 2.0))
+            stop_n = float(cfg.get('contact_stop_n', 2.5))
+            pushed, rise, log = 0.0, 0.0, []
+            limit = max(0.0, total - float(contact_from_mm))
+            while pushed < limit - 1e-6:
+                pushed = min(limit, pushed + step)
+                p = touch + pushed * u
+                self.movel([*p, z, 0.0, 180.0, yaw], speed)
+                rise = self._static_force() - before
+                log.append(f'{pushed:.0f}:{rise:+.1f}')
+                if rise >= stop_n:
+                    break
+            self.last_push_mm = pushed
+            self.get_logger().info(f"안에서 밀기: 민 거리 {pushed:.1f}/{limit:.1f} mm, 힘(mm:N) {' '.join(log)}"
+                                   + (' → 닿아서 멈춤' if rise >= stop_n else ''))
+        self.movel([*(start + (total if self.last_push_mm is None else float(contact_from_mm) + self.last_push_mm) * u),
+                    z + 120.0, 0.0, 180.0, yaw], self.speed('speed_free_mms'))
         if rise > float(cfg.get('force_limit_n', 15.0)):
             raise TaskFailed(f'미는 중 힘이 {rise:.0f} N 늘었어요 (그릇이 벽에 닿았거나 걸림)')
         return rise
+
+    def _static_force(self, n=2, dt=0.12):
+        """멈춘 뒤 힘 크기 (0.1 s 갱신이라 dt 간격으로 n 번 읽은 평균)."""
+        vals = []
+        for _ in range(int(n)):
+            time.sleep(dt)
+            vals.append(float(np.linalg.norm(self.tool_force())))
+        return float(np.mean(vals))
 
     # ---------------------------------------------------------------- 포갠 그릇 자동 밀기 (12-02, utensil_check 'n' 과 같은 계산)
     def inside_push_plan(self, inner_cls, inner_xy, outer_cls, outer_xy):
@@ -625,9 +662,19 @@ class RobotIO:
         tip = float(floor_z) + float((self.layout.get('nested_push') or {}).get('tip_above_floor_mm', 15.0))
         self.state_note('NESTED_PUSH', f"{where} {inner_cls} in {outer_cls}: 틈 {pl['gap_before']:.0f} → "
                                        f"{pl['gap_after']:.0f} mm, {pl['mm']:.0f} mm 밀기, 손끝 z {tip:.1f}")
-        rise = self.push_inside(pl['start'], pl['end'], tip)
-        self.get_logger().info(f'포갠 그릇 밀기 끝 (힘 변화 {rise:.1f} N)')
-        return np.asarray(inner_xy, float) + min(float(pl['mm']), float(pl['room'])) * np.asarray(pl['u'], float)
+        np_cfg = self.layout.get('nested_push') or {}
+        stop_on_contact = bool(np_cfg.get('stop_on_contact', True))
+        end = pl['end']
+        if stop_on_contact:                            # 12-02: 벽에 닿을 때까지(+여유) 밀되 닿으면 멈춤
+            extra = float(np_cfg.get('contact_extra_mm', 4.0))
+            mm = min(float(pl['room']) + extra, float(np_cfg.get('max_push_mm', 25.0)))
+            end = np.asarray(pl['start'], float) + (float(pl['reach']) + mm) * np.asarray(pl['u'], float)
+        self.last_push_mm = None
+        rise = self.push_inside(pl['start'], end, tip, contact_from_mm=float(pl['reach']) if stop_on_contact else None)
+        got = getattr(self, 'last_push_mm', None)
+        mm = float(pl['mm']) if got is None else float(got)
+        self.get_logger().info(f'포갠 그릇 밀기 끝 (민 거리 {mm:.1f} mm, 힘 변화 {rise:.1f} N)')
+        return np.asarray(inner_xy, float) + min(mm, float(pl['room'])) * np.asarray(pl['u'], float)
 
     def grasp_pose(self, item, xyz, z_offset=0.0, handle_yaw=None):
         """pick 이 쓰는 집기 자세 계산 (tools/grasp_calib.py 도 같은 계산을 쓴다).

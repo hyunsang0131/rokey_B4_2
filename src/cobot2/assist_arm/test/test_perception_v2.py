@@ -373,3 +373,21 @@ def test_plan_shelf_arrangement_moves_only_off_slot_utensils():
     slots = [90.0, 140.0, 190.0, 240.0, 290.0, 340.0]
     moves = plan_shelf_arrangement(slots, -490.0, 142.0, [s(90), s(165), s(215), s(340)])
     assert sorted(x for _, x in moves) == [140.0, 190.0] and {i for i, _ in moves} == {1, 2}
+
+
+def test_plan_local_space_moves_only_neighbours_12_02():
+    from assist_arm.execution.perception_v2 import _new_seg, plan_local_space
+    zone = ((72.5, 357.5), (0.0, 0.0))
+    segs = lambda xs: [_new_seg(x, -490.0, 142.0) for x in xs]
+    spots, moves = plan_local_space(zone, -490.0, 142.0, segs((87, 140, 190, 290, 335)), 190.0)
+    assert moves == [] and abs(spots[0] - 240.0) < 5.0                    # 이미 있는 빈자리 (안 옮김)
+    spots, moves = plan_local_space(zone, -490.0, 142.0, segs((95, 150, 200, 250, 300, 345)), 190.0)
+    assert 0 < len(moves) <= 3 and 0 not in [i for i, _ in moves]        # 끝(95)은 그대로
+    xs = {i: x for i, x in enumerate((95, 150, 200, 250, 300, 345))}
+    xs.update(dict(moves))
+    assert all(abs(spots[0] - x) >= 48.0 - 1e-6 for x in xs.values())
+    v = sorted(xs.values())
+    assert all(b - a >= 36.0 - 2.0 - 1e-6 for a, b in zip(v, v[1:]))     # 2 mm 안 차이는 안 옮김
+    left = [x for i, x in moves if x < (95, 150, 200, 250, 300, 345)[i]]
+    assert left == sorted(left)                                           # 왼쪽으로 비키는 것은 왼쪽부터
+    assert plan_local_space(zone, -490.0, 142.0, segs((87, 140, 190, 290, 335)), 190.0, count=2) is None

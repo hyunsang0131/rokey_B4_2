@@ -316,6 +316,61 @@ def free_utensil_x(zone, head_edge_y, length, want_x, segments, gap_mm=48.0, ste
     return None
 
 
+def plan_local_space(zone, head_edge_y, length, segments, want_x, count=1, gap_mm=48.0, min_gap_mm=36.0,
+                     step_mm=2.5, tol_mm=2.0):
+    """12-02 사용자 요청: 선반 수저를 칸에 맞춰 전부 다시 놓지 말고, 넣을 자리를 정한 뒤 그 자리 양옆 수저만 비켜 놓는다.
+    zone ((x0, x1), _), segments: 지금 수저 중심선들. want_x: 원래 넣을 칸 x. count: 만들 자리 수.
+    자리 t 마다: 새 수저는 양옆 수저와 gap_mm, 비켜 놓는 수저끼리는 min_gap_mm 이상. 왼쪽 수저는 t 에서 멀어지는
+    쪽으로 필요한 만큼만 밀리고(사슬), 구역 끝을 넘으면 그 t 는 안 됨. 옮기는 수저 수 → 옮기는 거리 합 → want_x 와의
+    거리 순으로 고른다. → (자리 x 목록, [(수저 번호, 새 x)] 옮기는 순서대로) 또는 None (못 만듦).
+    순서: 왼쪽으로 비키는 수저는 가장 왼쪽부터, 오른쪽은 가장 오른쪽부터 (먼저 옮길 수저의 도착 자리가 비어 있게)."""
+    (x0, x1), _ = zone
+    lo, hi = x0 + 17.5, x1 - 17.5                  # 칸 중심 범위 (utensil_zone = 칸 x ± 17.5)
+    pos = {i: float(np.mean([s[0][0], s[1][0]])) for i, s in enumerate(segments)}
+    orig = dict(pos)
+    spots = []
+    for _k in range(int(count)):
+        best = None
+        # 자리 후보는 free_utensil_x 와 같은 격자 (놓을 때 그 자리를 그대로 찾게)
+        for t in np.arange(x0 + min_gap_mm / 2.0, x1 - min_gap_mm / 2.0 + 1e-6, step_mm):
+            t = float(t)
+            if any(abs(t - x) < gap_mm for x in spots):
+                continue
+            new, ok = dict(pos), True
+            for side in (-1.0, 1.0):
+                chain = sorted((i for i in pos if (pos[i] - t) * side >= 0.0 and not (pos[i] == t and side > 0)),
+                               key=lambda i: abs(pos[i] - t))
+                bound = t + side * gap_mm
+                for i in chain:
+                    x = pos[i]
+                    if (x - bound) * side < 0.0:          # 너무 가까움 → 바깥으로 bound 까지
+                        x = bound
+                        if x < lo - 1e-6 or x > hi + 1e-6:  # 옮길 자리가 구역 밖 (안 옮기는 수저는 지금 자리 그대로)
+                            ok = False
+                            break
+                    new[i] = x
+                    bound = x + side * min_gap_mm
+                    for sx in spots:                       # 이미 만든 자리는 넘지 않음
+                        if abs(x - sx) < gap_mm:
+                            ok = False
+                if not ok:
+                    break
+            if not ok:
+                continue
+            moved = [i for i in new if abs(new[i] - pos[i]) > tol_mm]
+            cost = (len(moved), sum(abs(new[i] - pos[i]) for i in moved), abs(t - float(want_x)))
+            if best is None or cost < best[0]:
+                best = (cost, t, new)
+        if best is None:
+            return None
+        spots.append(best[1])
+        pos = best[2]
+    moves = [i for i in pos if abs(pos[i] - orig[i]) > tol_mm]
+    left = sorted((i for i in moves if pos[i] < orig[i]), key=lambda i: pos[i])
+    right = sorted((i for i in moves if pos[i] > orig[i]), key=lambda i: -pos[i])
+    return spots, [(i, pos[i]) for i in left + right]
+
+
 def plan_shelf_arrangement(slot_xs, head_edge_y, length, segments, tol_mm=8.0):
     """선반 수저를 정해진 칸 x(U1~U6, 50 mm 간격)로 옮기는 계획 → [(수저 번호, 칸 x)] (옮길 것만, 옮기는 순서대로).
     각 수저는 가까운 빈 칸에 하나씩(x 순서대로) 배정. 머리·손잡이 끝이 칸 선에서 tol 안이면 그대로 둔다.

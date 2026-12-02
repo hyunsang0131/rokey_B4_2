@@ -949,7 +949,7 @@ class PushTM(FakeTM):
     inside_push_plan = RobotIO.inside_push_plan
 
     def push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where='식탁'):
-        self.push_inside = lambda s, e, tip: self.pushes.append((where, inner_cls, outer_cls, tuple(s), tuple(e), tip)) or 0.0
+        self.push_inside = lambda s, e, tip, **kw: self.pushes.append((where, inner_cls, outer_cls, tuple(s), tuple(e), tip)) or 0.0
         self.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
         return RobotIO.push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where)
 
@@ -1160,26 +1160,44 @@ def test_place_neighbors_include_dishes_placed_earlier_12_02(db):
     assert getattr(tm, 'place_neighbors', None) is None
 
 
-def test_clear_arranges_shelf_utensils_when_table_ones_do_not_fit_12_02(db):
-    """선반 수저가 불규칙해 식탁 수저 3개가 다 안 들어가면, 정리 시작 때 선반 수저를 칸에 맞춰 다시 놓는다."""
+def _shelf_tm(db, table, shelf_xs):
     for loc, items in CURRENT['initial_inventory'].items():
         db.inventory_set(loc, list(items))
-    table = [det(1, 'fork', [571.0, -100.0]), det(2, 'spoon', [533.0, -100.0]), det(3, 'fork', [571.0, 100.0])]
     tm = PushTM(db, table)
     tm.params.update(shelf_perception=True)
     tm.wp = {'shelf_detect_view': 'shelf_top'}
     tm.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
     line = lambda x: {'head': [x, -490.0, -8.0], 'axis': [0.0, -1.0, 0.0], 'length': 142.0}
-    shelf = [{'cls': c, 'xyz': [x, -561.0, -8.0], 'line': line(x), 'stack_state': 0}
-             for c, x in (('spoon', 110.0), ('spoon', 175.0), ('fork', 235.0), ('fork', 300.0))]
+    shelf = [{'cls': c, 'xyz': [x, -561.0, -8.0], 'line': line(x), 'stack_state': 0} for c, x in shelf_xs]
     tm.detect_shelf = lambda classes, view: [dict(d) for d in shelf]
-    moved = []
-    tm.pick_utensil_line = lambda item, d, dets: moved.append(('pick', item, round(d['xyz'][0])))
+    tm.shelf_moves = []
+    tm.pick_utensil_line = lambda item, d, dets: tm.shelf_moves.append((item, round(d['xyz'][0])))
+    return tm
+
+
+def test_clear_moves_only_utensils_next_to_the_spot_12_02(db):
+    """12-02 사용자 요청: 선반에 자리가 모자라면 넣을 자리를 정하고 그 양옆 수저만 비켜 놓는다 (전부 칸에 맞추지 않음)."""
+    xs = (110.0, 160.0, 210.0, 260.0, 310.0)                                   # 36 mm 자리도 없음
+    tm = _shelf_tm(db, [det(1, 'spoon', [533.0, -100.0])],
+                   (('spoon', 110.0), ('spoon', 160.0), ('fork', 210.0), ('fork', 260.0), ('fork', 310.0)))
     run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
-    assert moved and all(m[0] == 'pick' for m in moved)
-    shelf_places = [m for m in tm.moves if m[0] == 'place' and m[2][1] < -400]
-    assert len(shelf_places) >= len(moved)
-    assert all(x in (90, 140, 190, 240, 290, 340) for _, _, (x, _), _ in shelf_places[:len(moved)])
+    assert 0 < len(tm.shelf_moves) < 5                                          # 넣을 자리 옆 몇 개만
+    places = [m for m in tm.moves if m[0] == 'place' and m[2][1] < -400]
+    n = len(tm.shelf_moves)
+    final = [p[2][0] for p in places[:n]] + [x for x in xs if round(x) not in [m[1] for m in tm.shelf_moves]]
+    put = places[n]
+    assert put[1] == 'spoon' and all(abs(put[2][0] - x) >= 48.0 - 1e-6 for x in final), (put, final, tm.shelf_moves, places)
+
+
+def test_uncertain_table_utensil_does_not_reserve_shelf_spot_12_02(db):
+    """12-02 실물: 끝내 다시 못 본 잘린 포크(애매, 집지 않음)까지 세어 선반 자리를 하나 더 남기려다 '빈자리 없음'
+    → 숟가락을 임시 칸 두 곳으로 오감. 애매한 수저는 세지 않는다."""
+    table = [det(1, 'spoon', [533.0, -100.0]), dict(det(2, 'fork', [106.0, 163.0]), uncertain=True, unresolved=True)]
+    tm = _shelf_tm(db, table, (('spoon', 87.0), ('spoon', 140.0), ('fork', 190.0), ('fork', 290.0), ('fork', 335.0)))
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert tm.shelf_moves == []                                           # 자리 하나는 이미 있음 → 안 옮김
+    place = next(m for m in tm.moves if m[0] == 'place')
+    assert place[1] == 'spoon' and place[2][1] < -400                     # 임시 칸이 아니라 선반
 
 
 def test_clear_first_syncs_shelf_utensils_when_db_not_synced_12_02(db):
@@ -1233,3 +1251,40 @@ def test_grasp_pose_inward_shift_moves_grip_point_toward_bowl_centre_12_02():
     assert w1 == w0                                                       # 벌림 그대로
     assert np.linalg.norm(o0) - np.linalg.norm(o1) == pytest.approx(3.0)  # 쥔 점이 중심 쪽으로 3 mm
     assert g1[0] - g0[0] == pytest.approx(3.0)                            # 로봇 쪽 테두리 → +x 로 3 mm
+
+
+
+def test_push_inside_stops_when_force_rises_on_contact_12_02():
+    """12-02 사용자 요청: 안쪽 그릇이 바깥 그릇 벽에 닿아 힘이 늘면 거기서 미는 것을 멈춘다 (더 밀면 바깥 그릇까지 끌려감).
+    벽 닿는 점까지 간 뒤 2 mm 씩 밀고 멈출 때마다 힘을 읽는다."""
+    io = RobotIO.__new__(RobotIO)
+    io.layout = CURRENT
+    io.dr = object()
+    io.tcp_z_for_tip = lambda z: z
+    io.speed = lambda k: 100.0
+    io.grip = lambda close, width=None: None
+    io.move_approach = lambda pre, tgt, v: None
+    moves = []
+    io.movel = lambda pos, v: moves.append([round(float(c), 1) for c in pos[:3]])
+    log = []
+    io.get_logger = lambda: SimpleNamespace(info=log.append, warn=log.append)
+    forces = iter([1.0, 1.2, 1.6, 4.5])                         # 기준 1.0 → 3번째 걸음(6 mm)에서 +3.5 N
+    io._static_force = lambda n=2, dt=0.12: next(forces)
+    rise = RobotIO.push_inside(io, [500.0, 0.0], [530.0, 0.0], 20.0, contact_from_mm=10.0)
+    pushes = [m for m in moves if m[2] == 20.0 and m[0] > 510.0]
+    assert io.last_push_mm == pytest.approx(6.0) and rise >= 2.5
+    assert [m[0] for m in pushes] == [512.0, 514.0, 516.0]           # 닿은 뒤로는 더 안 밂
+    assert '닿아서 멈춤' in log[-1]
+
+
+def test_push_inside_without_force_runs_full_distance_12_02():
+    io = RobotIO.__new__(RobotIO)
+    io.layout, io.dr = CURRENT, None
+    io.tcp_z_for_tip = lambda z: z
+    io.speed = lambda k: 100.0
+    io.grip = lambda close, width=None: None
+    io.move_approach = lambda pre, tgt, v: None
+    moves = []
+    io.movel = lambda pos, v: moves.append(pos)
+    RobotIO.push_inside(io, [500.0, 0.0], [530.0, 0.0], 20.0, contact_from_mm=10.0)
+    assert io.last_push_mm == pytest.approx(20.0)                      # 가상: 힘이 없으니 계획대로
