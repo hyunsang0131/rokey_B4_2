@@ -248,6 +248,22 @@ def merge_fragments(cands, depth, intr, min_touch=15, gain_mm=15.0):
     return cands
 
 
+def side_by_side(a, b, max_angle_deg=15.0, min_sep_mm=25.0):
+    """12-02 실물: 로봇이 자리에 37 mm 간격으로 나란히 놓은 숟가락·포크(틈 ~4 mm)의 마스크가 맞닿아 '겹침, 위아래 모름'
+    → 정리에서 둘 다 안 집음. 두 축이 거의 평행(max_angle 안)하고 축 사이 거리가 min_sep 이상이면 나란히 놓인 것.
+    (같은 방향으로 포갠 수저는 축이 거의 겹쳐 거리 < 10 mm, 가로질러 포갠 수저는 평행이 아님)"""
+    ha, aa = np.asarray(a['head'], float), np.asarray(a['axis'], float)
+    hb, ab = np.asarray(b['head'], float), np.asarray(b['axis'], float)
+    aa, ab = aa / np.linalg.norm(aa), ab / np.linalg.norm(ab)
+    if abs(float(aa @ ab)) < np.cos(np.radians(max_angle_deg)):
+        return False
+    ma = ha + 0.5 * float(a['length']) * aa
+    mb = hb + 0.5 * float(b['length']) * ab
+    d = mb - ma
+    sep = float(np.linalg.norm(d - float(d @ aa) * aa))
+    return sep >= min_sep_mm
+
+
 def stack_states(fits, masks, intr, min_overlap=15, dz_min=4.0, max_px=60.0):
     """겹친 수저 쌍마다 교차점에서 카메라에 가까운 쪽이 위. 반환: 수저마다 0/1/2/3.
     max_px: 교차점이 축에서 이만큼(픽셀) 안이어야 축 깊이를 믿는다. 11-30: 25 → 60 (포크 머리가 넓어 겹친 곳이
@@ -266,6 +282,8 @@ def stack_states(fits, masks, intr, min_overlap=15, dz_min=4.0, max_px=60.0):
             uv = np.array([us.mean(), vs.mean()])
             zi, di = depth_on_line_at(fits[i], uv, intr)
             zj, dj = depth_on_line_at(fits[j], uv, intr)
+            if abs(zi - zj) < dz_min and side_by_side(fits[i], fits[j]):
+                continue                               # 12-02: 나란히 붙어 놓인 수저(같은 높이) — 겹친 게 아님
             if di > max_px or dj > max_px or abs(zi - zj) < dz_min:
                 top, under = None, None
             else:

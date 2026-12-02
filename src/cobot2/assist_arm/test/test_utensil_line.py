@@ -177,3 +177,23 @@ def test_partial_duplicate_of_same_utensil_is_dropped_but_fragments_kept():
     b[230:330, 100:130] = True
     assert len(ul.drop_contained([{'mask': a, 'label': 4, 'score': 0.9, 'box': 0},
                                   {'mask': b, 'label': 4, 'score': 0.8, 'box': 0}])) == 2
+
+
+def test_side_by_side_touching_utensils_are_alone_12_02():
+    """12-02 실물: 자리에 37 mm 간격으로 나란히 놓은 숟가락·포크가 '위아래 모름'이 되어 정리에서 빠짐 → 단독."""
+    a = ([-70.0, -20.0, TABLE - 4], [1.0, 0.0, 0.0], 142.0)
+    b = ([-70.0, 17.0, TABLE - 4], [1.0, 0.0, 0.0], 142.0)         # 축 간격 37 mm, 머리 폭 35 → 틈 2 mm
+    depth, masks = render([a, b])
+    fits = [ul.fit_utensil(m, depth, INTR) for m in masks]
+    assert all(fits)
+    fat = [ul._dilate(m, 4) for m in masks]                       # 실물 YOLO 마스크는 몇 px 부풀어 맞닿음
+    assert ul.stack_states(fits, fat, INTR) == [ul.STACK_ALONE, ul.STACK_ALONE]   # 고치기 전: [3, 3] (모름)
+
+
+def test_same_direction_stack_is_not_side_by_side():
+    """같은 방향으로 포갠 수저(축 거리 5 mm)는 나란히가 아님 → 위아래 판정 그대로."""
+    a = {'head': [0.0, 0.0, 400.0], 'axis': [1.0, 0.0, 0.0], 'length': 142.0}
+    b = {'head': [5.0, 5.0, 396.0], 'axis': [1.0, 0.0, 0.0], 'length': 142.0}
+    c = {'head': [0.0, 0.0, 396.0], 'axis': [0.0, 1.0, 0.0], 'length': 142.0}   # 가로지름
+    assert not ul.side_by_side(a, b) and not ul.side_by_side(a, c)
+    assert ul.side_by_side(a, dict(b, head=[0.0, 37.0, 400.0]))
