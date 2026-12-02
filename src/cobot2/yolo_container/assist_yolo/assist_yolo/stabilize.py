@@ -295,7 +295,7 @@ def stable_detections(stable, class_ids, w, h, margin, min_score):
     return out
 
 
-def floor_depth(depth, box, own_mask, exclude, inner_frac=0.75, erode_px=5, quantile=80.0, min_pixels=50):
+def floor_depth(depth, box, own_mask, exclude, inner_frac=0.75, erode_px=5, quantile=80.0, min_pixels=50, info=None):
     """그릇 안쪽 바닥 깊이 (깊이 단위 그대로, 없으면 None). 12-01: 로봇은 그릇 z 를 '안쪽 바닥' 으로 쓴다
     (robot_io.dish_rims: 받침 = z − (높이 − 안쪽 깊이)). 상자 가운데 한 점은 그 위를 덮은 숟가락 윗면이나 안에 포갠 작은
     그릇의 바닥을 재서 밥그릇 +20 mm · 국그릇 +8 mm 로 높게 나왔다. → 이 물체 마스크에서 더 작은 물체 마스크를 빼고,
@@ -312,7 +312,12 @@ def floor_depth(depth, box, own_mask, exclude, inner_frac=0.75, erode_px=5, quan
     yy, xx = np.ogrid[:m.shape[0], :m.shape[1]]
     m &= ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2 <= 1.0
     v = np.asarray(depth, float)[m]
+    total = int(v.size)
     v = v[np.isfinite(v) & (v > 0)]
+    if info is not None:                 # 12-02: 깊이 구멍 확인용 (재는 영역 화소 수, 깊이 있는 화소 수, 가까운·먼 쪽)
+        info.update(total=total, valid=int(v.size),
+                    near=float(np.percentile(v, 10.0)) if v.size else None,
+                    far=float(np.percentile(v, 90.0)) if v.size else None)
     if v.size < min_pixels:
         return None
     return float(np.percentile(v, quantile))

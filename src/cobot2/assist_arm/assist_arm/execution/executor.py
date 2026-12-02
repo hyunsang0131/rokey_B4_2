@@ -278,10 +278,13 @@ class Executor:
         outer = next((o for i, o in nested_pairs(dets, items) if i is a.det), None)
         if outer is None or not _deep_rim(items, outer['cls']):   # 접시 위에 놓인 그릇은 밀지 않음
             return False
+        inner_cls = a.det['cls'] if a.det['cls'] in items else a.item
+        floor = self._nested_floor_z(inner_cls, outer['cls'], float(a.det['xyz'][2]))
+        before_xy = np.asarray(a.det['xyz'][:2], float)
         t0 = time.monotonic()
         try:
-            new_xy = tm.push_nested_if_needed(a.det['cls'] if a.det['cls'] in items else a.item, a.det['xyz'][:2],
-                                              outer['cls'], outer['xyz'][:2], float(a.det['xyz'][2]), where='식탁')
+            new_xy = tm.push_nested_if_needed(inner_cls, a.det['xyz'][:2], outer['cls'], outer['xyz'][:2], floor,
+                                              where='식탁')
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
             self._log('nested_push', a, 'nested_push', success=False, code=_error_code(e), t0=t0)
             raise
@@ -296,7 +299,37 @@ class Executor:
             a.det = moved
         if getattr(self, 'dets', None) is not None:
             self.dets = dets
+        # 12-02 실물: 손끝이 밥그릇 테두리보다 높아 허공을 밀었는데 (힘 변화로는 못 가림 — 제대로 밀어도 0~1 N)
+        # 그대로 집으러 갔다. 다시 본 자리가 계획한 만큼 안 움직였으면 집지 않는다 (다음 시도에서 다시 보고 다시 민다)
+        if a.det is not moved:                           # 다시 보기에서 찾았을 때만 (못 찾으면 계획값이라 비교 못 함)
+            plan = float(np.linalg.norm(np.asarray(new_xy, float) - before_xy))
+            got = float(np.linalg.norm(np.asarray(a.det['xyz'][:2], float) - before_xy))
+            ratio = float(self._nested_cfg_value('min_moved_ratio', 0.4))
+            if plan > 1e-6 and got < ratio * plan:
+                self._log('nested_push', a, 'nested_push', success=False, code='TASK_FAILED', t0=t0)
+                raise TaskFailed(f'포갠 {inner_cls} 를 {plan:.0f} mm 밀었는데 {got:.0f} mm 만 움직였어요 (허공을 민 듯)')
         return True
+
+    def _nested_cfg_value(self, key, default):
+        return (self.tm.layout.get('nested_push') or {}).get(key, default)
+
+    def _nested_floor_z(self, inner_cls, outer_cls, measured):
+        """12-02 실물: 국그릇 안 밥그릇 바닥을 바로 위에서 다시 재니 58 mm(테두리 근처, 깊이 구멍 추정)가 나와 손끝(+15)이
+        밥그릇 테두리(67)보다 높았다. 모양으로 계산한 안쪽 바닥(지지면 + 바깥 테두리 높이 + 포갬 높이 − 안쪽 깊이)과
+        floor_tol_mm 넘게 다르면 잰 값 대신 계산값을 쓴다."""
+        items = self.tm.layout.get('items') or {}
+        ri, ro = (items.get(inner_cls) or {}).get('rim') or {}, (items.get(outer_cls) or {}).get('rim') or {}
+        nest = ((self.tm.layout.get('storage') or {}).get('stack_height_mm') or {}).get(inner_cls, {}).get(outer_cls)
+        if nest is None or 'inner_depth_mm' not in ri or 'height_mm' not in ro:
+            return measured
+        expect = float(self.tm.table_z) + float(ro['height_mm']) + float(nest) - float(ri['inner_depth_mm'])
+        tol = float(self._nested_cfg_value('floor_tol_mm', 15.0))
+        if abs(measured - expect) > tol:
+            if hasattr(self.tm, 'get_logger'):
+                self.tm.get_logger().warn(f'포갠 {inner_cls} 안쪽 바닥: 잰 값 {measured:.1f} mm 가 계산값 {expect:.1f} mm 와 '
+                                          f'{measured - expect:+.0f} mm 달라 계산값으로 밂')
+            return expect
+        return measured
 
     def _push_nested_on_shelf(self, a, inventory, z_off):
         """선반 더미 맨 위 그릇이 바로 아래의 더 큰 그릇 안에 있으면(국그릇 안 밥그릇) 가운데 놓였다고 보고 같은 계산으로

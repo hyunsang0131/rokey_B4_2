@@ -364,7 +364,13 @@ class AssistDetectionNode(ObjectDetectionNode):
                 cx, cy = int((b[0] + b[2]) / 2), int((b[1] + b[3]) / 2)
                 cz = None
                 if names[k] in FLOOR_DEPTH_CLASSES:     # 그릇·접시: 자기 마스크의 보이는 가장 낮은 안쪽 면 (stb.floor_depth)
-                    cz = stb.floor_depth(depth, b, d.get('own_mask'), d.get('exclude'))
+                    fi = {}
+                    cz = stb.floor_depth(depth, b, d.get('own_mask'), d.get('exclude'), info=fi)
+                    if fi:                      # 12-02 실물: 가까이 본 밥그릇 바닥이 테두리 근처(+44 mm)로 나옴 → 깊이 구멍 확인용
+                        self.get_logger().info(
+                            f"바닥 깊이 {names[k]}: {cz if cz is None else round(cz)} | 유효 {fi['valid']}/{fi['total']}"
+                            + (f" ({100.0 * fi['valid'] / fi['total']:.0f}%)" if fi['total'] else '')
+                            + (f", 가까운 10% {fi['near']:.0f} · 먼 90% {fi['far']:.0f}" if fi['near'] is not None else ''))
                 if cz is None:
                     dz = depth
                     if d.get('exclude') is not None and d['exclude'].shape == depth.shape[:2]:
