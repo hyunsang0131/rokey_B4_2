@@ -17,6 +17,8 @@
      않음) → 그릇 마스크에서 수저 화소를 뺀다. 평평한 숟가락은 접시보다 3~5 mm 만 높아, 그릇 밖으로 손잡이가 나온
      기울어진 포크는 깊이 차이가 기준 근처라, 은상 깊이 기준(5 mm)으로 앞뒤를 못 가려 둘 다 '겹침 애매'로 빠지던
      문제 (12-01 실물: 접시, +y 밥그릇 3번 중 2번)
+  1d. bowls_nested_on_top (12-02 우리 규칙): 다른 종류의 큰 그릇 안에 든 작은 그릇이 위다 → 큰 그릇 마스크에서
+     작은 그릇 화소를 뺀다 (오목한 그릇은 안쪽 바닥이 바깥 그릇 테두리보다 멀어 깊이로 앞뒤를 못 가림)
   2. separate_overlaps: 두 마스크가 크게 겹치면 깊이로 앞뒤가 확인될 때만 앞 물체에 겹친 화소를 주고,
      아니면 둘 다 '겹침 애매' (그 영상에서 위치 무효)
   3. mask_xyz_m: 마스크(겹친 화소 뺀) 안 깊이 중 가까운 쪽 무리의 3D 중앙값 = 보이는 윗면 위치 (카메라 m)
@@ -40,7 +42,7 @@ DEFAULTS = dict(window=5, min_hits=3, ema_alpha=0.15, max_center_spread_px=35.0,
                 min_depth_m=0.12, max_depth_m=2.0, min_valid_pixels=15, min_valid_ratio=0.03,
                 fps=10.0, occlusion_merge=True, occlusion_max_gap_px=60.0, occlusion_depth_tol_m=0.025,
                 occlusion_front_margin_m=0.002, containment=True, utensil_on_top=True,
-                cross_class_dedupe=True, cross_class_iou=0.8, vote_frac=0.5)
+                cross_class_dedupe=True, cross_class_iou=0.8, vote_frac=0.5, nested_bowl_on_top=True)
 
 
 def mask_xyz_m(mask, depth_m, intr, min_depth_m, max_depth_m, min_valid_pixels, min_valid_ratio):
@@ -146,6 +148,33 @@ def utensils_on_top(records, larger=1.2):
     return out, n
 
 
+def bowls_nested_on_top(records, contain=0.9, larger=1.2):
+    """12-02 실물: 국그릇 안 밥그릇을 바로 위에서 보면 밥그릇 마스크 깊이(안쪽 바닥, 식탁 위 ~17 mm)가 둘레의 국그릇
+    테두리·안벽(~30–46 mm)보다 멀어 separate_overlaps 가 앞뒤를 못 가리고 둘 다 '겹침 애매'로 버렸다 (식탁에 남았는데
+    '다 치움'). 오목한 그릇은 깊이 중앙값으로 앞뒤를 가릴 수 없으므로 수저 규칙(utensils_on_top)처럼 모양으로 정한다:
+    둥근 식기 마스크가 다른 종류의 더 큰(larger 배) 둥근 식기 마스크 안에 contain 이상 들어 있으면 작은 쪽이 위
+    (안에 담김) → 큰 쪽 마스크에서 겹친 화소를 뺀다. 같은 종류는 조각일 수 있어 건드리지 않음.
+    → (기록들, 바꾼 바깥 식기 수)"""
+    out, n = list(records), 0
+    masks = [np.asarray(r['mask'], bool) for r in records]
+    for i, r in enumerate(records):
+        if r['label'] not in ROUND:
+            continue
+        m = masks[i]
+        cut = np.zeros_like(m)
+        for j, q in enumerate(records):
+            if j == i or q['label'] not in ROUND or q['label'] == r['label']:
+                continue
+            inner = masks[j]
+            k = int(inner.sum())
+            if k and m.sum() >= larger * k and int((m & inner).sum()) >= contain * k:
+                cut |= m & inner
+        if cut.any():
+            out[i] = {**r, 'mask': (m & ~cut).astype(np.uint8)}
+            n += 1
+    return out, n
+
+
 def _finish(o, last_masks, flt):
     """안정 물체에 위치용 정보를 붙인다 (그 갱신의 마스크·추적 기록으로)."""
     # 가운데 깊이를 잴 때 뺄 화소: 그 장에서 이 물체보다 작은 다른 물체 마스크 (12-01 실물: 밥그릇 가운데를
@@ -195,6 +224,8 @@ def stable_objects(records_per_frame, depths_m, intr, cfg=None):
             merged = max(merged, n)
         if c['utensil_on_top'] and records:
             records, _n = utensils_on_top(records)
+        if c['nested_bowl_on_top'] and records:
+            records, _n = bowls_nested_on_top(records)
         exclusive, ambiguous, supported, _ = separate_overlaps(records, depth) if records else ([], set(), set(), None)
         amb_last = [(records[i]['label'], [int(round(v)) for v in records[i]['bbox']]) for i in sorted(ambiguous)]
         objects, masks = [], []

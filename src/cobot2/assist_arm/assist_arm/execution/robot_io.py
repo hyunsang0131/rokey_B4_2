@@ -957,7 +957,22 @@ class RobotIO:
                 self.get_logger().info(f'{vname}: 잘렸던 물체 {len(used)}개만 씀 (나머지 {skipped}개는 {name} 결과 사용)')
             found += [got[i] for i in sorted(used | set(new))]
         found += self._look_above(missed, classes, found)
+        found += self._unresolved(missed, found, name)
         return merge_views(found)
+
+    def _unresolved(self, missed, found, view):
+        """12-02 실물: 잘렸던 물체를 옆 자세·바로 위에서도 다시 못 찾으면 예전에는 버려서, 식탁에 포갠 그릇이 남았는데
+        '다 치웠어요'로 끝났다. 버리지 않고 애매(uncertain)한 물체로 남긴다 → 플래너 쉴드가 집지 않고, 다른 것을 다
+        치운 뒤에는 '잘 안 보여' 로 멈춘다 (위치는 잘린 상자라 치우침 — 장애물·알림에만 씀)."""
+        out = []
+        for m in missed:
+            if any(self._same_object(m, d) for d in found):
+                continue
+            d = {**m, 'uncertain': True, 'unresolved': True, 'view': view, 'view_dist': 1e9}
+            self.get_logger().warn(f"잘렸던 {m['cls']} ({m['xyz'][0]:.0f}, {m['xyz'][1]:.0f}) 를 끝내 다시 못 봄 "
+                                   f"→ 확인 못 한 물체로 남김 (집지 않음)")
+            out.append(d)
+        return out
 
     def _look_above(self, missed, classes, found):
         """12-02 실물: 옆 자세에서도 잘린 물체(식탁 −y 끝 자리 수저 — 화면 세로 = 베이스 y 라 두 자세 모두 끝에 걸림)를

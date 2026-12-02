@@ -226,3 +226,37 @@ def test_nested_bowls_both_cut_at_edge_are_not_deduped_12_01():
     twin = {**rice, 'bbox': [502, 0, 641, 118]}
     out, n = stb.cross_class_dedupe([soup, twin], 0.7)
     assert n == 1 and out[0]['label'] == 'soup_bowl'
+
+
+def test_rice_bowl_in_soup_bowl_seen_from_above_keeps_both_12_02():
+    """12-02 실물 (바로 위에서 본 국그릇 안 밥그릇): 밥그릇 마스크 깊이 중앙값은 밥그릇 안쪽 바닥이라 둘레의 국그릇
+    테두리·안벽보다 카메라에서 멀다 → 예전에는 둘 다 '겹침 애매'로 빠져 식탁에 남았다. 모양(안에 담김)으로 위를 정한다."""
+    cam_table = 0.40                                     # 카메라 ~ 식탁 400 mm
+
+    def scene():
+        soup, rice = _disk(640, 400, 150), _disk(640, 400, 110)
+        rice_rim = rice & ~_disk(640, 400, 100)
+        d = np.full((H, W), cam_table, np.float32)
+        d[soup > 0] = cam_table - 0.038                  # 국그릇 테두리·안벽 (식탁 위 ~38 mm)
+        d[rice > 0] = cam_table - 0.017                  # 밥그릇 안쪽 바닥 (식탁 위 ~17 mm)
+        d[rice_rim > 0] = cam_table - 0.068              # 밥그릇 테두리 (식탁 위 ~68 mm)
+        return [{'label': 'soup_bowl', 'confidence': 0.9, 'bbox': [490, 250, 790, 550], 'mask': soup},
+                {'label': 'rice_bowl', 'confidence': 0.85, 'bbox': [530, 290, 750, 510], 'mask': rice}], d
+    recs, d = scene()
+    _, amb, _, _ = stb.separate_overlaps(recs, d)
+    assert amb == {0, 1}                                 # 규칙 없이는 둘 다 애매 (실물과 같은 상황)
+    stable, status, _ = _run([scene() for _ in range(8)])
+    assert sorted(o['class'] for o in stable) == ['rice_bowl', 'soup_bowl']
+    assert status['ambiguous_overlap_depth'] == 0
+
+
+def test_nested_rule_leaves_same_class_and_utensils_alone_12_02():
+    big, small = _disk(640, 400, 150), _disk(640, 400, 100)
+    recs = [{'label': 'rice_bowl', 'confidence': 0.9, 'bbox': [0, 0, 1, 1], 'mask': big},
+            {'label': 'rice_bowl', 'confidence': 0.6, 'bbox': [0, 0, 1, 1], 'mask': small},
+            {'label': 'spoon', 'confidence': 0.9, 'bbox': [0, 0, 1, 1], 'mask': _disk(640, 400, 20)}]
+    out, n = stb.bowls_nested_on_top(recs)
+    assert n == 0 and all(o['mask'] is r['mask'] for o, r in zip(out, recs))
+    recs[1]['label'] = 'soup_bowl'
+    out, n = stb.bowls_nested_on_top(recs)
+    assert n == 1 and not (np.asarray(out[0]['mask'], bool) & small.astype(bool)).any()
