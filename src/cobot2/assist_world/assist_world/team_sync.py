@@ -150,8 +150,26 @@ class TeamSync:
             return None
         return self.store.seats().get(k)
 
+    def center_xy(self):
+        """가운데 공용 식기 자리 (12-02 Claude, 현상 로컬 수정): 현상 님 TablePlanner.center_xy 를 그대로 부른다.
+        자리가 없거나 assist_arm 이 없으면 None."""
+        seats = self.store.seats()
+        if not seats:
+            return None
+        try:
+            from assist_arm.execution.table_planner import TablePlanner
+            planner = TablePlanner(self.layout, self.layout.get('planner_workspace'))
+            xy = planner.center_xy({k: {'xy': list(v)} for k, v in seats.items()})
+        except Exception:  # noqa: BLE001 — assist_arm 이 없는 환경
+            return None
+        return None if xy is None else [float(xy[0]), float(xy[1])]
+
     def dst_xyz(self, dst, cls):
-        """세팅 자리 'seatK:item' → seat_slots 로 계산한 [x, y, 식탁 z]. 모르면 None (다음 관찰에서 채움)."""
+        """세팅 자리 'seatK:item' → seat_slots 로 계산한 [x, y, 식탁 z]. 'center:item' → 가운데 자리.
+        모르면 None (다음 관찰에서 채움)."""
+        if str(dst).startswith('center'):
+            xy = self.center_xy()
+            return None if xy is None else [xy[0], xy[1], float(self.table_z or 0.0)]
         seat = self.seat_xy(dst)
         if seat is None:
             return None

@@ -90,6 +90,29 @@ def test_set_then_clear_follows_task_log(env):
     assert sync.sync_all()['task_rows'] == 0                                # 같은 줄 다시 안 읽음
 
 
+def test_center_plate_gets_planner_position_and_is_not_duplicated(env):
+    """12-02 (현상 로컬 수정): 'center:plate' 도 좌표를 받아, 다음 관찰이 새 물체를 만들지 않고 그 줄을 보정한다."""
+    from assist_arm.execution.table_planner import TablePlanner
+    team, store, sync, layout = env
+    sync.sync_all()
+    ep = team.start_episode('set_table')
+    team.log_task(ep, 'pick', 'plate', 'stack_C', '')
+    team.inventory_pop('stack_C')
+    team.log_task(ep, 'place', 'plate', 'stack_C', 'center:plate')
+    sync.sync_all()
+    want = TablePlanner(layout, layout['planner_workspace']).center_xy({1: {'xy': [650.0, 0.0]}})
+    plate = table(store, 'plate')
+    assert len(plate) == 1 and plate[0]['location'] == 'center:plate'
+    assert plate[0]['x_mm'] == pytest.approx(want[0]) and plate[0]['y_mm'] == pytest.approx(want[1])
+    store.observe([{'cls': 'plate', 'xyz': [want[0] + 15, want[1] - 10, 10]}])
+    assert len(table(store, 'plate')) == 1                                  # 두 장이 되지 않음
+    team.log_task(ep, 'pick', 'plate', 'seat1', '')
+    team.log_task(ep, 'place_stack', 'plate', 'seat1', 'stack_C', 'plate')
+    team.inventory_push('stack_C', 'plate')
+    sync.sync_all()
+    assert table(store, 'plate') == []
+
+
 def test_failed_rows_do_not_move(env):
     team, store, sync, _ = env
     sync.sync_all()
