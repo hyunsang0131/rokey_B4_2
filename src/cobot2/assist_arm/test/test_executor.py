@@ -1273,7 +1273,7 @@ def test_push_inside_stops_when_force_rises_on_contact_12_02():
     rise = RobotIO.push_inside(io, [500.0, 0.0], [530.0, 0.0], 20.0, contact_from_mm=10.0)
     pushes = [m for m in moves if m[2] == 20.0 and m[0] > 510.0]
     assert io.last_push_mm == pytest.approx(6.0) and rise >= 2.5
-    assert [m[0] for m in pushes] == [512.0, 514.0, 516.0]           # 닿은 뒤로는 더 안 밂
+    assert [m[0] for m in pushes] == [512.0, 514.0, 516.0, 514.0]    # 닿은 뒤로는 더 안 밀고 2 mm 물러남
     assert '닿아서 멈춤' in log[-1]
 
 

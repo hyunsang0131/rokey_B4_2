@@ -613,6 +613,9 @@ class RobotIO:
                 log.append(f'{pushed:.0f}:{rise:+.1f}')
                 if rise >= stop_n:
                     break
+            back = float(cfg.get('contact_backoff_mm', 2.0)) if rise >= stop_n else 0.0
+            if back > 0.0:                               # 12-02: 벽에 기대 기울어진 안쪽 그릇이 바로 앉게 살짝 물러남
+                self.movel([*(touch + max(0.0, pushed - back) * u), z, 0.0, 180.0, yaw], speed)
             self.last_push_mm = pushed
             self.get_logger().info(f"안에서 밀기: 민 거리 {pushed:.1f}/{limit:.1f} mm, 힘(mm:N) {' '.join(log)}"
                                    + (' → 닿아서 멈춤' if rise >= stop_n else ''))
@@ -713,6 +716,11 @@ class RobotIO:
         """xyz: 베이스 좌표(물체 중심 또는 위 표면). 아이템별 grasp_z(테이블 기준) / pre_lift 사용.
         z_offset: 보관 더미 맨 위에서 꺼낼 때 (아래 개수 × 포갬 높이, mm) — v2.2 실행기"""
         grasp, pre, opening, held_rim = self.grasp_pose(item, xyz, z_offset, handle_yaw)
+        rim = self.item_cfg(item).get('rim') or {}
+        if rim and hasattr(self, 'get_logger'):         # 12-02: 테두리 위에서 몇 mm 아래를 잡는지 (포갬 높이 확인용)
+            self.get_logger().info(f"{item} 집기: 손끝 z {grasp[2] - self.tcp_z_for_tip(0.0):.1f} "
+                                   f"(테두리 높이 {rim.get('height_mm')} + 포갬 {float(z_offset):+.1f} − 잡는 깊이 "
+                                   f"{rim.get('depth_mm')})")
         vf = self.speed('speed_free_mms')
         self.move_approach(pre, grasp, vf)
         if opening:
