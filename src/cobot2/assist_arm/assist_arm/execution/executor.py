@@ -566,6 +566,7 @@ class Executor:
                         max_actions = len(dets)
             inventory = tm.db.inventory(with_confirmed_empty=planner.fixed_utensil_slots)
             planner.allow_unmeasured_stack = bool(getattr(tm, 'unmeasured_stack_grasp_allowed', False))
+            planner.nest_by_size = True                # 12-02: 다른 종류 그릇 포갬은 작은 쪽이 위 (실물 검출 z 로는 못 가림)
             self.dets = dets
             utensil_lines = bool(dets) and all(d.get('line') is not None for d in dets if d['cls'] in CONTAINABLE)
             res = planner.next_action(dets, inventory, seats=seats,

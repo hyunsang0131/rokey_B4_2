@@ -43,3 +43,23 @@ def test_rim_grip_needs_clearance_on_the_base_side():
     # 옆으로 맞닿은 그릇은 파지점 쪽이 비어 있으면 집는다
     r = clear([bowl, det(3, 'soup_bowl', (420, 60))])
     assert r.status == ACT
+
+
+def _clear_real(dets):
+    p = TablePlanner(LAYOUT, LAYOUT['planner_workspace'])
+    p.nest_by_size = True                                   # 실행기(실물)만 켠다
+    return p.next_action(dets, EMPTY, SEATS, mode='clear')
+
+
+def test_rice_in_soup_with_same_height_picks_rice_on_real_robot_12_02():
+    """12-02 실물: 국그릇 안 밥그릇이 둘 다 보였는데 검출 높이 차가 5 mm 미만이라 '위아래 모름'으로 막힘.
+    실물에서는 다른 종류 그릇이 포개져 둘 다 보이면 작은 그릇(밥)이 위."""
+    dets = [det(1, 'soup_bowl', (420, 60), 22), det(2, 'rice_bowl', (423, 62), 20)]
+    r = _clear_real(dets)
+    assert r.status == ACT and r.action.item == 'rice_bowl'
+    assert clear(dets).status == BLOCKED                    # 시뮬레이터·학습(기본)은 예전 규칙 그대로
+
+
+def test_clear_height_difference_still_wins_over_size_12_02():
+    r = _clear_real([det(1, 'soup_bowl', (420, 60), 50), det(2, 'rice_bowl', (423, 62), 20)])
+    assert r.status == ACT and r.action.item == 'soup_bowl'          # 밥그릇 위 국그릇 (11-28 실측 조합)
