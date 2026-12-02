@@ -105,19 +105,11 @@ def test_pour_mapping_and_preserves_ratio(beverage, object_text, seat, ratio, pe
     approved = replace(command, validation_status=ValidationStatus.READY, requires_confirmation=False)
     assert speech_for(Notice.COMMAND_READY, approved) == Speech(
         "command_readback",
-        f"네, {seat}번 자리에 {object_text} {percent}퍼센트까지 따라서 전달하겠습니다.",
+        f"네, {seat}번 자리에 {object_text} {percent}퍼센트까지 따르겠습니다.",
     )
     exact = f"{seat}번 자리에 {object_text} {percent}% 수위까지 따를까요?"
     assert command.clarification_question == exact
     assert speech_for(Notice.CONFIRM_POUR, command) == Speech("confirm_pour_exact", exact)
-    deliver_only = replace(approved, target_ratio=None, pour_mode=None)
-    assert speech_for(Notice.COMMAND_READY, deliver_only) == Speech(
-        "command_readback",
-        f"네, {seat}번 자리에 {object_text} 따라서 전달하겠습니다.",
-    )
-    assert pour_question(replace(command, target_ratio=None, pour_mode=None)) == (
-        f"{seat}번 자리에 {object_text} 따라서 전달할까요?"
-    )
     with pytest.raises(ValueError):
         pour_question(replace(command, target_seats=(1, 2)))
 
@@ -555,6 +547,7 @@ def test_mock_voice_dialogue_prompts_and_virtual_outcome(scenario, outcome, atta
         if scenario == "pour":
             turns = [
                 ("ask_seat", "2번", Intent.PROVIDE_INFO, {"target_seats": [2]}),
+                ("ask_level", "반만", Intent.PROVIDE_INFO, {"target_ratio": .5}),
                 ("confirm_pour_exact", "네", Intent.CONFIRM, {"confirmation": True}),
             ]
             expected = "command_readback"
@@ -607,8 +600,8 @@ def test_mock_voice_dialogue_prompts_and_virtual_outcome(scenario, outcome, atta
         assert synthesized == ["네, 2명 준비하겠습니다."]
     if scenario == "pour":
         assert synthesized == [
-            "2번 자리에 물을 따라서 전달할까요?",
-            "네, 2번 자리에 물을 따라서 전달하겠습니다.",
+            "2번 자리에 물을 50% 수위까지 따를까요?",
+            "네, 2번 자리에 물을 50퍼센트까지 따르겠습니다.",
         ]
         assert commands[0]["confirmation"] is True
 
@@ -787,3 +780,28 @@ def test_short_meal_and_tissue_announcements():
     assert speech_for(Notice.ASK_PEOPLE_OR_SEATS, meal) == Speech("ask_meal_count", "몇 명 준비할까요?")
     assert speech_for(Notice.COMMAND_READY, validated(Intent.SET_TABLE, people_count=2)).text == "네, 2명 준비하겠습니다."
     assert speech_for(Notice.COMMAND_READY, validated(Intent.FETCH_TISSUE)).text == "네, 휴지 가져오겠습니다."
+
+
+@pytest.mark.parametrize("asset_name", ["ask_meal_count", "ask_people_or_seats"])
+def test_meal_count_question_uses_available_local_audio(tmp_path, asset_name):
+    player = FakePlayer()
+    player.asset_dir = tmp_path
+    write_wav(tmp_path / f"{asset_name}.wav")
+    router = TTSRouter(player, SimpleNamespace())
+    try:
+        router.speak(Speech("ask_meal_count", "몇 명 준비할까요?"), notice="ASK_PEOPLE_OR_SEATS")
+        assert player.requests[-1].name == asset_name
+    finally:
+        router.shutdown()
+
+
+@pytest.mark.parametrize("intent", [Intent.POUR, Intent.FETCH_TISSUE])
+def test_delivery_ready_speech_announces_the_seat(intent):
+    validator = CommandValidator(allow_default_pour=True, tissue_requires_seat=True)
+    command = validator.validate(
+        _intent_analysis(intent, target_seats=[2], beverage=Beverage.WATER if intent == Intent.POUR else None),
+        raw_text="2번 자리",
+    )
+    assert speech_for(Notice.COMMAND_READY, command) == Speech(
+        "deliver_to_seat_2", "네, 2번 자리로 가져다드리겠습니다.",
+    )

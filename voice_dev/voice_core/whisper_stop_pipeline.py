@@ -17,7 +17,7 @@ from .stop_detector import (
 
 
 _INFERENCE_DEADLINE_SECONDS = 5.0
-STOP_ENDPOINT_MS = 240
+STOP_ENDPOINT_MS = 350
 SHORT_STOP_PHRASES = ("정지", "멈춰", "지금 멈춰", "잠깐 멈춰", "일시 정지")
 _SHORT_STOP_KEYS = frozenset(phrase.replace(" ", "") for phrase in SHORT_STOP_PHRASES)
 

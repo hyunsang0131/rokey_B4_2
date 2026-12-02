@@ -234,8 +234,13 @@ def _wake_event(observed_sample):
     )
 
 
-def test_run_uses_english_grammar_prefix_stable_settings_and_vad_defaults(monkeypatch):
+@pytest.mark.parametrize(("language", "phrase", "grammar", "mode"), [
+    ("ko", "자비스", None, "stable_or_final"),
+    ("en", "jarvis", ["jarvis", "[unk]"], "stable"),
+])
+def test_run_uses_configured_wake_language_and_vad_defaults(monkeypatch, language, phrase, grammar, mode):
     config = _load_config(DEFAULT_CONFIG)
+    config["wake"]["run_language"] = language
     audio = FakeAudio()
     captured = {}
 
@@ -288,12 +293,12 @@ def test_run_uses_english_grammar_prefix_stable_settings_and_vad_defaults(monkey
 
     assert app.llm_enabled is False
     assert app.llm_worker is None
-    assert app.wake.kwargs["wake_phrase"] == "jarvis"
+    assert app.wake.kwargs["wake_phrase"] == phrase
     assert app.machine.has_leading_wake("자비스")
     assert not app.machine.has_leading_wake("헬로 로키")
     assert not app.machine.has_leading_wake("프라이데이")
-    assert app.wake.kwargs["grammar"] == ["jarvis", "[unk]"]
-    assert app.kws_detection_mode == "stable"
+    assert app.wake.kwargs["grammar"] == grammar
+    assert app.kws_detection_mode == mode
     assert app.kws_stability_ms == 300
     assert app.kws_match_mode == "prefix"
     assert app.kws_pre_roll_samples == 24_000
@@ -2093,16 +2098,16 @@ def test_pour_dialogue_multiturn_and_duplicate_approval(capsys):
     pending = app.machine.pending_dialogue.command
     _reply_dialogue(app, "2번", Intent.PROVIDE_INFO, target_seats=[2])
     assert app.machine.pending_dialogue.command.target_seats == (2,)
+    _reply_dialogue(app, "반만", Intent.PROVIDE_INFO, target_ratio=0.5)
     assert app.machine.state == VoiceState.WAITING_CONFIRMATION
     approval = _reply_dialogue(app, "네.", Intent.CONFIRM, confirmation=True)
     app._handle_llm_response(approval)
     output = capsys.readouterr().out
-    assert '"event": "ASK_SEAT"' in output and '"event": "CONFIRM_POUR"' in output
-    assert '"event": "ASK_LEVEL"' not in output
+    assert all(f'"event": "{event}"' in output for event in ("ASK_SEAT", "ASK_LEVEL", "CONFIRM_POUR"))
     cmd, = _virtual_commands(output)
     assert cmd["command_id"] == cmd["related_command_id"] == pending.command_id
     assert (cmd["session_id"], cmd["beverage"], cmd["target_seats"], cmd["target_ratio"]) == (
-        pending.session_id, "WATER", [2], None,
+        pending.session_id, "WATER", [2], 0.5,
     )
     assert cmd["confirmation"] and not cmd["requires_confirmation"]
     assert app.machine.state == VoiceState.IDLE
@@ -2225,7 +2230,7 @@ def test_timed_out_answer_cannot_approve_a_command(capsys):
 
 
 def test_missing_beverage_then_invalid_pour_level_is_rejected(capsys):
-    app = _dialogue_app(Intent.POUR, target_seats=[2], pour_mode=PourMode.TARGET_LEVEL)
+    app = _dialogue_app(Intent.POUR, target_seats=[2])
     pending = app.machine.pending_dialogue
     _reply_dialogue(app, "포도주스요", Intent.PROVIDE_INFO, beverage=Beverage.WATER)
     assert app.machine.pending_dialogue == pending
@@ -2844,7 +2849,7 @@ def test_repetitive_stt_cannot_create_clear_table_confirmation(capsys):
 
 
 def test_exact_level_reply_retains_original_command_and_requires_approval():
-    app = _dialogue_app(Intent.POUR, beverage=Beverage.WATER, target_seats=[2], pour_mode=PourMode.TARGET_LEVEL)
+    app = _dialogue_app(Intent.POUR, beverage=Beverage.WATER, target_seats=[2])
     pending = app.machine.pending_dialogue
     assert pending.question.value == "ASK_LEVEL"
     app.local_clarification = True
@@ -2862,9 +2867,7 @@ def test_exact_level_reply_retains_original_command_and_requires_approval():
 def test_exact_clarification_cannot_infer_ambiguous_or_negated_amount():
     from voice_core.dialogue import exact_clarification
 
-    pending = _dialogue_app(
-        Intent.POUR, beverage=Beverage.WATER, target_seats=[2], pour_mode=PourMode.TARGET_LEVEL,
-    ).machine.pending_dialogue
+    pending = _dialogue_app(Intent.POUR, beverage=Beverage.WATER, target_seats=[2]).machine.pending_dialogue
     for text in ("반만 따라", "50퍼센트 말고", "50", "조금만", "반 아니요", "네"):
         assert exact_clarification(pending, text) is None
     assert exact_clarification(pending, "50퍼센트").target_ratio == 0.5
@@ -2980,10 +2983,7 @@ def test_general_confirmation_rechecks_corrected_bowl_and_waits_for_approval(cap
     (2, "50% 따라줘."),
 ])
 def test_recorded_natural_pour_reply_preserves_values_and_requires_approval(seat, text, capsys):
-    app = _dialogue_app(
-        Intent.POUR, beverage=Beverage.WATER, target_seats=[seat] if seat else [],
-        pour_mode=PourMode.TARGET_LEVEL if seat else None,
-    )
+    app = _dialogue_app(Intent.POUR, beverage=Beverage.WATER, target_seats=[seat] if seat else [])
     app.local_clarification = True
     app._handle_response(_capture_dialogue_reply(app, text))
     reply = app.llm_worker.responses.get_nowait()
@@ -3114,14 +3114,14 @@ def test_meal_request_and_explicit_count_skip_api_and_redundant_confirmation(cap
 
 @pytest.mark.parametrize("text", ["50% 따라줘.", "반절."])
 def test_explicit_water_level_starts_for_confirmed_seat_without_extra_question(text, capsys):
-    del text
     app = _dialogue_app(Intent.POUR, beverage=Beverage.WATER)
     app.confirm_general_commands = app.local_clarification = app.skip_redundant_confirmation = True
-    app._handle_response(_capture_dialogue_reply(app, "한번"))
-    app._handle_llm_response(app.llm_worker.responses.get_nowait())
+    for reply in ("한번", text):
+        app._handle_response(_capture_dialogue_reply(app, reply))
+        app._handle_llm_response(app.llm_worker.responses.get_nowait())
     commands = _virtual_commands(capsys.readouterr().out)
     assert len(commands) == 1
-    assert commands[0]["target_seats"] == [1] and commands[0]["target_ratio"] is None
+    assert commands[0]["target_seats"] == [1] and commands[0]["target_ratio"] == .5
     assert app.machine.pending_dialogue is None
 
 
@@ -3344,3 +3344,85 @@ def test_meal_result_does_not_replace_pending_question():
     app._speak = Mock()
     assert not app.announce_meal_result("clear_done")
     app._speak.assert_not_called()
+
+
+@pytest.mark.parametrize(("answer", "seat"), [("1번 자리", 1), ("2번 자리요", 2), ("삼 번 자리", 3)])
+def test_default_water_delivery_asks_only_for_the_seat(answer, seat, capsys):
+    from voice_core.dialogue import exact_task_request
+
+    app = _app()
+    app.llm_worker = FakeLLMWorker()
+    app.command_validator = CommandValidator(allow_default_pour=True)
+    app.local_clarification = True
+    session = _submit_stt_result_for_llm(app)
+    app._handle_llm_response(_llm_response(
+        app.active_llm_request_id, session, exact_task_request("물 따라줘"), raw_text="물 따라줘",
+    ))
+    assert app.machine.pending_dialogue.question.value == "ASK_SEAT"
+    assert "몇 번 자리에 드릴까요?" in capsys.readouterr().out
+    reply = _capture_dialogue_reply(app, answer)
+    app._handle_response(reply)
+    app._handle_llm_response(app.llm_worker.responses.get_nowait())
+    payload, = _virtual_commands(capsys.readouterr().out)
+    assert payload["intent"] == "POUR"
+    assert payload["target_seats"] == [seat]
+    assert payload["target_ratio"] is None
+    assert payload["pour_mode"] is None
+
+
+@pytest.mark.parametrize(("answer", "seat"), [
+    ("1번", 1), ("두 번 자리요", 2), ("3번 앞으로 갖다줘", 3),
+    ("첫번째", 1), ("두 번째 자리요", 2), ("세 번째", 3),
+])
+def test_tissue_delivery_asks_for_one_seat_and_dispatches_it(answer, seat, capsys):
+    from voice_core.dialogue import exact_task_request
+
+    app = _app()
+    app.llm_worker = FakeLLMWorker()
+    app.command_validator = CommandValidator(tissue_requires_seat=True)
+    app.confirm_general_commands = True
+    app.skip_redundant_confirmation = False
+    app.local_clarification = True
+    session = _submit_stt_result_for_llm(app)
+    app._handle_llm_response(_llm_response(
+        app.active_llm_request_id, session, exact_task_request("휴지 가져와"), raw_text="휴지 가져와",
+    ))
+    assert app.machine.pending_dialogue.question.value == "ASK_SEAT"
+    assert "몇 번 자리에 가져다 드릴까요?" in capsys.readouterr().out
+    app._handle_response(_capture_dialogue_reply(app, answer))
+    app._handle_llm_response(app.llm_worker.responses.get_nowait())
+    payload, = _virtual_commands(capsys.readouterr().out)
+    assert payload["intent"] == "FETCH_TISSUE"
+    assert payload["target_seats"] == [seat]
+
+
+def test_disabled_pour_stop_still_allows_general_stop_events():
+    app = _app()
+    app.allow_pour_stop = False
+    assert not app._allows_stop_event(SimpleNamespace(event_type=StopEventType.STOP_POUR))
+    assert app._allows_stop_event(SimpleNamespace(event_type=StopEventType.STOP))
+
+
+def test_unspecified_delivery_asks_for_item_then_confirmed_seat(capsys):
+    from voice_core.dialogue import exact_task_request
+
+    app = _app()
+    app.llm_worker = FakeLLMWorker()
+    app.command_validator = CommandValidator(tissue_requires_seat=True, allow_default_pour=True)
+    app.local_clarification = True
+    app.skip_redundant_confirmation = True
+    session = _submit_stt_result_for_llm(app)
+    app._handle_llm_response(_llm_response(
+        app.active_llm_request_id, session, exact_task_request("가져다 줘"), raw_text="가져다 줘",
+    ))
+    assert app.machine.pending_dialogue.question.value == "ASK_OBJECT"
+    assert "어떤 물건을 가져다 드릴까요?" in capsys.readouterr().out
+    app._handle_response(_capture_dialogue_reply(app, "휴지요"))
+    app._handle_llm_response(app.llm_worker.responses.get_nowait())
+    assert app.machine.pending_dialogue.question.value == "ASK_SEAT"
+    assert not _virtual_commands(capsys.readouterr().out)
+    app._handle_response(_capture_dialogue_reply(app, "두번째"))
+    app._handle_llm_response(app.llm_worker.responses.get_nowait())
+    payload, = _virtual_commands(capsys.readouterr().out)
+    assert payload["intent"] == "FETCH_TISSUE"
+    assert payload["target_seats"] == [2]

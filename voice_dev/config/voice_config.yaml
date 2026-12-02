@@ -12,6 +12,7 @@ buffer:
   seconds: 3
 
 wake:
+  run_language: "ko"
   model_path: "/data/models/vosk/vosk-model-small-ko-0.22"
   phrase: "자비스"
   english:
@@ -40,6 +41,7 @@ vad:
   maximum_command_seconds: 15
 
 stop:
+  allow_pour_stop: false
   model_path: "/data/models/vosk/vosk-model-small-ko-0.22"
   detection_mode: "stable"
   stability_ms: 200
@@ -64,12 +66,14 @@ llm:
   model: "gpt-4o"
   timeout_seconds: 10
   transient_retries: 1
-  pour_requires_confirmation: false
+  pour_requires_confirmation: true
+  allow_default_pour: true
   system_prompt_path: "voice_dev/config/llm_system_prompt.txt"
   speaker_confidence_threshold: null
   speaker_maximum_age_seconds: 1.0
 
 session:
+  tissue_requires_seat: true
   idle_commands: true
   confirm_general_commands: true
   skip_redundant_confirmation: true

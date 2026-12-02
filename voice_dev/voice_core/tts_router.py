@@ -18,7 +18,7 @@ from pathlib import Path
 from voice_core.command_schema import (
     Beverage, Intent, InternalCommand, PourMode, TableRegion, ValidationStatus, target_percent,
 )
-from voice_core.dialogue import MEAL_COUNT_QUESTION, Notice
+from voice_core.dialogue import DELIVERY_OBJECT_QUESTION, MEAL_COUNT_QUESTION, Notice, TISSUE_SEAT_QUESTION, WATER_SEAT_QUESTION
 from voice_core.object_vocabulary import OBJECT_NAMES
 from voice_core.tts_player import PlaybackPriority, TTSPlayer
 
@@ -64,15 +64,15 @@ def command_readback(command: InternalCommand, *, question: bool = False) -> str
     elif intent == Intent.POUR:
         if command.beverage != Beverage.WATER or not seats:
             return None
-        if command.target_ratio is not None:
-            return (f"네, {location}에 물을 "
-                    f"{target_percent(command.target_ratio)}퍼센트까지 따라서 전달하겠습니다.")
-        return f"네, {location}에 물을 따라서 전달하겠습니다."
+        if command.target_ratio is None:
+            return f"네, {location}로 가져다드리겠습니다."
+        return (f"네, {location}에 물을 "
+                f"{target_percent(command.target_ratio)}퍼센트까지 따르겠습니다.")
     elif intent == Intent.CLEAR_TABLE:
         task = "식탁 정리"
     elif intent == Intent.FETCH_TISSUE:
         if not question:
-            return "네, 휴지 가져오겠습니다."
+            return f"네, {location}로 가져다드리겠습니다." if seats else "네, 휴지 가져오겠습니다."
         task = "휴지 가져오기"
     elif intent == Intent.WIPE_TABLE:
         task = f"{location} 닦기"
@@ -94,6 +94,14 @@ def command_readback(command: InternalCommand, *, question: bool = False) -> str
 def speech_for(notice: Notice, command: InternalCommand) -> Speech | None:
     if notice == Notice.ASK_PEOPLE_OR_SEATS and command.clarification_question == MEAL_COUNT_QUESTION:
         return Speech("ask_meal_count", MEAL_COUNT_QUESTION)
+    if notice == Notice.ASK_SEAT:
+        text = command.clarification_question
+        if text == WATER_SEAT_QUESTION:
+            return Speech("ask_water_delivery_seat", text)
+        if text == TISSUE_SEAT_QUESTION:
+            return Speech("ask_tissue_delivery_seat", text)
+    if notice == Notice.ASK_OBJECT and command.clarification_question == DELIVERY_OBJECT_QUESTION:
+        return Speech("ask_delivery_object", DELIVERY_OBJECT_QUESTION)
     if notice in {Notice.ASK_BEVERAGE, Notice.ASK_OBJECT, Notice.ASK_LOCATION, Notice.CONFIRM_COMMAND}:
         if not command.clarification_question:
             raise ValueError("필수 확인 질문이 없습니다.")
@@ -102,7 +110,12 @@ def speech_for(notice: Notice, command: InternalCommand) -> Speech | None:
         return Speech("confirm_pour_exact", pour_question(command))
     if notice == Notice.COMMAND_READY:
         text = command_readback(command)
-        return Speech("command_readback", text) if text is not None else None
+        if text is None:
+            return None
+        if (command.intent in {Intent.POUR, Intent.FETCH_TISSUE} and command.target_ratio is None
+                and len(command.target_seats) == 1 and command.target_seats[0] in (1, 2, 3)):
+            return Speech(f"deliver_to_seat_{command.target_seats[0]}", text)
+        return Speech("command_readback", text)
     if notice == Notice.COMMAND_REJECTED:
         if command.rejection_code in {"PEOPLE_LIMIT", "SEAT_LIMIT"} and command.rejection_reason:
             return Speech(REJECTED[command.rejection_code], command.rejection_reason)
@@ -117,16 +130,14 @@ def speech_for(notice: Notice, command: InternalCommand) -> Speech | None:
 
 def pour_question(command: InternalCommand) -> str:
     if (
-        command.intent != Intent.POUR
-        or command.beverage != Beverage.WATER
-        or len(command.target_seats) != 1
+        command.intent != Intent.POUR or command.pour_mode != PourMode.TARGET_LEVEL
+        or command.beverage != Beverage.WATER or command.target_ratio is None
+        or not 0 < command.target_ratio <= 1 or len(command.target_seats) != 1
         or command.target_seats[0] not in (1, 2, 3, 4) or command.safety_block_reason
     ):
         raise ValueError("구체적인 따르기 확인 질문에 필요한 검증값이 없습니다.")
-    if command.pour_mode == PourMode.TARGET_LEVEL and command.target_ratio is not None and 0 < command.target_ratio <= 1:
-        return (f"{command.target_seats[0]}번 자리에 물을 "
-                f"{target_percent(command.target_ratio)}% 수위까지 따를까요?")
-    return f"{command.target_seats[0]}번 자리에 물을 따라서 전달할까요?"
+    return (f"{command.target_seats[0]}번 자리에 물을 "
+            f"{target_percent(command.target_ratio)}% 수위까지 따를까요?")
 
 
 def validate_asset(path: Path) -> None:
@@ -253,6 +264,22 @@ class TTSRouter:
             self.invalidate(now)
         question_id = uuid.uuid4().hex if wait_seconds is not None else None
         cue = Cue(uuid.uuid4().hex, question_id, self.generation, session_id, command_id, notice, wait_seconds)
+        fallback = {
+            "ask_meal_count": "ask_people_or_seats",
+            "ask_water_delivery_seat": "ask_seat",
+            "ask_tissue_delivery_seat": "ask_seat",
+        }.get(speech.asset)
+        if fallback is not None or speech.asset == "ask_delivery_object" or speech.asset.startswith("deliver_to_seat_"):
+            asset_dir = getattr(self.player, "asset_dir", None)
+            if asset_dir is not None:
+                names = (speech.asset, fallback) if fallback is not None else (speech.asset,)
+                for name in names:
+                    try:
+                        validate_asset(asset_dir / f"{name}.wav")
+                    except (OSError, EOFError, wave.Error, ValueError):
+                        continue
+                    speech = Speech(name)
+                    break
         self.cue, self._speech = cue, speech
         print(f"[TTS REQUEST] notice={notice} asset={speech.asset} request={cue.request_id} "
               f"session={session_id} generation={cue.generation} "

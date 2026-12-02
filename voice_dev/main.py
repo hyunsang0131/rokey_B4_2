@@ -56,6 +56,7 @@ from voice_core.stop_detector import (
     StopEvent,
     StopEventType,
     StopUpdate,
+    normalize_stop_text,
 )
 from voice_core.state_machine import (
     DIALOGUE_WAIT_STATES,
@@ -466,6 +467,9 @@ def _make_command_validator(config: dict[str, Any]) -> CommandValidator:
     if not isinstance(settings, dict):
         raise ValueError("설정 파일에 llm 항목이 없습니다.")
     return CommandValidator(
+        allow_default_pour=bool(settings.get("allow_default_pour", False)),
+        allow_pour_stop=bool(config.get("stop", {}).get("allow_pour_stop", True)),
+        tissue_requires_seat=bool(config.get("session", {}).get("tissue_requires_seat", False)),
         pour_requires_confirmation=bool(
             settings.get("pour_requires_confirmation", True)
             or config.get("session", {}).get("confirm_general_commands", False)
@@ -732,8 +736,8 @@ def _format_pcm16_saturation(saturation_samples: int, total_samples: int) -> str
     return f"{saturation_samples}/{total_samples} ({percentage:.3f}%)"
 
 
-def _start_stop_control_listener(*, allow_pipe: bool = False) -> queue.Queue[str] | None:
-    if not allow_pipe and not sys.stdin.isatty():
+def _start_stop_control_listener() -> queue.Queue[str] | None:
+    if not sys.stdin.isatty():
         return None
     commands: queue.Queue[str] = queue.Queue()
 
@@ -1614,10 +1618,8 @@ class VoiceApplication:
         trace_short_dialogue: bool = False,
         mock_test: str | None = None,
         command_test: bool = False,
-        stdin_control: bool = False,
     ) -> None:
         self.command_test = command_test
-        self.stdin_control = stdin_control
         if command_test:
             if enable_tts or enable_stop_detector or mock_workflow or mock_test is not None:
                 raise ValueError("--command-test는 음성 안내, 정지 감지, 모의 작업과 함께 사용할 수 없습니다.")
@@ -1638,6 +1640,7 @@ class VoiceApplication:
                 raise ValueError("--mock-test requires mock workflow and experimental Korean STOP")
             operation = PRESETS[mock_test][0]
         self.mock_test = mock_test
+        self.allow_pour_stop = bool(config.get("stop", {}).get("allow_pour_stop", True))
         self._stop_only_test = mock_test in {"pour-stop", "tts-stop", "quiet-stop", "latched"}
         no_test_api = self._stop_only_test or mock_test == "short-reply"
         if no_test_api:
@@ -1687,7 +1690,13 @@ class VoiceApplication:
             float(config["buffer"]["seconds"]),
         )
 
-        wake_settings = config["wake"]["english"]
+        wake_config = config["wake"]
+        self.korean_wake = wake_config.get("run_language") == "ko"
+        wake_settings = dict(wake_config["english"])
+        if self.korean_wake:
+            wake_settings.update(model_path=wake_config["model_path"], phrase=wake_config["phrase"],
+                                 grammar_with_unk=None, detection_mode="stable_or_final")
+        self.wake_settings = wake_settings
         self.debug = debug
         stt_settings = config["stt"]
         self.prompt_enabled = (
@@ -1701,8 +1710,8 @@ class VoiceApplication:
         self.kws_pre_roll_samples = (
             self.sample_rate * int(wake_settings["pre_roll_ms"]) // 1000
         )
-        if self.kws_detection_mode != "stable":
-            raise ValueError("통합 run 모드는 stable KWS만 지원합니다.")
+        if self.kws_detection_mode not in {"stable", "stable_or_final"}:
+            raise ValueError("통합 run 모드는 stable 또는 stable_or_final KWS가 필요합니다.")
         if self.kws_match_mode != "prefix":
             raise ValueError("통합 run 모드는 prefix KWS만 지원합니다.")
         if self.kws_stability_ms <= 0 or self.kws_pre_roll_samples < 0:
@@ -1715,7 +1724,7 @@ class VoiceApplication:
                 wake_settings["model_path"],
                 sample_rate=self.sample_rate,
                 wake_phrase=str(wake_settings["phrase"]),
-                grammar=list(wake_settings["grammar_with_unk"]),
+                grammar=wake_settings["grammar_with_unk"],
             )
             if self.debug:
                 self.wake.enable_word_confidence()
@@ -2223,8 +2232,7 @@ class VoiceApplication:
             f"[STOP EVENT] type={event.event_type.value} "
             f"matched={event.matched_phrase!r} "
             f"operation={event.operation_context} "
-            f"source={event.source}",
-            flush=True,
+            f"source={event.source}"
         )
         if self._debug_enabled():
             print(f"[STOP EVENT] recognized_text={event.recognized_text!r}")
@@ -2395,10 +2403,13 @@ class VoiceApplication:
                 self._debug_enabled(),
                 self._stop_previous_text,
             )
-            if update.event is not None:
+            if update.event is not None and self._allows_stop_event(update.event):
                 self._handle_stop_event(update.event)
                 return True
         return False
+
+    def _allows_stop_event(self, event: StopEvent) -> bool:
+        return event.event_type != StopEventType.STOP_POUR or getattr(self, "allow_pour_stop", True)
 
     def _poll_korean_stop(self) -> bool:
         pipeline = getattr(self, "_korean_stop", None)
@@ -2407,7 +2418,7 @@ class VoiceApplication:
         router = getattr(self, "tts", None)
         playback_active = router is not None and router.blocked(time.monotonic())
         event = pipeline.poll(self.stop_operation, playback_active=playback_active)
-        if event is None:
+        if event is None or not self._allows_stop_event(event):
             return False
         self._handle_stop_event(event)
         return True
@@ -2545,23 +2556,8 @@ class VoiceApplication:
             except queue.Empty:
                 return False
             workflow = getattr(self, "mock_workflow", None)
-            stripped_command = command.strip()
-            action = stripped_command.casefold()
+            action = command.strip().casefold()
             mode = getattr(self, "mock_test", None)
-            if action.startswith("say "):
-                spoken_text = stripped_command[4:].strip()
-                if spoken_text and not self.stop_latched:
-                    self._speak(
-                        Speech("ros_announce", spoken_text),
-                        "ROS_ANNOUNCE",
-                    )
-                continue
-            if action.startswith("op_state "):
-                target = action.removeprefix("op_state ").strip().upper()
-                if target in {OperationState.IDLE.value, OperationState.MOVING.value, OperationState.POURING.value}:
-                    if not self.stop_latched and target != self.stop_operation:
-                        self.stop_operation = target
-                continue
             if workflow is None and action.startswith("announce "):
                 if not self.announce_meal_result(action.removeprefix("announce ")):
                     print("[TTS] 안내를 재생할 수 없습니다. 결과 이름과 TTS 대기 상태를 확인해 주세요.")
@@ -2831,14 +2827,22 @@ class VoiceApplication:
         pending = self.machine.pending_dialogue
         analysis = None
         source = "local_clarification"
-        if is_repeated_transcript(command_text):
+        pour_stop_text = "".join(normalize_stop_text(command_text).split())
+        disabled_pour_stop = not getattr(self, "allow_pour_stop", True) and pour_stop_text in {
+            "그만따라", "그만따라줘", "그만따라주세요", "물그만따라", "물그만따라줘", "물그만따라주세요",
+            "물따르지마", "물따르지마세요",
+        }
+        if disabled_pour_stop or is_repeated_transcript(command_text):
             source = "local_transcript_guard"
             analysis = IntentAnalysis(
                 intent=Intent.NO_COMMAND, people_count=None, target_seats=[], beverage=None,
                 target_ratio=None, pour_mode=None, confirmation=None, ambiguous=False,
                 multiple_intents=False, negated=False, unsupported_parameter=False,
             )
-            print("[STT GUARD] Repeated transcript ignored; API request skipped.")
+            if disabled_pour_stop:
+                print("[STT GUARD] 따르기 중지 표현을 무시했습니다. 전체 정지는 ‘정지’입니다.")
+            else:
+                print("[STT GUARD] Repeated transcript ignored; API request skipped.")
         elif (getattr(self, "_korean_stop", None) is not None
               and is_exact_korean_stop(command_text)):
             source = "local_stop_transcript"
@@ -2867,6 +2871,10 @@ class VoiceApplication:
         if getattr(self, "skip_redundant_confirmation", False):
             command_text = normalize_seat_phrase(command_text)
         context = f"operation={self.stop_operation}"
+        if not getattr(self, "allow_pour_stop", True):
+            context += "; 따르기만 중지하는 표현은 현재 지원하지 않으므로 NO_COMMAND로 분류한다."
+        if getattr(self.command_validator, "allow_default_pour", False):
+            context += "; 수위 표현 없는 물 요청은 WATER로 해석하고 수위·방식은 null, 모호하지 않음으로 둔다."
         if pending is not None:
             context += f"; pending_intent={pending.command.intent.value}; question={pending.question.value}"
         try:
@@ -3182,7 +3190,9 @@ class VoiceApplication:
             self._finish_dialogue(command, Notice.CONFIRMATION_DENIED)
             return None
 
-        if correction is not None:
+        if pending.question == Notice.ASK_OBJECT and command.intent == Intent.UNKNOWN:
+            updated = exact_clarification(pending, text)
+        elif correction is not None:
             updated = command_analysis(command).model_copy(
                 update={"object_id": correction, "use_selected_object": False},
             )
@@ -3430,7 +3440,12 @@ class VoiceApplication:
             self._handle_stop_event(stop_event)
             return
 
-        skip_confirmation = False
+        confirmed_tissue_seat = (
+            command.intent == Intent.FETCH_TISSUE
+            and len(command.target_seats) == 1
+            and getattr(self.command_validator, "tissue_requires_seat", False)
+        )
+        skip_confirmation = confirmed_tissue_seat
         if (getattr(self, "skip_redundant_confirmation", False)
                 and command.source != "whisper_llm_candidate"):
             exact_reply = None
@@ -3546,37 +3561,9 @@ class VoiceApplication:
         self.machine.continuous_deadline = None
         self._print_idle()
 
-    def _respond_to_wake_immediately(self, wake_phrase: str) -> bool:
-        if not getattr(self, "stdin_control", False) or getattr(self, "tts", None) is None:
-            return False
-        if self.machine.state == VoiceState.IDLE:
-            session_id = self.machine.begin_capture()
-        elif self.machine.state == VoiceState.CAPTURING and self.machine.session_id is not None:
-            session_id = self.machine.session_id
-        else:
-            return False
-        self.machine.begin_transcription(session_id)
-        decision = self.machine.complete_transcription(
-            session_id,
-            "자비스",
-            wake_detected=True,
-            parse_command=False,
-        )
-        self._log_transitions()
-        if decision.status != TranscriptionStatus.WAITING_COMMAND or self.machine.state != VoiceState.WAITING_COMMAND:
-            return False
-        print(f"[KWS] {wake_phrase} detected")
-        print("[WAITING_COMMAND] 네, 말씀하세요.")
-        self._reset_audio_context(reason="wake detected immediate tts")
-        self._speak(
-            Speech("wake"),
-            "WAKE",
-            session_id,
-            wait_seconds=self.machine.follow_up_timeout_seconds,
-        )
-        return True
-
-    def _process_wake_frame(self, frame: np.ndarray, frame_end: int) -> WakeDebugResult:
+    def _process_wake_frame(
+        self, frame: np.ndarray, frame_end: int, *, speech_ended: bool = False,
+    ) -> WakeDebugResult:
         detection = self.wake.process_frame_debug(
             frame,
             detection_mode=self.kws_detection_mode,
@@ -3584,8 +3571,33 @@ class VoiceApplication:
             match_mode=self.kws_match_mode,
             observation_sample=frame_end,
         )
+        if speech_ended and getattr(self, "korean_wake", False) and detection.result_type != "result":
+            final = self.wake.finalize_debug(
+                detection_mode="final", match_mode=self.kws_match_mode, observation_sample=frame_end,
+            )
+            if final.normalized_text:
+                if detection.new_detection:
+                    final = replace(final, new_detection=True,
+                                    candidate_observed_sample=detection.candidate_observed_sample)
+                detection = final
         self._debug_wake_result(detection, frame_end)
         return detection
+
+    def _acknowledge_korean_wake(self, result: WakeDebugResult, endpoint: VADUpdate) -> bool:
+        if (getattr(self, "tts", None) is None or not self.capture_wake_detected
+                or result.result_type not in {"result", "final"}
+                or result.normalized_text != result.wake_phrase
+                or not 0 < endpoint.speech_duration_seconds <= 0.95):
+            return False
+        session_id = self.machine.session_id
+        if session_id is None or not self.machine.begin_transcription(session_id):
+            return False
+        self.machine.complete_transcription(session_id, result.wake_phrase, wake_detected=True)
+        self._log_transitions()
+        print("[WAITING_COMMAND] 네, 말씀하세요.")
+        self._reset_audio_context(reason="local Korean wake")
+        self._speak(Speech("wake"), "WAKE", session_id, wait_seconds=self.machine.follow_up_timeout_seconds)
+        return True
 
     def _handle_stopped_frame(self, frame: np.ndarray, sample_index: int) -> None:
         if sample_index < self.vad.sample_cursor:
@@ -3599,7 +3611,7 @@ class VoiceApplication:
         speech_ended = any(update.speech_ended is not None for update in vad_updates)
         speech_active = self.vad.active_start_sample is not None
         if not self._voice_release_pending:
-            detection = self._process_wake_frame(frame, sample_index + frame.shape[0])
+            detection = self._process_wake_frame(frame, sample_index + frame.shape[0], speech_ended=speech_ended)
             if detection.new_detection:
                 self._voice_release_pending = speech_active or speech_ended
                 if self._voice_release_pending:
@@ -3690,11 +3702,12 @@ class VoiceApplication:
         was_idle = self.machine.state == VoiceState.IDLE
         command_test = getattr(self, "command_test", False)
         idle_commands = getattr(self, "idle_commands", False)
+        wake_result = None
+        wake_endpoint = next((update for update in vad_updates if update.speech_ended is not None), None)
         if was_idle and not command_test:
-            detection = self._process_wake_frame(frame, frame_end)
+            detection = self._process_wake_frame(frame, frame_end, speech_ended=wake_endpoint is not None)
+            wake_result = detection
             if detection.new_detection:
-                if self._respond_to_wake_immediately(detection.wake_phrase):
-                    return
                 print(f"[KWS] {detection.wake_phrase} detected")
                 candidate_sample = (
                     detection.candidate_observed_sample
@@ -3759,11 +3772,18 @@ class VoiceApplication:
             self.machine.state in {VoiceState.WAITING_COMMAND, VoiceState.CAPTURING}
             and self.machine.waiting_deadline is not None
         )
-        if (watching_idle_capture or watching_first_reply) and not self.capture_wake_detected:
-            detection = self._process_wake_frame(frame, frame_end)
+        korean_initial_capture = (
+            getattr(self, "korean_wake", False) and not was_idle
+            and self.machine.state == VoiceState.CAPTURING
+            and self.machine.pending_dialogue is None and self.machine.waiting_deadline is None
+        )
+        if ((watching_idle_capture or watching_first_reply) and not self.capture_wake_detected) or korean_initial_capture:
+            detection = self._process_wake_frame(
+                frame, frame_end, speech_ended=korean_initial_capture and wake_endpoint is not None,
+            )
+            if korean_initial_capture:
+                wake_result = detection
             if detection.new_detection:
-                if watching_idle_capture and self._respond_to_wake_immediately(detection.wake_phrase):
-                    return
                 if self.machine.state == VoiceState.CAPTURING:
                     self.capture_wake_detected = True
                     if watching_idle_capture:
@@ -3797,6 +3817,10 @@ class VoiceApplication:
                         f"{update.speech_ended.end_sample}; "
                         f"reason={update.decision_reason}"
                     )
+
+        if (getattr(self, "korean_wake", False) and wake_result is not None and wake_endpoint is not None
+                and self._acknowledge_korean_wake(wake_result, wake_endpoint)):
+            return
 
         if self.machine.state == VoiceState.CAPTURING:
             self._append_capture_frame(frame, frame_start, frame_end)
@@ -4066,9 +4090,9 @@ class VoiceApplication:
         if not self.command_test:
             print(
                 "[SYSTEM] Vosk initialized "
-                f"(model={self.config['wake']['english']['model_path']})"
+                f"(model={self.wake_settings['model_path']})"
             )
-            print(f"[SYSTEM] 호출어: {self.config['wake']['english']['phrase']} ({self.config['wake']['phrase']})")
+            print(f"[SYSTEM] 호출어: {self.wake_settings['phrase']}")
         if self.tts is not None:
             print(f"[TTS GUARD] tail_ms={self.tts.tail * 1000:g}")
             print("[TTS] 안내 활성화. 모든 작업 및 정지 해제 안내는 모의 음성 대화용입니다.")
@@ -4097,7 +4121,7 @@ class VoiceApplication:
                 + (", ".join(self.stop_detector.unsupported_phrases) or "<none>")
             )
         if self._debug_enabled() and not self.command_test:
-            wake_settings = self.config["wake"]["english"]
+            wake_settings = self.wake_settings
             print(
                 f"[DEBUG] KWS phrase={wake_settings['phrase']!r} "
                 f"grammar={wake_settings['grammar_with_unk']!r} "
@@ -4124,8 +4148,8 @@ class VoiceApplication:
                     "candidate_to_event excludes speech-end latency"
                 )
         stop_commands = (
-            _start_stop_control_listener(allow_pipe=self.stdin_control)
-            if not self.command_test and (self.stop_detector is not None or self.llm_enabled or self.stdin_control)
+            _start_stop_control_listener()
+            if not self.command_test and (self.stop_detector is not None or self.llm_enabled)
             else None
         )
         if self.mock_workflow is not None:
@@ -4607,7 +4631,6 @@ def build_parser() -> argparse.ArgumentParser:
                      help="인원/좌석 단일 정확 응답을 로컬로 처리")
     run.add_argument("--mock-test", choices=PRESETS, help="독립 가상 시험")
     run.add_argument("--command-test", action="store_true", help="호출어 없이 일반 명령 전사와 분류만 시험")
-    run.add_argument("--stdin-control", action="store_true", help="파이프 stdin으로 say/stop 제어 명령 수신")
     run.add_argument("--mock-workflow", action="store_true",
                      help="검증된 후보를 가상 작업으로 실행, complete/fail로 종료")
     run.add_argument(
@@ -4749,7 +4772,6 @@ def main(argv: list[str] | None = None) -> int:
                 trace_short_dialogue=args.trace_short_dialogue,
                 mock_test=args.mock_test,
                 command_test=args.command_test,
-                stdin_control=args.stdin_control,
                 enable_llm=args.enable_llm,
                 enable_tts=args.enable_tts,
                 tts_device=int(args.tts_device) if (args.tts_device or "").isdecimal() else args.tts_device,

@@ -247,7 +247,7 @@ class WakeWordDetector:
         now: float,
         observation_sample: int | None,
     ) -> dict[str, Any]:
-        if detection_mode not in {"partial", "stable", "final"}:
+        if detection_mode not in {"partial", "stable", "stable_or_final", "final"}:
             raise ValueError(f"지원하지 않는 호출어 감지 방식입니다: {detection_mode}")
         if stability_ms <= 0:
             raise ValueError("안정화 시간은 0보다 커야 합니다.")
@@ -282,7 +282,7 @@ class WakeWordDetector:
                 0.0, (now - self._candidate_started_at) * 1000.0
             )
             preserve_candidate = (
-                detection_mode == "stable" and result_type in {"result", "final"}
+                detection_mode in {"stable", "stable_or_final"} and result_type in {"result", "final"}
             )
             if preserve_candidate:
                 candidate_rejection_reason = (
@@ -303,7 +303,9 @@ class WakeWordDetector:
 
         if detection_mode == "partial":
             eligible = matched
-        elif detection_mode == "stable":
+        elif detection_mode == "stable_or_final" and result_type in {"result", "final"}:
+            eligible = matched
+        elif detection_mode in {"stable", "stable_or_final"}:
             eligible = (
                 matched
                 and result_type == "partial"
@@ -380,6 +382,7 @@ class WakeWordDetector:
         stability_ms: int = 300,
         match_mode: str = "contains",
         now: float | None = None,
+        observation_sample: int | None = None,
     ) -> WakeDebugResult:
         """Read Vosk's final pending text when the diagnostic session ends."""
         recognized_text, word_confidences = self._parse_result(
@@ -393,7 +396,7 @@ class WakeWordDetector:
             stability_ms,
             match_mode,
             time.monotonic() if now is None else now,
-            None,
+            observation_sample,
         )
         return self._debug_result(
             "final",

@@ -54,8 +54,6 @@ class LocalWhisperProcess:
 
 def serve(model_path):
     model = load_model(model_path)
-    # Warm up CTranslate2 kernels before signaling readiness so the first emergency STOP is fast.
-    transcribe(model, SimpleNamespace(pcm=bytes(16000)))
     print("ready", flush=True)
     while header := sys.stdin.buffer.read(4):
         size, = struct.unpack("<I", header)

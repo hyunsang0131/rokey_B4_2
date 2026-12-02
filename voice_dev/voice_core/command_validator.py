@@ -16,6 +16,7 @@ from voice_core.command_schema import (
     ValidationStatus,
     target_percent,
 )
+from voice_core.dialogue import DELIVERY_OBJECT_QUESTION, TISSUE_SEAT_QUESTION, WATER_SEAT_QUESTION, is_unspecified_delivery
 from voice_core.meal_vocabulary import UNSUPPORTED_JUICE
 from voice_core.speaker_resolver import (
     SpeakerObservation,
@@ -31,6 +32,7 @@ _NEW_TASKS = _OBJECT_TASKS | _POSITION_TASKS | {Intent.FETCH_TISSUE}
 
 _SUPPORTED_SEATS = {1, 2, 3, 4}
 _MEAL_SEATS = {1, 2}
+_TABLE_SETUP_SEATS = {1, 2, 3}
 _NEGATED_POUR_STOP = re.compile(
     r"^물(?:은|는|을|를)?\s+따르지\s*마(?:요|세요)?[.!?。！？]*$"
 )
@@ -43,9 +45,15 @@ class CommandValidator:
         self,
         *,
         pour_requires_confirmation: bool = True,
+        allow_default_pour: bool = False,
+        allow_pour_stop: bool = True,
+        tissue_requires_seat: bool = False,
         speaker_resolver: SpeakerResolver | None = None,
     ) -> None:
         self.pour_requires_confirmation = pour_requires_confirmation
+        self.allow_default_pour = allow_default_pour
+        self.allow_pour_stop = allow_pour_stop
+        self.tissue_requires_seat = tissue_requires_seat
         self.speaker_resolver = speaker_resolver or SpeakerResolver()
 
     def _command(
@@ -204,7 +212,7 @@ class CommandValidator:
             )
 
         if analysis.negated:
-            if self._is_negated_pour_stop(
+            if self.allow_pour_stop and self._is_negated_pour_stop(
                 analysis,
                 raw_text=raw_text,
                 state_text=state_text,
@@ -226,7 +234,7 @@ class CommandValidator:
                 reason="부정 표현이 포함되어 실행 후보에서 제외했습니다.",
             )
 
-        if analysis.intent == Intent.UNKNOWN:
+        if analysis.intent == Intent.UNKNOWN and not is_unspecified_delivery(raw_text):
             if analysis.ambiguous:
                 return self._clarify_ambiguous(
                     analysis,
@@ -258,6 +266,11 @@ class CommandValidator:
                 status=ValidationStatus.READY,
             )
         if analysis.intent == Intent.STOP_POUR:
+            if not self.allow_pour_stop:
+                return self._reject(
+                    analysis, raw_text=raw_text, session_id=session_id, source=source,
+                    reason="따르기만 중지하는 음성 명령은 지원하지 않습니다. 전체 정지는 ‘정지’라고 말씀해 주세요.",
+                )
             if state_text != OperationState.POURING.value:
                 return self._reject(
                     analysis,
@@ -396,6 +409,11 @@ class CommandValidator:
                 code={"MOVING": "BUSY", "POURING": "BUSY", "STOPPED": "STOPPED"}.get(state_text),
             )
 
+        if analysis.intent == Intent.UNKNOWN:
+            return self._clarify(
+                analysis, raw_text=raw_text, session_id=session_id, source=source,
+                missing_fields=("object_id",), question=DELIVERY_OBJECT_QUESTION,
+            )
         if analysis.intent in _NEW_TASKS:
             return self._validate_new_task(analysis, raw_text=raw_text, session_id=session_id,
                                            source=source, object_selection=object_selection)
@@ -453,22 +471,34 @@ class CommandValidator:
     def _validate_new_task(self, analysis, *, raw_text, session_id, source, object_selection):
         fields = dict(raw_text=raw_text, session_id=session_id, source=source)
         intent = analysis.intent
+        tissue_with_seat = intent == Intent.FETCH_TISSUE and self.tissue_requires_seat
         if (any(v is not None for v in (analysis.people_count, analysis.beverage,
                                         analysis.target_ratio, analysis.pour_mode, analysis.confirmation))
                 or (intent not in _OBJECT_TASKS and (analysis.object_id is not None or analysis.use_selected_object))
-                or (intent not in _POSITION_TASKS and (analysis.target_seats or analysis.target_region))
+                or (intent not in _POSITION_TASKS and analysis.target_region is not None)
+                or (intent not in _POSITION_TASKS and not tissue_with_seat and analysis.target_seats)
                 or (analysis.use_selected_object and (intent != Intent.MOVE_OBJECT or analysis.object_id is not None))):
             return self._reject(analysis, **fields, reason="작업에 맞지 않거나 충돌하는 매개변수입니다.")
+        if tissue_with_seat:
+            if len(analysis.target_seats) > 1:
+                return self._reject(analysis, **fields, reason="한 번에 한 자리만 말씀해 주세요.", code="SINGLE_SEAT")
+            if any(seat not in (1, 2, 3) for seat in analysis.target_seats):
+                return self._reject(analysis, **fields, reason="휴지는 1번부터 3번 자리까지 가져다드릴 수 있어요.",
+                                    code="SEAT_LIMIT")
+            if not analysis.target_seats or analysis.ambiguous:
+                analysis = analysis.model_copy(update={"target_seats": []})
+                return self._clarify(analysis, **fields, missing_fields=("target_seat",),
+                                     question=TISSUE_SEAT_QUESTION)
         selection = object_selection if analysis.use_selected_object else None
         object_id = selection.object_id if selection else analysis.object_id
         if object_id is not None and _OBJECT_ID.fullmatch(object_id) is None:
             return self._clarify(analysis, **fields, missing_fields=("object_id",),
-                                 question="객체 ID를 말씀해 주세요.")
+                                 question=DELIVERY_OBJECT_QUESTION)
         if intent in _OBJECT_TASKS and (object_id is None or analysis.ambiguous):
             if intent == Intent.MOVE_OBJECT and object_id is not None and analysis.ambiguous:
                 analysis = analysis.model_copy(update={"target_seats": [], "target_region": None})
             return self._clarify(analysis, **fields, missing_fields=("object_id",),
-                                 question="어느 물건인가요? 그릇 2번처럼 객체 ID를 말씀해 주세요.")
+                                 question=DELIVERY_OBJECT_QUESTION)
         supported_seats = _MEAL_SEATS if intent == Intent.WIPE_TABLE else _SUPPORTED_SEATS
         if intent in _POSITION_TASKS and (
             len(analysis.target_seats) + bool(analysis.target_region) != 1
@@ -526,22 +556,22 @@ class CommandValidator:
         session_id: str | None,
         source: str,
     ) -> InternalCommand:
-        if analysis.people_count is not None and not 1 <= analysis.people_count <= len(_MEAL_SEATS):
+        if analysis.people_count is not None and not 1 <= analysis.people_count <= len(_TABLE_SETUP_SEATS):
             return self._reject(
                 analysis,
                 raw_text=raw_text,
                 session_id=session_id,
                 source=source,
-                reason="식사는 한 명 또는 두 명까지 준비할 수 있어요.",
+                reason="식사는 한 명부터 세 명까지 준비할 수 있어요.",
                 code="PEOPLE_LIMIT",
             )
-        if any(seat not in _MEAL_SEATS for seat in analysis.target_seats):
+        if any(seat not in _TABLE_SETUP_SEATS for seat in analysis.target_seats):
             return self._reject(
                 analysis,
                 raw_text=raw_text,
                 session_id=session_id,
                 source=source,
-                reason="식사 자리는 1번과 2번을 사용할 수 있어요.",
+                reason="식사 자리는 1번부터 3번까지 사용할 수 있어요.",
                 code="SEAT_LIMIT",
             )
         if len(set(analysis.target_seats)) != len(analysis.target_seats):
@@ -613,6 +643,8 @@ class CommandValidator:
             )
 
         target_seats = tuple(analysis.target_seats)
+        default_pour = self.allow_default_pour and analysis.pour_mode is None and analysis.target_ratio is None
+        pour_seats = {1, 2, 3} if self.allow_default_pour else _MEAL_SEATS
         if len(target_seats) > 1:
             return self._reject(
                 analysis,
@@ -622,13 +654,14 @@ class CommandValidator:
                 reason="한 번의 POUR 명령은 자리 한 곳만 대상으로 합니다.",
                 code="SINGLE_SEAT",
             )
-        if any(seat not in _MEAL_SEATS for seat in target_seats):
+        if any(seat not in pour_seats for seat in target_seats):
             return self._reject(
                 analysis,
                 raw_text=raw_text,
                 session_id=session_id,
                 source=source,
-                reason="물을 따를 수 있는 자리는 1번과 2번이에요.",
+                reason=("물을 따를 수 있는 자리는 1번부터 3번까지예요." if self.allow_default_pour
+                        else "물을 따를 수 있는 자리는 1번과 2번이에요."),
                 code="SEAT_LIMIT",
             )
         if len(set(target_seats)) != len(target_seats):
@@ -640,9 +673,9 @@ class CommandValidator:
                 reason="자리 목록에 중복 번호가 있습니다.",
             )
 
-        if not target_seats:
+        if not target_seats and not default_pour:
             resolution = self.speaker_resolver.resolve(speaker_observation, now=now)
-            if resolution.seat_number in _MEAL_SEATS:
+            if resolution.seat_number in pour_seats:
                 target_seats = (resolution.seat_number,)
 
         missing: list[str] = []
@@ -651,6 +684,10 @@ class CommandValidator:
             missing.append("beverage")
         if not target_seats:
             missing.append("target_seat")
+        if analysis.pour_mode is None and not default_pour:
+            missing.append("pour_mode")
+            if analysis.target_ratio is None:
+                missing.append("target_ratio")
         if analysis.pour_mode == PourMode.TARGET_LEVEL:
             if analysis.target_ratio is None:
                 missing.append("target_ratio")
@@ -687,16 +724,18 @@ class CommandValidator:
             )
 
         if missing:
+            fields = tuple(dict.fromkeys(missing))
+            question = (
+                WATER_SEAT_QUESTION if default_pour and fields == ("target_seat",)
+                else self._pour_clarification_question(fields, target_seats=target_seats)
+            )
             return self._clarify(
                 analysis,
                 raw_text=raw_text,
                 session_id=session_id,
                 source=source,
-                missing_fields=tuple(dict.fromkeys(missing)),
-                question=self._pour_clarification_question(
-                    tuple(dict.fromkeys(missing)),
-                    target_seats=target_seats,
-                ),
+                missing_fields=fields,
+                question=question,
                 safety_block_reason=safety_block_reason,
             )
 
@@ -708,22 +747,22 @@ class CommandValidator:
                 source=source,
             )
 
+        confirm = self.pour_requires_confirmation and not self.allow_default_pour
         status = (
             ValidationStatus.CONFIRM_REQUIRED
-            if self.pour_requires_confirmation
+            if confirm
             else ValidationStatus.READY
         )
         question = None
-        if self.pour_requires_confirmation:
+        if confirm:
             assert analysis.beverage is not None
-            if analysis.target_ratio is not None:
-                ratio_percent = target_percent(analysis.target_ratio)
-                question = (
-                    f"{target_seats[0]}번 자리에 물을 "
-                    f"{ratio_percent}% 수위까지 따를까요?"
-                )
-            else:
-                question = f"{target_seats[0]}번 자리에 물을 따라서 전달할까요?"
+            assert analysis.pour_mode == PourMode.TARGET_LEVEL
+            assert analysis.target_ratio is not None
+            ratio_percent = target_percent(analysis.target_ratio)
+            question = (
+                f"{target_seats[0]}번 자리에 물을 "
+                f"{ratio_percent}% 수위까지 따를까요?"
+            )
         return self._command(
             analysis,
             raw_text=raw_text,
@@ -731,7 +770,7 @@ class CommandValidator:
             source=source,
             status=status,
             target_seats=target_seats,
-            requires_confirmation=self.pour_requires_confirmation,
+            requires_confirmation=confirm,
             clarification_question=question,
         )
 
@@ -745,7 +784,7 @@ class CommandValidator:
         if "beverage" in missing_fields:
             return f"{seat_prefix}물을 따라 드릴까요? 물이라고 말씀해 주세요."
         if "target_seat" in missing_fields:
-            return "몇 번 자리에 전달해 드릴까요?"
+            return f"몇 번 자리에 물을 따라 드릴까요?"
         if "target_ratio" in missing_fields or "pour_mode" in missing_fields:
             return f"{seat_prefix}물을 몇 퍼센트까지 따라 드릴까요?"
         return "따르기 요청을 조금 더 구체적으로 말씀해 주세요."

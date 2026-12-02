@@ -47,6 +47,8 @@ def _validate(analysis, *, raw_text="요청 문장", **kwargs):
     [
         (_analysis(Intent.SET_TABLE, people_count=1), 1, (1,)),
         (_analysis(Intent.SET_TABLE, people_count=2), 2, (1, 2)),
+        (_analysis(Intent.SET_TABLE, people_count=3), 3, (1, 2, 3)),
+        (_analysis(Intent.SET_TABLE, target_seats=[3]), None, (3,)),
         (_analysis(Intent.SET_TABLE, target_seats=[1, 2]), None, (1, 2)),
     ],
 )
@@ -66,9 +68,9 @@ def test_set_table_accepts_supported_people_or_explicit_seats(
     ("overrides", "status"),
     [
         ({}, ValidationStatus.CLARIFY),
-        ({"people_count": 3}, ValidationStatus.REJECT),
+        ({"people_count": 4}, ValidationStatus.REJECT),
         ({"people_count": 5}, ValidationStatus.REJECT),
-        ({"target_seats": [3]}, ValidationStatus.REJECT),
+        ({"target_seats": [4]}, ValidationStatus.REJECT),
         ({"target_seats": [7]}, ValidationStatus.REJECT),
         ({"target_seats": [1, 1]}, ValidationStatus.REJECT),
         (
@@ -233,7 +235,7 @@ def test_missing_seat_asks_which_seat_before_any_inference():
     )
 
     assert command.validation_status == ValidationStatus.CLARIFY
-    assert command.clarification_question == "몇 번 자리에 전달해 드릴까요?"
+    assert command.clarification_question == "몇 번 자리에 물을 따라 드릴까요?"
 
 
 def test_invalid_ratio_is_rejected_even_when_analysis_is_ambiguous():
@@ -535,3 +537,45 @@ def test_pour_rejects_unsupported_juice_even_when_model_returns_water(text):
                                   target_ratio=.5, pour_mode=PourMode.TARGET_LEVEL),
                         raw_text=text)
     assert command.validation_status == ValidationStatus.REJECT
+
+
+def test_default_water_delivery_rejects_fourth_seat():
+    result = CommandValidator(allow_default_pour=True).validate(
+        _analysis(Intent.POUR, beverage=Beverage.WATER, target_seats=[4]), raw_text="4번 자리에 물 따라줘",
+    )
+    assert result.validation_status == ValidationStatus.REJECT
+    assert result.rejection_code == "SEAT_LIMIT"
+
+
+def test_operating_stop_policy_disables_only_pour_stop():
+    validator = CommandValidator(allow_pour_stop=False)
+    for intent, text, fields in [
+        (Intent.STOP_POUR, "그만 따라", {}),
+        (Intent.POUR, "물 따르지 마", {"beverage": Beverage.WATER, "negated": True}),
+    ]:
+        result = validator.validate(_analysis(intent, **fields), raw_text=text,
+                                    operation_state=OperationState.POURING)
+        assert result.validation_status == ValidationStatus.REJECT
+    result = validator.validate(_analysis(Intent.STOP), raw_text="정지",
+                                operation_state=OperationState.POURING)
+    assert result.validation_status == ValidationStatus.READY
+
+
+def test_tissue_delivery_rejects_invalid_seat():
+    for seats in ([4], [1, 2]):
+        result = CommandValidator(tissue_requires_seat=True).validate(
+            _analysis(Intent.FETCH_TISSUE, target_seats=seats), raw_text="휴지 가져와",
+        )
+        assert result.validation_status == ValidationStatus.REJECT
+
+
+def test_delivery_profile_checks_explicit_pour_level_without_a_second_confirmation():
+    validator = CommandValidator(allow_default_pour=True, pour_requires_confirmation=True)
+    request = _analysis(Intent.POUR, beverage=Beverage.WATER, target_seats=[2],
+                        target_ratio=0.5, pour_mode=PourMode.TARGET_LEVEL)
+    result = validator.validate(request, raw_text="2번 자리로 물 반만 따라줘")
+    assert result.validation_status == ValidationStatus.READY
+    assert result.requires_confirmation is False
+    assert result.target_ratio == 0.5
+    invalid = request.model_copy(update={"target_ratio": 1.5})
+    assert validator.validate(invalid, raw_text="2번 자리로 물 150% 따라줘").validation_status == ValidationStatus.REJECT

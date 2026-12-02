@@ -14,7 +14,7 @@ from whisper_stop_test import Utterance, Word
 def pipeline(monkeypatch):
     class Segmenter:
         def __init__(self, config, tail):
-            assert tail == 40
+            assert tail == 150
             self.pipeline = SimpleNamespace(sample_cursor=0, pre_roll_samples=8000)
 
         def reset(self, sample):

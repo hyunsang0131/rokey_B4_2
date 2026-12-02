@@ -1,7 +1,7 @@
 # C270 KWS and STOP replay fixture
 
-The original WAVs are local recordings. Place your local copy of
-`mic.wav` in this directory before running the replay commands. The speaker reported roughly five
+These files copy the user-provided recording from
+`/tmp/rokey-kws.WM0zq0/input`. The speaker reported roughly five
 `Hello Rocky` utterances and zero spoken STOP commands. The KWS utterance
 boundaries have no manual labels. The STOP label covers the common
 20.74 seconds of both files. The microphone file has an additional 20 ms.

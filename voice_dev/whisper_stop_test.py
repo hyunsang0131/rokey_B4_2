@@ -140,7 +140,7 @@ class Segmenter:
         silence = tail + settings["padding_ms"]
         vad = SileroVAD(
             settings["model_path"], threshold=settings["threshold"],
-            silence_duration_ms=silence, minimum_speech_ms=min(settings["minimum_speech_ms"], 160),
+            silence_duration_ms=silence, minimum_speech_ms=settings["minimum_speech_ms"],
             padding_ms=settings["padding_ms"],
             maximum_speech_seconds=settings["maximum_command_seconds"],
         )

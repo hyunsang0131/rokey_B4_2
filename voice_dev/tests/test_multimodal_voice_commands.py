@@ -19,7 +19,7 @@ from voice_core.tts_router import Completion, Cue, Speech, speech_for
 @pytest.mark.parametrize(("text", "status", "seats", "region"), [
     ("1명준비해줘", ValidationStatus.READY, (1,), None),
     ("2명 준비해 줘", ValidationStatus.READY, (1, 2), None),
-    ("3명 준비해 줘", ValidationStatus.REJECT, (), None),
+    ("3명 준비해 줘", ValidationStatus.READY, (1, 2, 3), None),
     ("식탁 왼쪽 얼룩 닦아 줘", ValidationStatus.READY, (), TableRegion.LEFT),
     ("식탁 오른쪽 얼룩 닦아 줘", ValidationStatus.READY, (), TableRegion.RIGHT),
     ("식탁 중앙 얼룩 닦아 줘", ValidationStatus.READY, (), TableRegion.CENTER),

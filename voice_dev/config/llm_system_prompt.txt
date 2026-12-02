@@ -13,9 +13,10 @@ source, timestamp, validation_status, missing_fields, 확인 질문 등 애플�
    조금만, 적당히, 가득, 한 모금, 100mL, 반 컵 더는 target_ratio로 바꾸지 않습니다.
 4. 지원 음료는 물=WATER입니다.
    그 외 음료는 beverage=null, unsupported_parameter=true로 표시합니다.
-5. 수위가 정해진 요청은 pour_mode=TARGET_LEVEL입니다. 따르기 요청에 수위가 없거나
-   "조금만", "적당히"처럼 모호한 양만 있으면 UNTIL_STOP으로 추측하지 않습니다.
-   target_ratio와 pour_mode를 null로 두고 ambiguous=true로 표시합니다. 사용자가
+5. 수위가 정해진 요청은 pour_mode=TARGET_LEVEL입니다. 수위가 없는 일반 물 요청이나
+   "조금만", "적당히"처럼 모호한 양을 UNTIL_STOP으로 추측하지 않습니다. target_ratio와
+   pour_mode는 null입니다. 실행 문맥에서 기본 물 전달을 허용하면 수위 표현이 없는
+   명확한 물 요청은 ambiguous=false로 표시합니다. 모호한 양은 ambiguous=true입니다. 사용자가
    "그만하라고 할 때까지"처럼 중단 시점을 명시한 경우에만 UNTIL_STOP으로 분류합니다.
    UNTIL_STOP은 애플리케이션에 독립적인 안전 종료 인터페이스가 없으면 실행할 수 없습니다.
 6. 식탁 준비는 SET_TABLE, 전체 식탁 정리는 CLEAR_TABLE입니다. 개별 자리 정리를

@@ -43,7 +43,7 @@ class PendingDialogue:
 _REPLY_TRANSCRIPTION_PROMPTS = {
     Notice.ASK_PEOPLE_OR_SEATS: (
         "식사 준비 인원이나 자리 번호에 대한 짧은 한국어 답변. "
-        "한 명, 두 명. 1번 자리, 2번 자리."
+        "한 명, 두 명, 세 명. 1번 자리, 2번 자리, 3번 자리."
     ),
     Notice.ASK_OBJECT: "물건 이름과 번호에 대한 답변. " + ", ".join(
         example for name in OBJECT_NAMES.values() for example in (f"1번 {name}", f"2번 {name}")
@@ -52,7 +52,7 @@ _REPLY_TRANSCRIPTION_PROMPTS = {
         "식탁 위치에 대한 짧은 한국어 답변. 왼쪽, 오른쪽, 중앙, 가운데. "
         "1번 자리, 2번 자리, 3번 자리, 4번 자리."
     ),
-    Notice.ASK_SEAT: "물을 전달받을 자리 번호에 대한 답변. 1번 자리, 2번 자리.",
+    Notice.ASK_SEAT: "전달받을 자리. 1번, 2번, 3번 또는 첫 번째, 두 번째, 세 번째.",
 }
 
 _CONFIRMATION_TRANSCRIPTION_PROMPT = (
@@ -70,6 +70,8 @@ _REPLY_FIELDS = {
 
 
 def reply_transcription_prompt(pending: PendingDialogue) -> str | None:
+    if pending.question == Notice.ASK_OBJECT and pending.command.intent == Intent.UNKNOWN:
+        return "가져다 줄 물건에 대한 답변. 물, 물이요, 휴지, 휴지요, 티슈."
     if pending.command.validation_status == ValidationStatus.CONFIRM_REQUIRED:
         if pending.question == Notice.CONFIRM_MEAL_COMPLETE:
             return _CONFIRMATION_TRANSCRIPTION_PROMPT + " 다 먹었어, 아직 안 먹었어."
@@ -214,6 +216,9 @@ def merge_reply(pending: PendingDialogue, reply: IntentAnalysis, text: str = "")
 
 
 MEAL_COUNT_QUESTION = "몇 명 준비할까요?"
+WATER_SEAT_QUESTION = "몇 번 자리에 드릴까요?"
+TISSUE_SEAT_QUESTION = "몇 번 자리에 가져다 드릴까요?"
+DELIVERY_OBJECT_QUESTION = "어떤 물건을 가져다 드릴까요?"
 
 _LEVEL = r"(?:절반|반절|반)(?:만)?|[0-9]{1,3}\s*(?:%|퍼센트)(?:만)?"
 
@@ -267,14 +272,22 @@ _WIPE_REQUEST = re.compile(
 )
 _TISSUE_REQUEST = re.compile(
     r"(?:휴[지찌]|티슈)(?:를)?\s*(?:좀\s*)?"
-    r"(?:가져와(?:\s*(?:줘|주세요))?|가져다\s*(?:줘|주세요)|갖다\s*줘)",
+    r"(?:가져와(?:\s*(?:줘|주세요))?|가져다\s*(?:줘|주세요)|갖다\s*줘|줘요?|주세요|줄래요?)",
+)
+_WATER_REQUEST = re.compile(
+    r"물(?:을|\s*한\s*잔)?\s*(?:좀\s*)?(?:줘요?|주세요|줄래요?|부탁해요?)"
+)
+_DELIVERY_ORDINALS = {"첫": 1, "두": 2, "세": 3}
+_DELIVERY_SEAT_REPLY = re.compile(
+    r"(?:([일이삼한두세1-4])\s*번|([첫두세])\s*번\s*째)(?:\s*자리)?(?:\s*(?:이?요|앞(?:에|으로)?|에|으로|로))?"
+    r"(?:\s*(?:가져다|갖다|갔다|전달해)\s*(?:줘요?|주세요))?"
 )
 _POUR_REQUEST = re.compile(
-    rf"(?:([1-4])\s*번\s*[자짜]리에\s*)?물(?:컵)?을?\s*(?:좀\s*)?(?:({_LEVEL})\s*)?(?:따라|전달해)\s*(?:줘|주세요)",
+    rf"(?:([1-4])\s*번\s*[자짜]리에\s*)?물을?\s*(?:좀\s*)?(?:({_LEVEL})\s*)?따라\s*(?:줘요?|주세요|줄래요?)",
 )
 _MEAL_COUNT_REPLY = re.compile(r"([한두세네일이삼사1-4])\s*명(?:분)?(?:\s*준비해\s*(?:줘|주세요))?")
 _SEAT_REPLY = re.compile(r"([1-4])\s*번(?:\s*자리)?")
-_POUR_SEAT_REPLY = re.compile(r"([1-4])\s*번\s*자리에\s*(?:(?:물을?\s*)?(?:따라|전달해)\s*(?:줘|주세요)|따라서|전달)")
+_POUR_SEAT_REPLY = re.compile(r"([1-4])\s*번\s*자리에\s*(?:(?:물을?\s*)?따라\s*(?:줘|주세요)|따라서)")
 _POUR_SEAT_AND_LEVEL_REPLY = re.compile(
     rf"([1-4])\s*번\s*자리에\s*(?:물을?\s*)?({_LEVEL})\s*(?:따라|달아)\s*(?:줘|주세요)",
 )
@@ -320,6 +333,13 @@ def _object_task(object_id: str, remainder: str) -> IntentAnalysis | None:
     return None
 
 
+def is_unspecified_delivery(text: str) -> bool:
+    return re.fullmatch(
+        r"(?:좀\s*)?(?:가져와(?:\s*(?:줘요?|주세요))?|(?:가져다|갖다)\s*(?:줘요?|주세요|주실래요))",
+        normalize_stop_text(text),
+    ) is not None
+
+
 def exact_task_request(text: str) -> IntentAnalysis | None:
     """Resolve common complete wordings using only values present in speech."""
     text = normalize_seat_phrase(text.strip().removesuffix("."))
@@ -337,8 +357,12 @@ def exact_task_request(text: str) -> IntentAnalysis | None:
             Intent.WIPE_TABLE, seat=int(match["seat"]) if match["seat"] else None,
             region=_REGIONS.get(match["region"]),
         )
+    if is_unspecified_delivery(text):
+        return _analysis(Intent.UNKNOWN)
     if _TISSUE_REQUEST.fullmatch(text):
         return _analysis(Intent.FETCH_TISSUE)
+    if _WATER_REQUEST.fullmatch(text):
+        return _analysis(Intent.POUR, beverage=Beverage.WATER)
     if match := _POUR_REQUEST.fullmatch(text):
         return _analysis(
             Intent.POUR, beverage=Beverage.WATER,
@@ -369,6 +393,12 @@ def _object_reply(command: InternalCommand, text: str) -> IntentAnalysis | None:
 def _seat_reply(command: InternalCommand, text: str) -> IntentAnalysis | None:
     if match := _SEAT_REPLY.fullmatch(text):
         return _analysis(Intent.PROVIDE_INFO, seat=int(match[1]))
+    if command.clarification_question in {WATER_SEAT_QUESTION, TISSUE_SEAT_QUESTION}:
+        if match := _DELIVERY_SEAT_REPLY.fullmatch(text):
+            number, ordinal = match.groups()
+            seat = (_DELIVERY_ORDINALS[ordinal] if ordinal
+                    else int(number) if number.isascii() else _KOREAN_NUMBERS[number])
+            return _analysis(Intent.PROVIDE_INFO, seat=seat)
     if command.intent != Intent.POUR:
         return None
     if match := _POUR_SEAT_REPLY.fullmatch(text):
@@ -394,6 +424,13 @@ def exact_clarification(pending: PendingDialogue, text: str) -> IntentAnalysis |
 
     text = normalize_seat_phrase(text.strip().removesuffix("."))
     if question == Notice.ASK_OBJECT:
+        if command.intent == Intent.UNKNOWN and command.clarification_question == DELIVERY_OBJECT_QUESTION:
+            if text in {"휴지", "휴지요", "휴지예요", "티슈", "티슈요"}:
+                return _analysis(Intent.FETCH_TISSUE)
+            if text in _WATER_REPLIES:
+                return _analysis(Intent.POUR, beverage=Beverage.WATER)
+            item = exact_task_request(text)
+            return item if item is not None and item.intent in {Intent.FETCH_TISSUE, Intent.POUR} else None
         return _object_reply(command, text)
     if question == Notice.ASK_LOCATION:
         if match := _LOCATION_REGION_REPLY.fullmatch(text):
