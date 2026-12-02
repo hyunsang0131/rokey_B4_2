@@ -1041,7 +1041,7 @@ def test_push_that_left_short_gap_is_not_followed_by_pick_12_02(db):
     def refine(d, dets):
         if d['cls'] != 'rice_bowl':
             return d, dets
-        return dict(d, xyz=np.array([float(d['xyz'][0]) - 3.0, float(d['xyz'][1]), 13.0])), dets   # 3 mm 덜 밀림
+        return dict(d, xyz=np.array([float(d['xyz'][0]) - 6.0, float(d['xyz'][1]), 13.0])), dets   # 6 mm 덜 밀림 (틈 약 12 < 15)
     tm = _nested_tm(db, 13.0, refine)
     run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
     assert tm.pushes and not [p for p in tm.picks if p[0] == 'rice_bowl']
@@ -1206,3 +1206,30 @@ def test_clear_first_syncs_shelf_utensils_when_db_not_synced_12_02(db):
     tm2.get_logger = tm.get_logger
     tm2.params['shelf_perception'] = False
     run_plan(tm2, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+
+
+def test_nested_inner_bowl_is_gripped_3mm_inward_and_needs_15mm_12_02(db):
+    """12-02 실물: 민 뒤 밥그릇을 잡다가 국그릇 테두리를 건드림. 벌림은 그대로 두고 잡는 점만 그릇 안쪽으로 3 mm
+    → 바깥 손가락이 덜 나가 필요한 틈 18 → 15 mm. 놓을 때도 쥔 자리 그대로."""
+    tm = _nested_tm(db, 13.0)
+    pl = RobotIO.inside_push_plan(tm, 'rice_bowl', [592.0, 45.0], 'soup_bowl', [580.0, 45.0])
+    assert pl['need'] == pytest.approx(15.0)
+    seen = []
+    tm.pick = lambda item, xyz, z_offset=0.0, **kw: seen.append((item, getattr(tm, 'grip_inward_mm', None))) \
+        or FakeTM.pick(tm, item, xyz, z_offset)
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert seen[0] == ('rice_bowl', 3.0) and tm.grip_inward_mm == 0.0     # 그 집기에서만
+
+
+def test_grasp_pose_inward_shift_moves_grip_point_toward_bowl_centre_12_02():
+    io = RobotIO.__new__(RobotIO)
+    io.layout, io.table_z = CURRENT, CURRENT['table_z_mm']
+    io.item_cfg = lambda c: CURRENT['items'][c]
+    io.on_shelf = lambda xy: False
+    io.tcp_z_for_tip = lambda z: z
+    g0, _, w0, (o0, _) = RobotIO.grasp_pose(io, 'rice_bowl', [500.0, 0.0, 0.0])
+    io.grip_inward_mm = 3.0
+    g1, _, w1, (o1, _) = RobotIO.grasp_pose(io, 'rice_bowl', [500.0, 0.0, 0.0])
+    assert w1 == w0                                                       # 벌림 그대로
+    assert np.linalg.norm(o0) - np.linalg.norm(o1) == pytest.approx(3.0)  # 쥔 점이 중심 쪽으로 3 mm
+    assert g1[0] - g0[0] == pytest.approx(3.0)                            # 로봇 쪽 테두리 → +x 로 3 mm

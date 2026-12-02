@@ -6,6 +6,8 @@ min_tip_clearance_mm: 2.0
 transit_tip_clearance_mm: 100.0
 nested_push:                         # 국그릇 안 밥그릇: 밥그릇 안에서 닫은 손가락으로 먼 쪽으로 밀어 잡을 틈 만들기 (11-30, execution/dish_nudge.py)
   need_mm: 18.0                      #   잡는 점(로봇 쪽 테두리 바깥)~바깥 그릇 안벽 최소 틈: 벌림 여유 8 + 손가락 두께 10
+  grip_inward_mm: 3.0                #   12-02 안쪽 그릇은 잡는 점을 그릇 안쪽으로 3 mm (벌림 19.4 그대로: 바깥 여유 8 → 5, 안쪽 8 → 11)
+                                     #   → 필요한 틈 18 → 15 mm (손끝 높이 최대 틈 ~18.1: 실물 12-02 국그릇 테두리를 건드림)
   margin_mm: 3.0                     #   필요한 만큼 + 이만큼 더 민다
   max_push_mm: 25.0
   finger_half_mm: 8.0                #   닫은 두 손가락 반폭 (안벽에서 이만큼 + clear 떨어져 내려감)

@@ -600,6 +600,7 @@ class RobotIO:
         items = self.layout['items']
         ri, ro = items[inner_cls]['rim'], items[outer_cls]['rim']
         np_cfg = self.layout.get('nested_push') or {}
+        np_cfg = {**np_cfg, 'need_mm': float(np_cfg.get('need_mm', 18.0)) - float(np_cfg.get('grip_inward_mm', 0.0))}
         cfg = {**np_cfg, 'outer_wall_mm': float(ro['thickness_mm']), 'inner_wall_mm': float(ri['thickness_mm']),
                'inner_slope': float((self.layout.get('utensil_3d') or {}).get('wall_slope', 0.35)),
                'depth_below_rim_mm': float(ri['inner_depth_mm']) - float(np_cfg.get('tip_above_floor_mm', 15.0))}
@@ -641,6 +642,11 @@ class RobotIO:
             height = float(rim['height_mm']) - float(rim['depth_mm'])
             held_rim = self.rim_pose(xy, rim)
             offset, orientation = held_rim
+            inward = float(getattr(self, 'grip_inward_mm', 0.0) or 0.0)
+            if inward > 0.0:                          # 12-02 포갠 안쪽 그릇: 벌림은 그대로, 잡는 점만 그릇 안쪽으로
+                n = float(np.linalg.norm(offset))     #   → 바깥 손가락이 바깥 그릇 쪽으로 덜 나감 (안쪽 손가락은 그릇 안 빈 곳)
+                offset = offset * max(0.0, n - inward) / max(n, 1e-9)
+                held_rim = (offset, orientation)      #   놓을 때도 쥔 자리 그대로 (그릇 중심에 맞춰 놓임)
             xy = xy + offset
             margin = float((self.layout.get('grip_preopen') or {}).get('rim_margin_mm', 8.0))
             opening = round(ug.preopen_mm(float(rim['thickness_mm']), margin, self.layout) * 10)

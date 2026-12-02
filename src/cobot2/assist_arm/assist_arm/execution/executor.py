@@ -205,6 +205,7 @@ class Executor:
             self._log('pick', a, t0=t0)
             self._after_pick(a, xyz)
             return self._place_after_pick(a, place_z_offset)
+        self.pick_inward_mm = 0.0                      # 12-02 포갠 안쪽 그릇이면 잡는 점을 그릇 안쪽으로 (아래 밀기 함수가 정함)
         if a.det is not None:                          # 테이블 위 물체 (정리)
             xyz = np.array(a.det['xyz'], float)
             if a.contained_in and not getattr(tm, 'contained_grasp_allowed', False):
@@ -248,6 +249,7 @@ class Executor:
                 handle_yaw = shelf.get('yaw')
                 if shelf.get('stack_state') == STACK_TOP:
                     self.shelf_dirty = True            # 아래 수저가 드러나므로 다음에 선반을 다시 본다
+        tm.grip_inward_mm = self.pick_inward_mm
         try:
             tm.pick(a.item, xyz, z_offset=z_off, **({'handle_yaw': handle_yaw} if handle_yaw is not None else {}))
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
@@ -255,6 +257,8 @@ class Executor:
             if tm.holding == a.item:                    # 쥔 뒤 들어올리다 끊김 → 이미 출발지를 떠남
                 self._after_pick(a, xyz)
             raise
+        finally:
+            tm.grip_inward_mm = 0.0
         self._log('pick', a, t0=t0)
         self._after_pick(a, xyz)
         return self._place_after_pick(a, place_z_offset)
@@ -278,6 +282,7 @@ class Executor:
         outer = next((o for i, o in nested_pairs(dets, items) if i is a.det), None)
         if outer is None or not _deep_rim(items, outer['cls']):   # 접시 위에 놓인 그릇은 밀지 않음
             return False
+        self.pick_inward_mm = float(self._nested_cfg_value('grip_inward_mm', 0.0))
         inner_cls = a.det['cls'] if a.det['cls'] in items else a.item
         floor = self._nested_floor_z(inner_cls, outer['cls'], float(a.det['xyz'][2]))
         before_xy = np.asarray(a.det['xyz'][:2], float)
@@ -359,6 +364,7 @@ class Executor:
         if not ri or not ro or float(ro.get('radius_mm', 0)) <= float(ri.get('radius_mm', 0)) \
                 or 'inner_depth_mm' not in ri or not _deep_rim(items, inventory[-2]):
             return None
+        self.pick_inward_mm = float(self._nested_cfg_value('grip_inward_mm', 0.0))
         xy = np.asarray(a.src_xy[:2], float)
         floor = float(tm.table_z) + float(z_off) + float(ri['height_mm']) - float(ri['inner_depth_mm'])
         t0 = time.monotonic()
