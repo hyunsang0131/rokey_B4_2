@@ -128,3 +128,72 @@ def test_bent_spoon_handle_axis_follows_handle_not_whole_spoon():
 def test_average_axes_aligns_signs():
     a = ul.average_axes([np.array([1.0, 0.0, 0.0]), np.array([-0.99, -0.1, 0.0]), None])
     assert a[0] > 0.99
+
+
+def test_spoon_split_by_fork_head_is_merged_and_under():
+    """11-30 실물: 포크 머리가 숟가락 목을 덮어 숟가락이 두 조각(손잡이·머리)으로 검출 → 하나로 합치고 아래로 판정."""
+    spoon = ([-80.0, 0.0, TABLE - 4], [1.0, 0.0, 0.0], 142.0)
+    fork = ([-20.0, -25.0, TABLE - 9], [0.0, 1.0, 0.0], 142.0)     # 머리(폭 35)가 숟가락 머리에서 42~78 mm 를 덮음
+    depth, masks = render([spoon, fork])
+    u = ul.project(np.array([-20.0, 0.0, TABLE - 4]), INTR)[0][0]
+    vs, us = np.nonzero(masks[0])
+    assert us.min() < u - 20 < u + 20 < us.max()                         # 숟가락이 포크 양쪽에 보임
+    left, right = masks[0].copy(), masks[0].copy()
+    left[:, int(u):] = False
+    right[:, :int(u)] = False
+    cands = [{'mask': left, 'label': 4, 'score': 0.9, 'box': [0, 0, 1, 1]},
+             {'mask': right, 'label': 4, 'score': 0.8, 'box': [2, 2, 3, 3]},
+             {'mask': masks[1], 'label': 5, 'score': 0.95, 'box': [4, 4, 5, 5]}]
+    merged = ul.merge_fragments(cands, depth, INTR)
+    assert [c['label'] for c in merged] == [4, 5] and merged[0].get('merged')
+    fits = [ul.fit_utensil(c['mask'], depth, INTR) for c in merged]
+    assert not fits[0]['uncertain'] and abs(fits[0]['length'] - 142) < 15
+    assert ul.stack_states(fits, [c['mask'] for c in merged], INTR) == [ul.STACK_UNDER, ul.STACK_TOP]
+
+
+def test_two_separate_spoons_are_not_merged():
+    a = ([-150.0, -80.0, TABLE - 4], [1.0, 0.0, 0.0], 142.0)
+    b = ([-150.0, 80.0, TABLE - 4], [1.0, 0.0, 0.0], 142.0)
+    depth, masks = render([a, b])
+    cands = [{'mask': m, 'label': 4, 'score': 0.9, 'box': [0, 0, 1, 1]} for m in masks]
+    assert len(ul.merge_fragments(cands, depth, INTR)) == 2              # 가린 수저가 없으면 합치지 않음
+
+
+def test_partial_duplicate_of_same_utensil_is_dropped_but_fragments_kept():
+    """11-30 실물: 포크 전체(0.80)와 포크 머리만(0.68)이 함께 검출 → 머리만 검출은 버린다."""
+    full = np.zeros((H, W), bool)
+    full[300:400, 460:830] = True
+    head = np.zeros((H, W), bool)
+    head[305:398, 645:826] = True
+    other = np.zeros((H, W), bool)
+    other[380:560, 650:770] = True
+    cands = [{'mask': head, 'label': 5, 'score': 0.68, 'box': [645, 305, 826, 398]},
+             {'mask': full, 'label': 5, 'score': 0.80, 'box': [460, 300, 830, 400]},
+             {'mask': other & ~full, 'label': 4, 'score': 0.9, 'box': [650, 380, 770, 560]}]
+    out = ul.drop_contained(cands)
+    assert sorted((c['label'], c['score']) for c in out) == [(4, 0.9), (5, 0.80)]
+    a, b = np.zeros((H, W), bool), np.zeros((H, W), bool)               # 가려서 나뉜 두 조각은 거의 안 겹침 → 유지
+    a[100:200, 100:130] = True
+    b[230:330, 100:130] = True
+    assert len(ul.drop_contained([{'mask': a, 'label': 4, 'score': 0.9, 'box': 0},
+                                  {'mask': b, 'label': 4, 'score': 0.8, 'box': 0}])) == 2
+
+
+def test_side_by_side_touching_utensils_are_alone_12_02():
+    """12-02 실물: 자리에 37 mm 간격으로 나란히 놓은 숟가락·포크가 '위아래 모름'이 되어 정리에서 빠짐 → 단독."""
+    a = ([-70.0, -20.0, TABLE - 4], [1.0, 0.0, 0.0], 142.0)
+    b = ([-70.0, 17.0, TABLE - 4], [1.0, 0.0, 0.0], 142.0)         # 축 간격 37 mm, 머리 폭 35 → 틈 2 mm
+    depth, masks = render([a, b])
+    fits = [ul.fit_utensil(m, depth, INTR) for m in masks]
+    assert all(fits)
+    fat = [ul._dilate(m, 4) for m in masks]                       # 실물 YOLO 마스크는 몇 px 부풀어 맞닿음
+    assert ul.stack_states(fits, fat, INTR) == [ul.STACK_ALONE, ul.STACK_ALONE]   # 고치기 전: [3, 3] (모름)
+
+
+def test_same_direction_stack_is_not_side_by_side():
+    """같은 방향으로 포갠 수저(축 거리 5 mm)는 나란히가 아님 → 위아래 판정 그대로."""
+    a = {'head': [0.0, 0.0, 400.0], 'axis': [1.0, 0.0, 0.0], 'length': 142.0}
+    b = {'head': [5.0, 5.0, 396.0], 'axis': [1.0, 0.0, 0.0], 'length': 142.0}
+    c = {'head': [0.0, 0.0, 396.0], 'axis': [0.0, 1.0, 0.0], 'length': 142.0}   # 가로지름
+    assert not ul.side_by_side(a, b) and not ul.side_by_side(a, c)
+    assert ul.side_by_side(a, dict(b, head=[0.0, 37.0, 400.0]))

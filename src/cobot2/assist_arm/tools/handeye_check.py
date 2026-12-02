@@ -114,8 +114,10 @@ class HandeyeCheck(TaskManager):
 
     def view(self):
         self.at_observe = False
-        # 인식 자세가 여러 개면 정답 위치 쪽 자세 (y ≥ 0 → 첫 번째, y < 0 → 두 번째)
-        self.observe_detect(view=0 if self.truth is None or self.truth[1] >= 0 else 1)
+        # 인식 자세가 A·B 둘이면 정답 위치 쪽 자세 (y ≥ 0 → 첫 번째, y < 0 → 두 번째).
+        # 12-01 table_detect_adaptive 면 식탁 전체가 보이는 첫 자세(table_top) 하나로
+        two = self.truth is not None and self.truth[1] < 0 and not self.adaptive_cfg()
+        self.observe_detect(view=1 if two else 0)
         cur = self.posx()
         flat = list(self._call_detect('all:' + ','.join(CLASSES)))
         items = self.layout['items']

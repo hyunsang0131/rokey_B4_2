@@ -57,3 +57,17 @@ def test_single_bowl_with_rim_depth_is_not_treated_as_stacked():
     d = io.detect_all(['rice_bowl'])[0]
     assert not d['stacked']
     assert np.hypot(*(d['xyz'][:2] - [300.0, -100.0])) < 6.0
+
+
+def test_merge_views_keeps_bowl_nested_in_another_bowl():
+    """11-30 실물: 국그릇 안 밥그릇을 두 자세 모두 밥·국으로 봤는데 종류가 달라도 합치는 규칙 때문에 밥그릇이 사라짐."""
+    from assist_arm.execution.robot_io import merge_views
+    dets = [{'cls': 'soup_bowl', 'xyz': [535, 10, 5], 'view': 'a', 'view_dist': 50},
+            {'cls': 'rice_bowl', 'xyz': [531, 6, 20], 'view': 'a', 'view_dist': 52},
+            {'cls': 'soup_bowl', 'xyz': [537, 11, 5], 'view': 'b', 'view_dist': 90},
+            {'cls': 'rice_bowl', 'xyz': [533, 8, 20], 'view': 'b', 'view_dist': 91}]
+    assert sorted(d['cls'] for d in merge_views(dets)) == ['rice_bowl', 'soup_bowl']
+    flip = [{'cls': 'soup_bowl', 'xyz': [400, 0, 5], 'view': 'a', 'view_dist': 40},      # 같은 그릇을 자세마다 다르게 봄
+            {'cls': 'rice_bowl', 'xyz': [404, 2, 5], 'view': 'b', 'view_dist': 80}]
+    assert [d['cls'] for d in merge_views(flip)] == ['soup_bowl']
+

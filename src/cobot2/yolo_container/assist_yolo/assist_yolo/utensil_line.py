@@ -196,8 +196,78 @@ def depth_on_line_at(fit, uv, intr, step=2.0):
     return float(pts[k, 2]), float(np.linalg.norm(proj[k] - uv))
 
 
-def stack_states(fits, masks, intr, min_overlap=15, dz_min=4.0, max_px=25.0):
-    """겹친 수저 쌍마다 교차점에서 카메라에 가까운 쪽이 위. 반환: 수저마다 0/1/2/3."""
+def drop_contained(cands, min_frac=0.6):
+    """같은 수저를 한 번 더 잡은 부분 검출 빼기 (11-30 실물: 포크 전체 0.80 + 포크 머리만 0.68 이 영상의 약 40 % 에서
+    함께 나옴. 상자 IoU 가 0.5 라 NMS·지지 검사를 통과). 같은 종류이고 마스크의 min_frac 이상이 점수가 더 높은
+    검출 마스크 안에 있으면 버린다. 가려서 나뉜 조각(서로 거의 안 겹침)은 그대로 남는다."""
+    keep = []
+    for c in sorted(cands, key=lambda c: -float(c['score'])):
+        area = max(1, int(c['mask'].sum()))
+        if any(k['label'] == c['label'] and (k['mask'] & c['mask']).sum() / area >= min_frac for k in keep):
+            continue
+        keep.append(c)
+    return keep
+
+
+def merge_fragments(cands, depth, intr, min_touch=15, gain_mm=15.0):
+    """다른 수저에 가려 두 조각으로 나뉜 수저 합치기 (11-30 실물: 숟가락 목 위에 포크 → 손잡이·머리 두 조각).
+    cands: [{'mask', 'label', 'score', 'box'}]. 같은 종류 두 조각이 같은 다른 수저(가린 것)에 둘 다 닿아 있고, 합친
+    마스크의 3D 축이 애매하지 않고 길이가 정상이며 각 조각보다 gain_mm 넘게 길면 하나로 합친다. 반환: 새 목록."""
+    cands = list(cands)
+    dil = [_dilate(c['mask']) for c in cands]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(cands)):
+            for j in range(i + 1, len(cands)):
+                a, b = cands[i], cands[j]
+                if a['label'] != b['label']:
+                    continue
+                cover = [k for k in range(len(cands)) if k not in (i, j)
+                         and (dil[k] & dil[i]).sum() >= min_touch and (dil[k] & dil[j]).sum() >= min_touch]
+                if not cover:
+                    continue
+                union = a['mask'] | b['mask']
+                f = fit_utensil(union, depth, intr)
+                if f is None or f['uncertain']:
+                    continue
+                parts = [fit_utensil(m, depth, intr) for m in (a['mask'], b['mask'])]
+                longest = max([p['length'] for p in parts if p is not None] or [0.0])
+                if f['length'] < longest + gain_mm:
+                    continue
+                box = [min(a['box'][0], b['box'][0]), min(a['box'][1], b['box'][1]),
+                       max(a['box'][2], b['box'][2]), max(a['box'][3], b['box'][3])]
+                cands[i] = {**a, 'mask': union, 'box': box, 'score': max(a['score'], b['score']), 'merged': True}
+                del cands[j]
+                dil[i] = _dilate(union)
+                del dil[j]
+                changed = True
+                break
+            if changed:
+                break
+    return cands
+
+
+def side_by_side(a, b, max_angle_deg=15.0, min_sep_mm=25.0):
+    """12-02 실물: 로봇이 자리에 37 mm 간격으로 나란히 놓은 숟가락·포크(틈 ~4 mm)의 마스크가 맞닿아 '겹침, 위아래 모름'
+    → 정리에서 둘 다 안 집음. 두 축이 거의 평행(max_angle 안)하고 축 사이 거리가 min_sep 이상이면 나란히 놓인 것.
+    (같은 방향으로 포갠 수저는 축이 거의 겹쳐 거리 < 10 mm, 가로질러 포갠 수저는 평행이 아님)"""
+    ha, aa = np.asarray(a['head'], float), np.asarray(a['axis'], float)
+    hb, ab = np.asarray(b['head'], float), np.asarray(b['axis'], float)
+    aa, ab = aa / np.linalg.norm(aa), ab / np.linalg.norm(ab)
+    if abs(float(aa @ ab)) < np.cos(np.radians(max_angle_deg)):
+        return False
+    ma = ha + 0.5 * float(a['length']) * aa
+    mb = hb + 0.5 * float(b['length']) * ab
+    d = mb - ma
+    sep = float(np.linalg.norm(d - float(d @ aa) * aa))
+    return sep >= min_sep_mm
+
+
+def stack_states(fits, masks, intr, min_overlap=15, dz_min=4.0, max_px=60.0):
+    """겹친 수저 쌍마다 교차점에서 카메라에 가까운 쪽이 위. 반환: 수저마다 0/1/2/3.
+    max_px: 교차점이 축에서 이만큼(픽셀) 안이어야 축 깊이를 믿는다. 11-30: 25 → 60 (포크 머리가 넓어 겹친 곳이
+    포크 축에서 37~39 px 떨어져 '모름'이 됐다. 평평한 수저는 머리 폭 안에서 깊이가 거의 같다)."""
     n = len(fits)
     state = [STACK_ALONE] * n
     dil = [_dilate(m) for m in masks]
@@ -212,6 +282,8 @@ def stack_states(fits, masks, intr, min_overlap=15, dz_min=4.0, max_px=25.0):
             uv = np.array([us.mean(), vs.mean()])
             zi, di = depth_on_line_at(fits[i], uv, intr)
             zj, dj = depth_on_line_at(fits[j], uv, intr)
+            if abs(zi - zj) < dz_min and side_by_side(fits[i], fits[j]):
+                continue                               # 12-02: 나란히 붙어 놓인 수저(같은 높이) — 겹친 게 아님
             if di > max_px or dj > max_px or abs(zi - zj) < dz_min:
                 top, under = None, None
             else:
@@ -224,6 +296,31 @@ def stack_states(fits, masks, intr, min_overlap=15, dz_min=4.0, max_px=25.0):
                 elif k == under:
                     state[k] = STACK_UNDER
     return state
+
+
+def held_points(masks, depth, intr, near_max=320.0, erode=4, max_pts=400):
+    """쥔 수저 (11-30): 손목 카메라 가까이(near_max mm 안) 있는 마스크 중 가장 가까운 것의 윗면 3D 점 (카메라 좌표 mm).
+    가장자리 깊이가 배경과 섞이지 않게 마스크를 erode 픽셀 깎는다. 점이 많으면 고르게 max_pts 개로. 없으면 None."""
+    best, best_n = None, 0
+    for m in masks:
+        core = ~_dilate(~m, erode) if erode else m
+        vs, us = np.nonzero(core)
+        if len(us) < 30:
+            continue
+        z = depth[vs, us].astype(float)
+        ok = (z > 0) & (z < near_max)
+        # 가까운 점이 마스크 대부분이어야 쥔 수저 (11-30: 바닥 수저 마스크가 쥔 수저 아래로 겹쳐 잡히던 것 제외)
+        if ok.sum() < 30 or ok.mean() < 0.5:
+            continue
+        if ok.sum() > best_n:
+            best, best_n = (us[ok], vs[ok], z[ok]), int(ok.sum())
+    if best is None:
+        return None
+    us, vs, z = best
+    pts = deproject(us.astype(float), vs.astype(float), z, intr)
+    if len(pts) > max_pts:
+        pts = pts[np.linspace(0, len(pts) - 1, max_pts).astype(int)]
+    return pts
 
 
 def encode(fits, states, scores, class_idx):

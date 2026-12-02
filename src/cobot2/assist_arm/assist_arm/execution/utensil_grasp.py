@@ -22,7 +22,10 @@ DEFAULTS = {'tip_below_top_mm': 2.0, 'tilt_start_deg': 25.0, 'tilt_max_deg': 25.
             'surface_clear_mm': 2.0, 'pad_half_mm': 10.0, 't_min_frac': 0.45, 't_max_frac': 0.95,
             'step_mm': 2.0, 'level_max_deg': 35.0, 'nominal_length_mm': 142.0, 'max_raise_mm': 4.0,
             'inside_grasp': True, 'prefer_inside': True, 'flat_pitch_deg': 8.0, 'flat_grasp_z_mm': 2.0, 'anchor': True, 'end_top_mm': 4.0, 'anchor_max_mm': 10.0, 'finger_span_mm': 30.0, 'finger_thick_mm': 10.0, 'wall_margin_mm': 6.0,
-            'wall_thick_mm': 3.0, 'wall_slope': 0.35, 'finger_reach_mm': 55.0, 'floor_clear_mm': 2.0}
+            'wall_thick_mm': 3.0, 'wall_slope': 0.35, 'finger_reach_mm': 55.0, 'floor_clear_mm': 2.0,
+            'handle_thick_mm': 7.0, 'below_bottom_mm': 1.5, 'place_bottom_clear_mm': 0.5, 'place_min_tip_mm': 0.5, 'flat_on_floor_mm': 5.0,
+            'place_surface_clear_mm': 0.5, 'anchor_up_max_mm': 2.0, 'below_bottom_tilted_mm': 4.0, 'inside_only': True, 'inside_lift_max_mm': 30.0,
+            'end_grasp': True, 'end_grasp_from_end_mm': 10.0}
 
 
 def center_shift(rot, layout):
@@ -104,10 +107,29 @@ def lowest_pad_z(tip_z, rel_pitch_deg, pad_half):
     return tip_z - pad_half * abs(math.tan(math.radians(rel_pitch_deg)))
 
 
+def under_utensil_top(xy, others, reach, own_top_z=None, min_gap=3.0):
+    """xy 에서 reach 안을 지나는 다른 수저(아래 깔린 것) 윗면 z 의 최댓값. 없으면 None.
+    own_top_z 가 있으면 그보다 min_gap 넘게 낮은 수저만 (나란히 누운 옆 수저는 바닥이 아니다)."""
+    best = None
+    for o in others or ():
+        h, a, L = np.asarray(o['head'], float), np.asarray(o['axis'], float), float(o['length'])
+        t = float(np.clip((np.asarray(xy[:2], float) - h[:2]) @ a[:2] / max(1e-9, a[:2] @ a[:2]), 0.0, L))
+        p = h + t * a
+        if own_top_z is not None and p[2] > own_top_z - min_gap:
+            continue
+        if np.hypot(*(p[:2] - np.asarray(xy[:2], float))) <= reach:
+            best = p[2] if best is None else max(best, p[2])
+    return best
+
+
 def plan_grasp(line, cls, layout, support_z, dishes=(), grip_from_head=None, grip_yaw_for_handle=None,
-               tip_below_tcp=72.0):
+               tip_below_tcp=72.0, others=()):
     """→ dict(tip, tcp, rot, euler, grip_yaw, tilt, t, pitch, rel_pitch, handle_in_tool) 또는 (None, 이유).
-    support_z(xy) → 그 xy 의 지지면 z. dishes: [{'xy', 'radius', 'rim_top_z'}] (그릇·접시 테두리)."""
+    support_z(xy) → 그 xy 의 지지면 z. dishes: [{'xy', 'radius', 'rim_top_z'}] (그릇·접시 테두리).
+    others: 다른 수저 3D 축 [{'head', 'axis', 'length'}] — 잡는 점 아래 깔린 수저 윗면을 바닥으로 본다.
+    높이 (11-30 실물: 다른 숟가락 위에 비스듬히 걸친 숟가락을 윗면 − 2 mm 로 잡다가 미끄러져 놓침):
+      손끝 = max(아래 바닥 + flat_grasp_z, 잡는 점 손잡이 아랫면(윗면 − handle_thick) − below_bottom).
+      손가락이 손잡이 두께 전체를 감싸 눌러 빠지지 않게. 'bottom_above_tip' 은 놓을 때 쓴다."""
     c = cfg_of(layout)
     head = np.asarray(line['head'], float)
     axis = np.asarray(line['axis'], float)
@@ -140,6 +162,9 @@ def plan_grasp(line, cls, layout, support_z, dishes=(), grip_from_head=None, gri
             if 'floor_z' in d and np.hypot(*(low_end[:2] - np.asarray(d['xy'][:2], float))) < float(d['radius']):
                 floor_low = max(floor_low, float(d['floor_z']))
         shift = floor_low + c['end_top_mm'] - low_end[2]
+        # 11-30 실물(국그릇 안 숟가락): 숟가락 머리는 얇고 오목해 윗면이 바닥 + 3 mm 정도인데 손잡이 두께(10)로 맞추니
+        # +9 mm 올려 잡아 놓침. 또 휜 수저는 곧은 축을 끝까지 늘이면 실제보다 낮다. → 위로 올리는 맞춤은 anchor_up_max_mm 까지만
+        shift = min(shift, c['anchor_up_max_mm'])
         if abs(shift) <= c['anchor_max_mm']:            # 너무 크면 낮은 끝이 떠 있는 경우로 보고 비전 높이 그대로
             anchor_shift = shift
             head = head + np.array([0.0, 0.0, shift])
@@ -148,23 +173,43 @@ def plan_grasp(line, cls, layout, support_z, dishes=(), grip_from_head=None, gri
     closing_h = closing_h / max(1e-9, np.linalg.norm(closing_h))
     why = 'no_safe_point'
     # 단계: 'inside'(그릇 안에서만 찾기) → 'any'(밖·테두리 위 포함). prefer_inside 가 꺼지면 'outside' → 'any'
+    contained = any(np.hypot(*((head + t * axis)[:2] - np.asarray(d['xy'][:2], float))) < float(d['radius'])
+                    for d in dishes for t in ts)
     if not c['inside_grasp']:
         stages = ('outside',)
+    elif contained and c['inside_only']:
+        # 11-30 사용자 결정: 그릇 안에 걸친 수저는 그릇 안에서만 잡는다 (손잡이 끝·테두리 위 잡기는 높이가 자주 모자람)
+        # 12-01 사용자 결정: 그릇 안에서 못 잡으면(손잡이가 중심에서 비켜 안벽에 걸림 등) 손잡이 끝에서 머리 쪽으로
+        # end_grasp_from_end_mm 떨어진 점을 같은 기울기 자세로 잡아 뺀다
+        stages = ('inside', 'end') if c['end_grasp'] else ('inside',)
     elif c['prefer_inside']:
         stages = ('inside', 'any')
     else:
         stages = ('outside', 'any')
+    t_end = max(0.0, length - c['end_grasp_from_end_mm'])
     for stage in stages:
         inside_ok = stage != 'outside'
-        for t in sorted(ts, key=lambda v: abs(v - t0)):
+        for t in ([t_end] if stage == 'end' else sorted(ts, key=lambda v: abs(v - t0))):
             top = head + t * axis
-            tip = top - np.array([0.0, 0.0, c['tip_below_top_mm']])
-            if flat:                                   # 평평한 수저: 높이는 실측 면(식탁·선반·그릇 바닥) + 실측 잡는 높이
-                floor_here = support_z(tip[:2])
-                for d in dishes:
-                    if 'floor_z' in d and np.hypot(*(tip[:2] - np.asarray(d['xy'][:2], float))) < float(d['radius']):
-                        floor_here = max(floor_here, float(d['floor_z']))
-                tip = np.array([tip[0], tip[1], floor_here + c['flat_grasp_z_mm']])
+            floor_here = support_z(top[:2])
+            floor_kind = 'surface'                     # 바닥이 무엇인가: 식탁·선반 면 / 그릇 바닥 / 아래 깔린 수저
+            for d in dishes:
+                if 'floor_z' in d and np.hypot(*(top[:2] - np.asarray(d['xy'][:2], float))) < float(d['radius']):
+                    if float(d['floor_z']) > floor_here:
+                        floor_here, floor_kind = float(d['floor_z']), 'dish'
+            reach = 0.5 * open_mm + c['finger_thick_mm']
+            under = under_utensil_top(top, others, reach, own_top_z=top[2])
+            if under is not None and float(under) > floor_here:   # 아래 깔린 수저 위가 바닥
+                floor_here, floor_kind = float(under), 'utensil'
+            bottom = top[2] - c['handle_thick_mm']     # 잡는 점 손잡이 아랫면 (비전 윗면 − 두께)
+            if flat and bottom <= floor_here + c['flat_on_floor_mm']:   # 바닥에 누운 평평한 수저: 아랫면 = 바닥
+                bottom = min(bottom, floor_here)        # (비전 높이 치우침에 흔들리지 않게). 다른 수저 위에 평평하게 얹힌
+                                                        # 수저(아랫면이 바닥보다 높음)는 비전 아랫면 그대로
+            # 11-30 실물(포갠 그릇 안 41° 숟가락): 잡는 높이에서 깊이를 재 보니 손잡이 아랫면이 손끝보다 1.5~3.5 mm 위 →
+            # 둥근 손가락 끝이 얕게 물어 놓침. 기울어진 수저는 더 깊이 감싼다 (below_bottom_tilted_mm)
+            below = c['below_bottom_mm'] if flat else c['below_bottom_tilted_mm']
+            tip_z = max(floor_here + c['flat_grasp_z_mm'], bottom - below)
+            tip = np.array([top[0], top[1], tip_z])
             low = lowest_pad_z(tip[2], rel, c['pad_half_mm'])
             tcp = tcp_from_tip(tip, rot, tip_below_tcp)
             floor = support_z(tip[:2])
@@ -200,8 +245,10 @@ def plan_grasp(line, cls, layout, support_z, dishes=(), grip_from_head=None, gri
             tcp = tcp + center_shift(rot, layout)       # 손가락 가운데가 잡는 점에 오도록
             return {'tip': tip, 'tcp': tcp, 'rot': rot, 'euler': to_euler(rot),
                     'grip_yaw': yaw, 'tilt': tilt, 't': float(t), 'pitch': pitch, 'rel_pitch': rel,
-                    'handle_in_tool': rot.inv().apply(hax), 'length': length, 'where': where,
-                    'open_mm': open_mm, 'flat': flat, 'anchor_shift': anchor_shift}, ''
+                    'handle_in_tool': rot.inv().apply(hax), 'length': length, 'where': where, 'end_grasp': stage == 'end',
+                    'open_mm': open_mm, 'flat': flat, 'anchor_shift': anchor_shift,
+                    'bottom_above_tip': float(max(bottom, floor_here) - tip[2]),
+                    'floor_kind': floor_kind, 'on_floor': bool(flat and bottom <= floor_here)}, ''
     return None, why
 
 
@@ -212,7 +259,9 @@ def inside_fits(tip, low, closing_h, dish, c, open_mm=None):
     lift = 0.0
     if 'floor_z' in dish:
         need = float(dish['floor_z']) + c['floor_clear_mm'] - low
-        if need > c['max_raise_mm']:
+        # 11-30 실물: 휜 숟가락(머리는 바닥에 눕고 손잡이는 가파름)을 곧은 선으로 보면 그릇 안 구간이 실제보다 낮게,
+        # 때로는 바닥 아래로 계산된다. 수저는 바닥 아래에 있을 수 없으니 바닥 + 여유로 올려 잡는다 (inside_lift_max_mm 까지)
+        if need > c['inside_lift_max_mm']:
             return None, 'inside_floor'
         lift = max(0.0, need)
     tip = tip + np.array([0.0, 0.0, lift])
@@ -268,9 +317,18 @@ def plan_place(held, dst_xy, support_z, layout, tip_below_tcp=72.0, handle_targe
     xy = np.asarray(dst_xy, float).copy()
     if head_edge_y is not None:
         xy[1] = head_edge_y + held['t'] * float(np.asarray(handle_target, float)[1])
-    tip_z = (support_z(xy) + float(place_tip_z)) if place_tip_z is not None else support_z(xy) + 2.0
+    elif held.get('length'):
+        # 12-01 실물: dst_xy = 수저 가운데. 잡은 점(머리에서 t)을 그대로 dst 에 두면, 손잡이 끝 쪽을 잡은 수저(끝 잡기,
+        # t 127 / 길이 137)는 가운데가 머리 쪽(+y)으로 ~58 mm 치우쳐 놓였다. 잡은 점 = 가운데 + (t − 길이/2)·손잡이 방향
+        hdir = np.asarray(handle_target, float)[:2]
+        xy = xy + (float(held['t']) - 0.5 * float(held['length'])) * hdir
+    if 'bottom_above_tip' in held:                     # 11-30: 쥔 손잡이 아랫면이 놓을 면 + 여유에 오게 (공중에서 떨구지 않게)
+        tip_z = max(support_z(xy) + c['place_bottom_clear_mm'] - float(held['bottom_above_tip']),
+                    support_z(xy) + c['place_min_tip_mm'])
+    else:
+        tip_z = (support_z(xy) + float(place_tip_z)) if place_tip_z is not None else support_z(xy) + 2.0
     tip_z += c['pad_half_mm'] * math.sin(math.radians(angle))           # 기운 패드의 낮은 끝이 닿지 않게
-    guard = support_z(xy) + c['surface_clear_mm'] + tip_below_tcp * (1.0 - math.cos(math.radians(angle)))
+    guard = support_z(xy) + c['place_surface_clear_mm'] + tip_below_tcp * (1.0 - math.cos(math.radians(angle)))
     tip_z = max(tip_z, guard)                          # 실행기 손끝 하한(TCP 수직 기준)을 넘지 않게: 그만큼 위에서 놓음
     tip = np.array([xy[0], xy[1], tip_z])
     return {'tip': tip, 'tcp': tcp_from_tip(tip, rot, tip_below_tcp) + center_shift(rot, layout), 'rot': rot,

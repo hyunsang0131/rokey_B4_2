@@ -11,6 +11,7 @@
 |---|---|
 | [docs/ENV_ROBOT_SPEC.md](docs/ENV_ROBOT_SPEC.md) | 11-29: 식탁·선반 높이, 보관 자리, 식기 실측, 집기 보정값, pick/place 순서, 집기 보정 도구 |
 | [docs/CHANGES_2026-11-30.md](docs/CHANGES_2026-11-30.md) | 11-30: 새 손눈 보정, 인식 자세·보정, 수저 3D 인식과 비전 집기, 선반 수저 비전, 새 식탁 배치 |
+| [docs/CHANGES_2026-12-02.md](docs/CHANGES_2026-12-02.md) | 12-01~02: 관절 한계·temp_2, 놓을 때 쥔 쪽 돌리기, 포갠 그릇 밀기, 선반 더미 인식, 정리 때 수저 빈자리 |
 | [docs/layout_robot_base_20261130.svg](docs/layout_robot_base_20261130.svg) | 로봇 베이스 기준 배치도 (식탁, 선반, 더미, 수저 칸, 임시 칸, 좌석 식기, 인식 영역) |
 | `docs/calib_records/` | 11-29 집기 보정 원기록 (`grasp_calib`) |
 | `docs/test_records/` | 11-30 손눈 보정 확인·비전 집기 원기록 |
@@ -32,6 +33,9 @@
 | `tools/utensil_check.py` | 비전 인식 → 한 단계씩 집기·놓기 |
 | `tools/fit_detect_xy.py` | 가리키기 기록으로 xy 보정식 맞추기 (지금은 미적용) |
 | `yolo_container/assist_yolo/assist_yolo/assist_detection.py`, `utensil_line.py` | 인식 서비스 (`all:`, `grasp:`), 수저 3D 축 |
+| `assist_arm/execution/held_utensil.py`, `dish_nudge.py` | 쥔 수저 상태, 그릇 밀기 계산 |
+| `yolo_container/.../stabilize.py`, `temporal_*.py`, `occlusion_merge.py`, `containment_filter_v2.py` | 인식 안정화·가림 처리 |
+| `test/test_executor.py`, `test_perception_v2.py`, `test_detect_adaptive.py`, `test_dish_nudge.py`, `test_held_utensil.py` | 12-02 기능 단위 시험 |
 | `test/test_handeye_rim_plane.py`, `test_utensil_grasp.py`, `test_utensil_line.py` | 위 기능 단위 시험 |
 
 ---
