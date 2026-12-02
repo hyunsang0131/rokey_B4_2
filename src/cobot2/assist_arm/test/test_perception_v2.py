@@ -333,3 +333,19 @@ def test_held_tilt_shift_moves_center_away_from_grip():
     th = np.arcsin(75 / 228)
     assert s[0] == pytest.approx(2 * 114 * (1 - np.cos(th))) and abs(s[1]) < 1e-9
     assert not held_tilt_shift({'radius_mm': 55}, np.array([0.0, 55.0]), {}).any()   # 처짐을 안 쟀으면 보정 없음
+
+
+def test_free_utensil_x_avoids_existing_utensils_12_02():
+    from assist_arm.execution.perception_v2 import free_utensil_x, utensil_segment
+    zone = ((72.5, 357.5), (-652.0, -470.0))
+    straight = lambda x: (np.array([x, -490.0]), np.array([x, -632.0]))
+    # 칸 U6 자리(x 340)에 이미 포크가 있음 → 그 옆 빈자리
+    x = free_utensil_x(zone, -490.0, 142.0, 340.0, [straight(90), straight(140), straight(340)])
+    assert x is not None and abs(x - 340) >= 48 and abs(x - 140) >= 48
+    # 비스듬히 놓인 숟가락(머리 (200,−490) → 손잡이 끝 (260,−620))도 피한다
+    tilted = utensil_segment({'xyz': [230, -555, 0], 'line': {'head': [200, -490, 0], 'axis': [60 / 143.2, -130 / 143.2, 0],
+                                                            'length': 143.2}})
+    x = free_utensil_x(zone, -490.0, 142.0, 240.0, [tilted])
+    assert x is not None and x <= 200 - 48 + 1 or x >= 260 + 48 - 1
+    # 꽉 차면 None
+    assert free_utensil_x(zone, -490.0, 142.0, 200.0, [straight(v) for v in range(100, 360, 40)]) is None

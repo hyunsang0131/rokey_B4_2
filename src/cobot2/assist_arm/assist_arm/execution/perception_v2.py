@@ -248,3 +248,43 @@ def infer_stack(dets, cfg, items, heights, surface_z, stack_on, tol_mm=12.0, rad
             return list(same[0][2]), desc + f' → {list(same[0][2])} (높이로 못 갈라 기록을 따름, 차 {same[0][1]:.1f} mm)'
         return None, desc + f' → {list(close[0][2])} / {list(close[1][2])} 구분 안 됨'
     return list(rows[0][2]), desc + f' → {list(rows[0][2])} (차 {rows[0][1]:.1f} mm)'
+
+
+# ---------------------------------------------------------------------- 12-02 선반 수저 구역 빈자리 (정리 때)
+def _seg_dist(a0, a1, b0, b1):
+    """2D 선분 사이 최소 거리 (교차하면 0)."""
+    a0, a1, b0, b1 = (np.asarray(p, float)[:2] for p in (a0, a1, b0, b1))
+
+    def pt_seg(p, s0, s1):
+        d = s1 - s0
+        t = 0.0 if float(d @ d) < 1e-9 else float(np.clip((p - s0) @ d / (d @ d), 0.0, 1.0))
+        return float(np.linalg.norm(p - (s0 + t * d)))
+
+    def cross(o, p, q):
+        return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+    if cross(a0, a1, b0) * cross(a0, a1, b1) < 0 and cross(b0, b1, a0) * cross(b0, b1, a1) < 0:
+        return 0.0
+    return min(pt_seg(a0, b0, b1), pt_seg(a1, b0, b1), pt_seg(b0, a0, a1), pt_seg(b1, a0, a1))
+
+
+def utensil_segment(det, default_len=142.0):
+    """수저 검출 → 바닥 위 중심선 (머리 끝, 손잡이 끝) xy. 3D 축이 없으면 가운데에서 y 방향 길이만큼."""
+    line = det.get('line')
+    if line is not None:
+        head = np.asarray(line['head'], float)[:2]
+        return head, head + float(line['length']) * np.asarray(line['axis'], float)[:2]
+    c = np.asarray(det['xyz'], float)[:2]
+    return c + [0.0, default_len / 2.0], c - [0.0, default_len / 2.0]
+
+
+def free_utensil_x(zone, head_edge_y, length, want_x, segments, gap_mm=48.0, step_mm=2.5):
+    """수저 구역에서 새 수저(머리 끝 = head_edge_y, 손잡이 −y)를 놓을 x. 다른 수저 중심선과 gap_mm 이상 떨어진 x 중
+    want_x(정해진 칸 x)에 가장 가까운 것. 없으면 None. gap = 손가락·머리 반폭(~24) + 이웃 반폭(~20) + 여유."""
+    (x0, x1), _ = zone
+    best = None
+    for x in np.arange(x0 + gap_mm / 2.0, x1 - gap_mm / 2.0 + 1e-6, step_mm):
+        p0, p1 = np.array([x, head_edge_y]), np.array([x, head_edge_y - length])
+        if all(_seg_dist(p0, p1, s0, s1) >= gap_mm for s0, s1 in segments):
+            if best is None or abs(x - want_x) < abs(best - want_x):
+                best = float(x)
+    return best

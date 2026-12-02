@@ -1031,3 +1031,27 @@ def test_sync_shelf_senses_stacks_from_above_and_overrides_db_12_02(db):
     assert db.inventory('stack_A') == [S, S, S] and db.inventory('stack_B') == [R, R]
     assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0]}}) in ('DONE', 'BLOCKED')
     assert not [p for p in tm.pushes if p[0].startswith('선반')]            # 국그릇만 있으니 밀지 않음
+
+
+def test_clear_puts_utensil_into_free_shelf_spot_not_onto_existing_12_02(db):
+    """12-02 실물: 사람이 선반 수저를 아무 순서로 놓아 빈 칸(U6) 자리에 포크가 이미 있었는데 그 위에 겹쳐 놓음
+    → 정리 때 수저 구역을 보고 빈자리에 놓는다."""
+    for loc, items in CURRENT['initial_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm = PushTM(db, [det(1, 'fork', [571.0, 45.0])])
+    tm.params.update(shelf_perception=True)
+    tm.wp = {'shelf_detect_view': 'shelf_top'}
+    tm.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
+    looks = []
+    holders = CURRENT['storage']['holders']
+    shelf = [{'cls': 'fork', 'xyz': [x, -561.0, -8.0]} for x in (240.0, 340.0)] + \
+        [{'cls': 'spoon', 'xyz': [x, -561.0, -8.0]} for x in (90.0, 140.0)]
+    tm.detect_shelf = lambda classes, view: looks.append(view) or [dict(d) for d in shelf]
+    placed = []
+    orig_place = tm.place
+    tm.place = lambda item, xy, slow=False, z_offset=0.0: placed.append((item, list(xy))) or orig_place(item, xy, slow, z_offset)
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert looks == ['shelf_top']
+    item, xy = placed[0]
+    assert item == 'fork' and xy[1] == pytest.approx(holders['U6']['pos'][1])
+    assert all(abs(xy[0] - d['xyz'][0]) >= 48.0 for d in shelf)              # 있던 수저와 겹치지 않음

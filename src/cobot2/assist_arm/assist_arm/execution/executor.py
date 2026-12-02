@@ -17,8 +17,8 @@ import time
 import numpy as np
 import yaml
 
-from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils, check_shelf_stacks, infer_stack,
-                                                merge_reobserve,
+from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils, check_shelf_stacks, free_utensil_x,
+                                                infer_stack, merge_reobserve, utensil_segment,
                                                 needs_reobserve, utensil_grip_point)
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
@@ -171,6 +171,8 @@ class Executor:
         if a.kind == 'nudge':
             return self._nudge(a)
         tm.state_note(self.mode.upper(), f'{a.item}: {a.src} → {a.dst}')
+        if self._needs_shelf_spot(a) and getattr(self, 'shelf_segments', None) is None and not tm.holding:
+            self._look_shelf_utensils()                # 집기 전에 (쥔 수저가 손목 카메라를 가리지 않게)
         place_z_offset = _loc_z(tm, a.dst)
         if a.dst_site == 'stack':
             place_z_offset += stack_top_offset(tm, [*tm.db.inventory(a.dst), a.item])
@@ -311,13 +313,59 @@ class Executor:
             self._log('nested_push', a, 'nested_push', t0=t0)
         return new_xy
 
+    def _free_utensil_spot(self, a):
+        """정리 때 수저를 선반 칸(U1~U6)에 놓을 자리. 칸은 가상이고 사람이 수저를 아무 순서로 놓으므로
+        (12-02 실물: 빈 칸 U6 자리에 이미 다른 포크가 있어 겹쳐 놓음), 수저 구역을 한 번 보고 다른 수저와
+        충분히 떨어진 x 중 그 칸 x 에 가장 가까운 곳에 놓는다. 이번 정리에서 놓은 수저도 기억한다."""
+        tm = self.tm
+        if not self._needs_shelf_spot(a):
+            return a.dst_xy
+        shape = utensil_shape(tm.layout)
+        zone = utensil_zone(tm.layout)
+        if getattr(self, 'shelf_segments', None) is None:
+            self._look_shelf_utensils()
+        edge, length = float(shape['head_edge_y_mm']), float(shape.get('length_mm', 142.0))
+        gap = float(shape.get('free_gap_mm', 48.0))
+        x = free_utensil_x(zone, edge, length, float(a.dst_xy[0]), self.shelf_segments, gap_mm=gap)
+        if x is None:
+            raise TaskFailed('선반 수저 구역에 놓을 빈자리가 없어요')
+        self.shelf_segments.append((np.array([x, edge]), np.array([x, edge - length])))
+        if abs(x - float(a.dst_xy[0])) > 1.0:
+            tm.state_note('SHELF_FREE', f'{a.item}: {a.dst} x {a.dst_xy[0]:.0f} → 빈자리 x {x:.0f}')
+        return [x, float(a.dst_xy[1])]
+
+    def _needs_shelf_spot(self, a):
+        return (self.mode == 'clear' and a.dst_site == 'holder' and a.item in CONTAINABLE
+                and _flag(self.tm, 'shelf_perception') and 'head_edge_y_mm' in utensil_shape(self.tm.layout)
+                and utensil_zone(self.tm.layout) is not None)
+
+    def _look_shelf_utensils(self):
+        """선반 수저 구역을 보고 놓인 수저 중심선을 기억 (빈손일 때: 쥔 수저가 손목 카메라를 가리지 않게)."""
+        tm = self.tm
+        layout = tm.layout
+        shape = utensil_shape(layout)
+        zone = utensil_zone(layout)
+        wp = getattr(tm, 'wp', None) or {}
+        view = wp.get('shelf_detect_view', 'shelf_utensil_view_j')
+        dets = tm.detect_shelf(['spoon', 'fork'], view)
+        fallback = wp.get('shelf_utensil_fallback_view', 'shelf_utensil_view_j')
+        if getattr(tm, 'shelf_cut', None) and fallback != view and fallback in wp:
+            dets = tm.detect_shelf(['spoon', 'fork'], fallback)
+        (x0, x1), (y0, y1) = zone
+        dets = [d for d in dets if d.get('cls') in CONTAINABLE
+                and x0 - 30 <= float(d['xyz'][0]) <= x1 + 30 and y0 - 30 <= float(d['xyz'][1]) <= y1 + 30]
+        length = float(shape.get('length_mm', 142.0))
+        self.shelf_segments = [utensil_segment(d, length) for d in dets]
+        tm.get_logger().info(f'선반 수저 구역: 수저 {len(dets)}개 보임 (정리 놓을 자리 계산)')
+
     def _place_after_pick(self, a, place_z_offset):
         tm = self.tm
         # 놓기
         t1 = time.monotonic()
         skill = {'stack': 'place_stack', 'holder': 'place_holder'}.get(a.dst_site, 'place')
+        dst_xy = self._free_utensil_spot(a)            # 12-02: 선반 수저 구역은 실제 놓인 수저를 보고 빈자리에
         try:
-            tm.place(a.item, list(a.dst_xy), z_offset=place_z_offset)
+            tm.place(a.item, list(dst_xy), z_offset=place_z_offset)
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
             released = not tm.holding                   # 놓은 뒤 물러나다 끊김 → 목적지에 있음
             self._log(skill, a, a.dst, success=released and not isinstance(e, TaskFailed),
