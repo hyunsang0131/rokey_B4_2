@@ -81,6 +81,11 @@ def _loc_z(tm, name):
     return float(tm.planner.location(name).get('z_mm', 0.0))
 
 
+def _deep_rim(items, cls, min_height_mm=40.0):
+    """안에 다른 그릇이 들어가는 깊은 그릇인지 (국·밥그릇 O, 접시 X). 포갠 그릇 밀기는 깊은 바깥 그릇에서만."""
+    return float(((items.get(cls) or {}).get('rim') or {}).get('height_mm', 0.0)) >= min_height_mm
+
+
 def _flag(tm, name):
     """인식 v2 기능 스위치 (기본 꺼짐). 가짜 tm 에 없으면 False."""
     try:
@@ -194,12 +199,17 @@ class Executor:
                 raise TaskFailed(STACK_UNMEASURED_NOTICE)   # 포갬 높이를 모르면 실물에서 집지 않는다
             z_off = a.pick_z_offset
             handle_yaw = a.det.get('yaw')              # 인식 v2: 식탁 수저의 손잡이 방향 (없으면 None)
+            if self._push_nested_on_table(a):          # 12-02 포갠 그릇: 틈이 모자라면 안에서 밀고 다시 본 뒤 집는다
+                xyz = np.array(a.det['xyz'], float)
         else:                                          # 보관 자리 맨 위 (세팅)
             inventory = tm.db.inventory(a.src)
             if not inventory or inventory[-1] != a.item:
                 raise TaskFailed('보관 더미 맨 위의 식기가 계획과 달라요')
             xyz = np.array(list(a.src_xy) + [0.0], float)
             z_off = _loc_z(tm, a.src) + stack_top_offset(tm, inventory)
+            moved = self._push_nested_on_shelf(a, inventory, z_off)   # 12-02 선반 국그릇 안 밥그릇
+            if moved is not None:
+                xyz = np.array([*moved, 0.0], float)
             shelf = (getattr(tm, 'shelf_poses', None) or {}).get(a.src)
             if shelf is not None and shelf.get('line') is not None:   # 선반 수저 3D 축 (grasp:) → 식탁 수저와 같은 잡기
                 xyz = np.array(shelf['xyz'], float)
@@ -234,6 +244,69 @@ class Executor:
         self._log('pick', a, t0=t0)
         self._after_pick(a, xyz)
         return self._place_after_pick(a, place_z_offset)
+
+    # ------------------------------------------------------------------ 포갠 그릇 자동 밀기 (12-02)
+    def _nested_cfg(self, key):
+        cfg = self.tm.layout.get('nested_push') or {}
+        return bool(cfg.get(key, True)) and hasattr(self.tm, 'push_nested_if_needed')
+
+    def _push_nested_on_table(self, a):
+        """식탁에서 집을 그릇이 더 큰 그릇 안에 포개져 있고 로봇 쪽 틈이 모자라면, 안에서 먼 쪽으로 민 뒤 바로 위에서
+        다시 보고 a.det 를 바꾼다 (utensil_check 'n' 과 같은 계산). → 밀었으면 True."""
+        tm = self.tm
+        items = tm.layout.get('items') or {}
+        if not self._nested_cfg('auto_table') or not ((items.get(a.item) or {}).get('rim')):
+            return False
+        from assist_arm.execution.dish_nudge import nested_pairs
+        dets = [d for d in (getattr(self, 'dets', None) or []) if 'xyz' in d and d.get('cls') not in CONTAINABLE]
+        if not any(d is a.det for d in dets):
+            dets.append(a.det)
+        outer = next((o for i, o in nested_pairs(dets, items) if i is a.det), None)
+        if outer is None or not _deep_rim(items, outer['cls']):   # 접시 위에 놓인 그릇은 밀지 않음
+            return False
+        t0 = time.monotonic()
+        try:
+            new_xy = tm.push_nested_if_needed(a.det['cls'] if a.det['cls'] in items else a.item, a.det['xyz'][:2],
+                                              outer['cls'], outer['xyz'][:2], float(a.det['xyz'][2]), where='식탁')
+        except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+            self._log('nested_push', a, 'nested_push', success=False, code=_error_code(e), t0=t0)
+            raise
+        if new_xy is None:
+            return False
+        self._log('nested_push', a, 'nested_push', t0=t0)
+        moved = dict(a.det, xyz=np.array([*new_xy, float(a.det['xyz'][2])], float))
+        dets = [moved if d is a.det else d for d in (getattr(self, 'dets', None) or [])]
+        if hasattr(tm, 'refine_target'):
+            a.det, dets = tm.refine_target(moved, dets)   # 밀린 자리를 바로 위에서 다시 본다 (11-30 실물 교훈)
+        else:
+            a.det = moved
+        if getattr(self, 'dets', None) is not None:
+            self.dets = dets
+        return True
+
+    def _push_nested_on_shelf(self, a, inventory, z_off):
+        """선반 더미 맨 위 그릇이 바로 아래의 더 큰 그릇 안에 있으면(국그릇 안 밥그릇) 가운데 놓였다고 보고 같은 계산으로
+        민다. 카메라로 다시 보지 않으므로 계획한 만큼 옮긴 xy 로 집는다. → 새 xy 또는 None."""
+        tm = self.tm
+        items = tm.layout.get('items') or {}
+        if not self._nested_cfg('auto_shelf') or len(inventory) < 2:
+            return None
+        ri = (items.get(inventory[-1]) or {}).get('rim') or {}
+        ro = (items.get(inventory[-2]) or {}).get('rim') or {}
+        if not ri or not ro or float(ro.get('radius_mm', 0)) <= float(ri.get('radius_mm', 0)) \
+                or 'inner_depth_mm' not in ri or not _deep_rim(items, inventory[-2]):
+            return None
+        xy = np.asarray(a.src_xy[:2], float)
+        floor = float(tm.table_z) + float(z_off) + float(ri['height_mm']) - float(ri['inner_depth_mm'])
+        t0 = time.monotonic()
+        try:
+            new_xy = tm.push_nested_if_needed(inventory[-1], xy, inventory[-2], xy, floor, where=f'선반 {a.src}')
+        except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+            self._log('nested_push', a, 'nested_push', success=False, code=_error_code(e), t0=t0)
+            raise
+        if new_xy is not None:
+            self._log('nested_push', a, 'nested_push', t0=t0)
+        return new_xy
 
     def _place_after_pick(self, a, place_z_offset):
         tm = self.tm

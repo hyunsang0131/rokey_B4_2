@@ -565,6 +565,36 @@ class RobotIO:
             raise TaskFailed(f'미는 중 힘이 {rise:.0f} N 늘었어요 (그릇이 벽에 닿았거나 걸림)')
         return rise
 
+    # ---------------------------------------------------------------- 포갠 그릇 자동 밀기 (12-02, utensil_check 'n' 과 같은 계산)
+    def inside_push_plan(self, inner_cls, inner_xy, outer_cls, outer_xy):
+        """안쪽 그릇(inner)이 바깥 그릇(outer) 안에 있을 때 잡는 쪽 틈과 밀기 계획 (dish_nudge.plan_inside_push)."""
+        from assist_arm.execution import dish_nudge as dn
+        items = self.layout['items']
+        ri, ro = items[inner_cls]['rim'], items[outer_cls]['rim']
+        np_cfg = self.layout.get('nested_push') or {}
+        cfg = {**np_cfg, 'outer_wall_mm': float(ro['thickness_mm']), 'inner_wall_mm': float(ri['thickness_mm']),
+               'inner_slope': float((self.layout.get('utensil_3d') or {}).get('wall_slope', 0.35)),
+               'depth_below_rim_mm': float(ri['inner_depth_mm']) - float(np_cfg.get('tip_above_floor_mm', 15.0))}
+        return dn.plan_inside_push(inner_xy, outer_xy, float(ri['radius_mm']), float(ro['radius_mm']), cfg)
+
+    def push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where='식탁'):
+        """잡는 쪽 틈이 모자라면 안쪽 그릇 안에서 닫은 손가락으로 먼 쪽으로 민다. floor_z: 안쪽 그릇 안 바닥 베이스 z.
+        → 밀었으면 안쪽 그릇의 새 xy (계획값), 안 밀었으면 None. 밀어도 모자라면 TaskFailed (잡지 않음)."""
+        pl = self.inside_push_plan(inner_cls, inner_xy, outer_cls, outer_xy)
+        if not pl['push']:
+            if pl.get('no_room'):
+                raise TaskFailed(f"{where} 포갠 그릇: 잡을 틈 {pl['gap_before']:.0f} mm 인데 밀 자리가 없어요")
+            return None
+        if not pl.get('enough'):
+            raise TaskFailed(f"{where} 포갠 그릇: 밀어도 잡을 틈이 {pl['gap_after']:.0f} mm 로 모자라요 "
+                             f"(필요 {pl['need']:.0f} mm)")
+        tip = float(floor_z) + float((self.layout.get('nested_push') or {}).get('tip_above_floor_mm', 15.0))
+        self.state_note('NESTED_PUSH', f"{where} {inner_cls} in {outer_cls}: 틈 {pl['gap_before']:.0f} → "
+                                       f"{pl['gap_after']:.0f} mm, {pl['mm']:.0f} mm 밀기, 손끝 z {tip:.1f}")
+        rise = self.push_inside(pl['start'], pl['end'], tip)
+        self.get_logger().info(f'포갠 그릇 밀기 끝 (힘 변화 {rise:.1f} N)')
+        return np.asarray(inner_xy, float) + min(float(pl['mm']), float(pl['room'])) * np.asarray(pl['u'], float)
+
     def grasp_pose(self, item, xyz, z_offset=0.0, handle_yaw=None):
         """pick 이 쓰는 집기 자세 계산 (tools/grasp_calib.py 도 같은 계산을 쓴다).
         → (grasp, pre, opening, held_rim). grasp·pre 는 TCP [x, y, z, a, b, c]"""

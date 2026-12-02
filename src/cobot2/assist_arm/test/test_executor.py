@@ -929,3 +929,69 @@ def test_utensil_with_3d_line_in_bowl_is_picked_first_via_line(db):
     assert res == 'DONE', (tm.said, tm.moves)
     picks = [m for m in tm.moves if m[0] in ('pick', 'pick_line')]
     assert picks[0] == ('pick_line', 'spoon') and picks[1][:2] == ('pick', 'rice_bowl')
+
+
+# ---------------------------------------------------------------------- 12-02 포갠 그릇 자동 밀기
+CURRENT = yaml.safe_load(open(os.path.join(CFG, 'table_layout.yaml')))
+
+
+class PushTM(FakeTM):
+    """지금 배치(table_layout.yaml) + 밀기 기록. 밀기 계산은 RobotIO 와 같은 함수를 쓴다."""
+    table_z = CURRENT['table_z_mm']
+
+    def __init__(self, db, dets):
+        super().__init__(db, dets)
+        self.layout = CURRENT
+        self.planner = TablePlanner(CURRENT, workspace=CURRENT['planner_workspace'])
+        self.pushes, self.picks = [], []
+
+    inside_push_plan = RobotIO.inside_push_plan
+
+    def push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where='식탁'):
+        self.push_inside = lambda s, e, tip: self.pushes.append((where, inner_cls, outer_cls, tuple(s), tuple(e), tip)) or 0.0
+        self.get_logger = lambda: SimpleNamespace(info=lambda *_: None)
+        return RobotIO.push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where)
+
+    def pick(self, item, xyz, z_offset=0.0, **kw):
+        self.picks.append((item, [round(float(v), 1) for v in xyz[:2]]))
+        return super().pick(item, xyz, z_offset)
+
+
+def test_shelf_rice_inside_soup_is_pushed_before_pick(db):
+    for loc, items in CURRENT['rl_test_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm = PushTM(db, [])
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0]}}) == 'DONE'
+    shelf = [p for p in tm.pushes if p[0] == '선반 stack_A']
+    assert len(shelf) == 1 and shelf[0][1:3] == ('rice_bowl', 'soup_bowl')
+    pos = CURRENT['storage']['stacks']['stack_A']['pos']
+    rice = next(xy for item, xy in tm.picks if item == 'rice_bowl')
+    away = (rice[0] - pos[0]) * pos[0] + (rice[1] - pos[1]) * pos[1]
+    assert away > 0                                        # 로봇에서 먼 쪽으로 옮긴 자리에서 집는다
+    # 바닥 높이: 밥 테두리 = 선반면 + 국 56 + 26.5 + 26.5 + 11 = 선반 위 120 → 안쪽 바닥 = 테두리 − 51, 손끝 +15
+    floor = CURRENT['table_z_mm'] - 8.0 + 56.0 + 26.5 + 26.5 + 11.0 - 51.0
+    assert shelf[0][5] == pytest.approx(floor + 15.0)
+
+
+def test_table_nested_rice_is_pushed_only_when_gap_is_short(db):
+    for loc, items in CURRENT['initial_inventory'].items():
+        db.inventory_set(loc, list(items))
+    seat = {1: {'xy': [670.0, 0.0], 'state': 'DONE'}}
+    for rice_x, pushed in ((572.0, True), (592.0, False)):    # 로봇 쪽으로 쏠림(틈 ~0) / 먼 쪽(틈 ~20)
+        tm = PushTM(db, [det(1, 'soup_bowl', [580.0, 45.0]), det(2, 'rice_bowl', [rice_x, 45.0])])
+        tm.dets[1]['xyz'][2] = 40.0
+        run_plan(tm, 'clear', seats=seat, max_actions=1)
+        assert bool([p for p in tm.pushes if p[0] == '식탁']) is pushed
+        assert tm.picks[0][0] == 'rice_bowl'
+        if pushed:
+            assert tm.picks[0][1][0] > rice_x               # 민 자리(먼 쪽)에서 집는다
+            assert tm.pushes[0][5] == pytest.approx(40.0 + 15.0)
+        db.inventory_set('stack_B', list(CURRENT['initial_inventory']['stack_B']))
+
+
+def test_rice_on_plate_is_not_pushed(db):
+    for loc, items in CURRENT['initial_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm = PushTM(db, [det(1, 'plate', [450.0, 0.0]), det(2, 'rice_bowl', [445.0, 0.0])])
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert tm.pushes == []
