@@ -1074,8 +1074,8 @@ def test_seat_utensils_are_placed_with_handle_toward_person_12_02(db):
     tm.place = place
     seats = {i: {'xy': xy} for i, xy in enumerate(([400.0, -265.0], [400.0, 265.0], [670.0, 0.0]), 1)}
     assert run_plan(tm, 'set_table', seats=seats) == 'DONE'
-    want = {(533, -245): (0, -1), (267, 245): (0, 1), (650, 133): (1, 0),        # 숟가락
-            (571, -245): (0, -1), (229, 245): (0, 1), (650, 171): (1, 0)}        # 포크
+    want = {(545, -245): (0, -1), (255, 245): (0, 1), (650, 145): (1, 0),        # 숟가락 (12-02 템플릿 v −145)
+            (582, -245): (0, -1), (218, 245): (0, 1), (650, 182): (1, 0)}        # 포크 (v −182)
     got = {xy: hd for item in dirs for xy, hd in dirs[item]}
     assert got == want
     assert getattr(tm, 'place_handle_dir', None) is None
