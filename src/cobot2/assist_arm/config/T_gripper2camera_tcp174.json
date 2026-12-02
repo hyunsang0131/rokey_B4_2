@@ -1,0 +1,70 @@
+{
+ "what": "TCP(GripperDA_v1, link_6 +Z 174 mm) -> camera_color_optical_frame, mm",
+ "made": "2026-11-29 Claude, 은상 체스보드 샘플 16개(samples_chessboard_25mm/samples.jsonl), cv2 DANIILIDIS, link_6 기준 해에 TCP 174 를 뺌",
+ "board_consistency_mm": {
+  "median": 1.05,
+  "max": 3.46
+ },
+ "board_consistency_deg": {
+  "median": 0.58,
+  "max": 2.13
+ },
+ "link6_to_camera_mm": [
+  [
+   -0.9999,
+   -0.0167,
+   0.0029,
+   33.6946
+  ],
+  [
+   0.0168,
+   -0.9998,
+   0.0118,
+   75.5736
+  ],
+  [
+   0.0027,
+   0.0118,
+   0.9999,
+   24.1039
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "tcp174_to_camera_mm": [
+  [
+   -0.9999,
+   -0.0167,
+   0.0029,
+   33.6946
+  ],
+  [
+   0.0168,
+   -0.9998,
+   0.0118,
+   75.5736
+  ],
+  [
+   0.0027,
+   0.0118,
+   0.9999,
+   -149.8961
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "previous_robot_control_npy_translation_mm": [
+  33.0937,
+  75.7056,
+  -233.5689
+ ],
+ "verify": "테이프 칸 그릇 위치로 확인 전 (tools/handeye_check.py)"
+}

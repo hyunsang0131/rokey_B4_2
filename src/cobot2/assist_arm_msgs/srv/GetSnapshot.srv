@@ -1,0 +1,12 @@
+# task_manager → rs_perception (/assist/get_snapshot). 관찰 자세에 멈춘 빈손 상태에서만 부름. 요청 이후 영상으로 만든 결과
+string[] types                     # 찾을 종류 (비우면 설정의 전체), "spill" 을 넣으면 얼룩도
+---
+bool success
+string message
+builtin_interfaces/Time stamp      # 찍은 시각
+geometry_msgs/Pose tcp             # 찍은 순간 TCP 자세 (base_link, m) — 손목 카메라 → base 변환에 쓴 값
+assist_arm_msgs/DetectedObject[] objects
+bool spill_detected
+string spill_label                 # liquid / powder
+geometry_msgs/Point spill_position # base_link, m
+float32 spill_size                 # m (대략 긴 변)

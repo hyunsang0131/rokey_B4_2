@@ -1,0 +1,311 @@
+# 호연 특수 동작 3종 설정 (mm, deg, s). 현상 님 table_layout.yaml / waypoints.yaml 은 읽기만 하고 안 바꿈.
+# 전부 실측 전 초기값 — 실물에서 grasp_calib.py 방식으로 재서 고친다.
+#
+# 높이 표기: *_tip_z = 지지면(식탁 table_z_mm) 위 '닫은 손끝' 높이. TCP z = table_z + tip_below_tcp_mm + tip_z
+#   (tip_below_tcp_mm 가 layout 에 없으면 0 — 예전 브랜치 호환)
+
+common:
+  orientation: [0.0, 180.0, 0.0]          # 수직 하향 (두산 ZYZ)
+  transit_tip_z: 150.0                    # 이동할 때 손끝 높이
+  log_jsonl: ~/data/assist_arm/special_log.jsonl
+  use_world_db: true                      # assist_world 가 있으면 결과·이동을 world_state.db 에 기록
+
+# ---------------------------------------------------------------- 1. 물 따르기 (돌멩이)
+pour:
+  cup_class: cup
+  bottle_class: bottle
+  fallback_bottle_xy: [450.0, 250.0]      # 비전이 물통을 못 찾을 때 (waypoints.pour.bottle_pos 와 같게)
+  cup_inner_radius_mm: 35.0               # 안지름/2 (자로 재기)
+  cup_inner_depth_mm: 80.0                # 측정이 안 될 때만 씀 (보통은 테두리 − 바닥 측정값)
+  cup_rim_tip_z: 91.0                     # 컵 높이 (12-01 형님 실측 9.1 cm)
+  target_fill: [0.40, 0.70]               # 안쪽 깊이 대비 목표 범위 [h_lo, h_hi]
+  rim_margin_mm: 15.0                     # 절대 상한 h_max = 깊이 − 이 값
+  max_rounds: 4
+  first_angle_deg: 100.0                  # 1회차 최대 각도 (흐르기 시작 각도 실측 후 조정)
+  angle_step_round_deg: 10.0              # 회차마다 더 기울이는 양
+  max_angle_deg: 130.0
+  tilt_step_deg: 5.0                      # 기울이는 한 걸음
+  pre_flow_deg: 80.0                      # 여기까지는 한 번에 천천히
+  hold_sec: 0.5
+  tilt_vel_mms: 40.0
+  carry_vel_mms: 100.0                    # 물통 든 채 이동 상한
+  # 물통 파지: 옆에서 (11-30 가상 컨트롤러 시험으로 변경 — 위에서 잡고 로봇 쪽으로 기울이면 닿지 않음)
+  pour_dir_xy: null                       # 기울이는 방향을 고정할 때만 (수평 xy). null 이면 pour_dir_options 중 닿는 것
+  bottle_open_width: 750                  # RG2 1/10 mm. 몸통 Ø60 + 15 (12-01 형님: 좁게)
+  grip_height_mm: 50.0                    # 물통 몸통(바닥~100 mm) 가운데를 잡음 (12-01 실측). 예전 70
+  cup_side_grasp: false                   # 12-01 형님: 컵은 위에서 몸통 바깥을 감싸 쥠 (옆 잡기는 노란 선반 먼 쪽에서 무리)
+  yellow:                                 # 12-01 노란 선반에서 물 따르기 (yellow_pour.py)
+    enable: true
+    pour_in_place_first: true             # 12-02 형님: 컵을 지금 자리에서 따를 수 있으면(실물 IK 확인) 옮기지 않음
+    cup_spots: [[-480, 40], [-450, -40], [-500, -60], [-520, 20], [-420, 60]]   # 옮길 때 후보 (12-02: −340 은 물통 옮기는 직선이 안 닿아 뺌, 옮기기 전 IK 확인)
+    taught_bottle:                        # 12-01 17:07 형님 교시 물통 잡기 (TCP GripperDA_v1). 따르기는 6축만 돌림
+      enable: true
+      bottle_xy: [-507.5, 77.5]           # 교시 때 물통 위치 (스캔 값). 지금 위치와 차이만큼 p2·p1 평행 이동
+                                          #   12-02 16:xx 형님 재교시: 같은 자리 물통의 노란 선반 비전 값 (17:01 실행 −507/−508, 76/79).
+                                          #   (손목 depth 로 잰 실제 축은 (−527.5, 73.4) — 위에서 본 비전이 로봇 쪽으로 ~20 mm 쏠림. 런타임도 같은 비전이라 차이만 씀)
+      taught_top_z: 141.5                 # 12-02: 교시 때 비전 물통 윗면 z (보정 후). 지금 값과 차이만큼 잡는 높이를 같이 올리고 내림
+      top_shift_max_mm: 15.0              #   그 차이가 이보다 크면 비전 오류로 보고 교시 높이 그대로
+      max_shift_mm: 60.0                  # 이 안이면 평행 이동, 넘으면 교시 자세를 물통 방향만큼 돌리고 반경 차이만큼 옮김
+      max_rotate_deg: 30.0
+      grip_stiffness: [1500, 1500, 1500, 200, 200, 200]   # 12-02 형님: 부드럽게(250) 하니 너무 깊이 들어가 기울어 잡힘 → 이전 방식으로 되돌림
+      grip_force: 400                     # 0.1 N. 12-02: 돌 넣은 물통(2 kg 가까이) → RG2 최대 40 N
+      p5_j: [-131.39, -27.98, 109.90, -2.65, 95.56, 42.25]
+      p4_j: [-238.22, -13.73, 100.36, 3.09, 91.39, -64.02]
+      p3_j: [-238.61, -7.50, 107.38, 30.10, 68.31, -63.65]
+      p2: [-377.56, 164.97, 117.27, 33.76, -93.60, -88.62]   # 12-02 재교시: 예전 p2 를 p1 이 옮겨진 만큼 (+84.47, −11.14, +7.96) 같이 옮김
+      p1: [-500.64, 95.31, 97.89, 36.99, -90.77, -89.79]     # 12-02 형님 재교시 p1 (posj [-227.10, 39.80, 121.48, 95.42, 87.22, -71.18]). 예전 [-585.11, 106.45, 89.93, 36.88, -91.66, -89.43]
+      open_width: 750                     # 좁게 (몸통 Ø60 + 15)
+      joint_vel: 30.0
+      final_vel: 30.0
+      lift_mm: 30.0
+      shelf_mm: 30.0                      # 노란 선반 면 = table_z + 30
+      bottle_h_mm: 130.0                  # 12-02 형님 자 실측: 목+몸통 약 130 (손목 depth 로는 ≈125). 입구 높이는 top_above_grasp_mm 로 따로 계산
+      top_above_grasp_mm: 54.1            # 12-02 p1 depth: 입구 윗면이 잡은 TCP 보다 54 mm 위 (152 − 97.9). 있으면 입구 높이를 이걸로 계산
+      axis_ahead_mm: 34.6                 # 12-02 p1 depth: 물통 축이 TCP 보다 다가간 방향으로 34.6 mm 앞 (옆으로 1.3). 예전 17 → 입구가 컵 중심에서 ~20 mm 빗나감
+      grasp_back_mm: 15.0                 # 12-02 17:3x 형님 사진: 물통이 손가락 안쪽 링크에 닿아 RG2 안전 회로 1 → 이만큼 덜 들어가 잡음
+                                          #   (사진: 손끝 패드 가운데가 물통 축보다 ~15 mm 앞). 따를 때 축 = axis_ahead + 이 값 (≈ 49.6)
+      safety_back_mm: 4.0                 # 놓을 때 안전 회로가 걸리면 툴 z 반대로 이만큼 천천히 빼고 다시 열기
+      measure_grip: true                  # 12-02: 잡고 든 직후 손목 depth 로 물통 목을 재서 실제 축·입구 높이로 따름 (실패·±25 넘으면 설정값)
+      measure_tol_mm: 25.0
+      mouth_radius_mm: 20.0               # 입구(뚜껑 Ø47) 반지름 → 최대로 꺾었을 때 물 나오는 점(입구 가장 낮은 점)을 컵 중심에
+      grasp_z_mm: 97.89                   # 물통 잡는 TCP 높이 (형님 재교시 p1, 12-02). 비전 윗면 z 가 교시 때와 다르면 그만큼 보정 (taught_top_z)
+      place_vel: 8.0                      # 물통 내려놓을 때 순응 제어로 내려가는 속도
+      release_force: 150                  # 놓을 때 그리퍼 여는 힘 (0.1 N, 천천히·약하게)
+      relieve_mm: 2.0                     # 12-02: 바닥 닿은 뒤 순응 끄고 이만큼 들어 누르던 힘을 푼 다음 열기
+      release_wide_width: 900             # 12-02: 750 으로 세 번 안 열리면 마지막 한 번만 90 mm (몸통 Ø60 + 30). 형님 '좁게' 규칙 예외 — 쥔 채 멈추는 것보다 나음
+      mouth_above_rim_mm: 30.0            # 최대 각도에서 입구 높이 (컵 테두리 위)
+      bottom_clear_mm: 20.0               # 세운 채 컵 옆으로 갈 때 물통 바닥이 테두리보다 이만큼 위
+      carry_extra_mm: 20.0
+      tilt_vel_mms: 20.0                  # 12-02: 무거운 물통 → 기울이기 천천히
+      tilt_sign_try: [-1, 1]              # 6축 돌리는 방향. −1 = 물통 쪽에서 따름 (컵 위를 안 지나감, 실물 IK 닿음)
+    cup_inner_grip: false                 # (안 씀) 안쪽 벌려 잡기
+    cup_rim_grip: true                    # 12-01 형님: 그리퍼 좁게(30 mm) 벌려 로봇 쪽 테두리를 집기 → 옮겨서 살살 내려놓고 좁게 벌려 위로 빠짐
+    cup_rim_radius_mm: 37.0               # 테두리 벽 중심 반지름 (바깥 Ø75~76, 두께 2)
+    cup_rim_depth_mm: 32.0                # 손끝이 테두리 위끝에서 이만큼 아래를 집음 (12-01 형님: 1 cm 더, 또 1 cm 더)
+    cup_rim_open_width: 300
+    cup_rim_force: 150                    # 0.1 N (15 N, 종이컵 안 찌그러지게)
+    cup_height_mm: 91.0                   # 실측: 높이 91, 바깥 Ø75~76, 테두리 2 mm → 안쪽 Ø≈71, 안쪽 깊이 87
+    cup_in_depth_mm: 25.0                 # 손끝이 테두리 아래로 들어가는 깊이 (안쪽 바닥까지 87)
+    cup_in_above_mm: 60.0                 # 컵 위 이 높이에서 수직으로 내려감
+    cup_in_vel_mms: 15.0                  # 컵 쪽으로 내려가기·빠지기 (12-01 형님: 천천히)
+    cup_place_vel_mms: 15.0               # 컵 내려놓기 마지막 구간 (닿기 전까지)
+    cup_recheck: true                     # 컵 옮긴 뒤 노란 선반을 다시 보고 컵 중심 보정 → 그 중심에 따르기
+    cup_in_open_width: 800                # RG2 0.1 mm 단위. 안쪽 71 mm 보다 크게 명령 → 벽에 닿으면 멈춤
+    cup_in_force: 200                     # 0.1 N 단위 (20 N)
+    cup_in_release_width: 200             # 놓을 때 이만큼으로 모음
+    clear_margin_mm: 25.0                 # 다른 물건과 반지름 합 + 이만큼
+    cup_open_width: 1000                  # 컵 바깥 감싸기 (지름 75~76 → 최대로 벌림)
+    cup_lift_mm: 80.0                     # 컵 집은 뒤 들어 올리는 높이. 노란 선반 먼 쪽에서 수직으로 닿는 높이 안 (손끝 선반 위 ~125, 가상 IK)
+    pour_dir_deg: 90.0                    # 옆으로 기울이기 (0 = 바깥쪽은 팔이 안 닿음)
+    grasp_pitch_deg: 10.0                 # 노란 선반 물통 옆 잡기: 거의 수평 (형님 교시 p1 형태, 손목 뒤집힌 해 3). 가상 IK 로 닿음
+    pour_angle_deg: 120.0                 # 12-02 형님: 돌 넣으니 수직(90)보다 더 기울여야 나옴 → 120
+    pour_hold_sec: 2.0                    # 최대 각도에서 머무는 시간 — 실물 보고 조정
+    pour_target_offset_mm: [7.0, 7.0]     # 12-02 17:52 형님: 물이 컵 중심보다 로봇에서 먼 쪽·물통 반대쪽으로 5~10 mm → 로봇 쪽 +7, 물통 쪽 +7. 입구 목표를 컵 중심에서 [로봇 쪽 +/바깥 −, 물통 쪽 +/반대 −] mm 만큼 옮김. 물이 떨어진 자리 보고 조정
+    serve_cup: true                       # 다 따르면 컵을 사용자 손 옆으로
+  carry_z_mm: 420.0                       # 물·컵 든 채 몸통 돌 때 먼저 올리는 TCP 높이 (철 구조물 150·휴지 상자 위로)
+  grip_depth_mm: 15.0                     # 손끝이 축에서 앞쪽으로 (몸통을 감싸게)
+  grip_roll_deg: 0.0                      # 툴 z 둘레 손가락 방향 보정 (손가락이 몸통 양옆에 오게)
+  side_approach_mm: 100.0                 # 옆에서 다가가는 거리
+  side_lift_mm: 30.0                      # 잡고 살짝 들기
+  mouth_above_grip_mm: 70.0               # 잡는 점 → 입구 (축 방향)
+  bottle_length_mm: 140.0                 # 입구 → 바닥 (= 세운 물통 높이)
+  bottle_body_diameter_mm: 60.0           # 12-01 형님 실측: 굵은 몸통 6 cm, 몸통 높이 약 10 cm, 뚜껑(입구) 4.7 cm. 뚜껑은 열어 둔 상태
+  bottom_clear_mm: 20.0
+  spout_above_rim_mm: 40.0                # 따를 때 입구가 컵 테두리 위로
+  spout_start_offset_mm: 90.0             # 세운 채로는 컵에서 로봇 쪽으로 비켜서 시작
+  over_cup_by_deg: 60.0
+  rest_offset_mm: 150.0                   # 회차 사이 물통 내려둘 자리 (컵 옆, 따르는 방향 반대쪽)
+  rest_clear_mm: 150.0                    # 그 자리가 다른 물체 중심에서 이만큼 떨어져야 씀. 아니면 물통 원래 자리
+  obstacle_classes: [bowl, rice_bowl, soup_bowl, plate, spoon, fork, cup, magic_block, tissue_box]
+  cup_outer_radius_mm: 38.0               # 12-01 형님 실측: 윗면 바깥 지름 7.5~7.6 cm
+  gripper_radius_mm: 45.0
+  gripper_len_mm: 150.0                   # 손끝 → 그리퍼 뿌리 (충돌 검사)
+  gripper_rim_clear_mm: 20.0
+  gripper_table_clear_mm: 30.0
+  carry_raise_mm: 80.0                    # 잡은 뒤·놓기 전 위로 띄우는 높이
+  max_pour_radius_mm: 620.0               # 베이스에서 이보다 먼 컵은 pour_spot 으로 옮겨서 따름 (650 에서 닿지 않음)
+  pour_spot_xy: [450.0, -250.0]           # waypoints.pour.cup_spot 과 같게
+  pour_dir_options: [90.0, -90.0]         # 옆으로 따르기 (바깥쪽 0° 는 손목이 너무 접혀 닿지 않음 — 11-30 IK 시험)
+  grasp_pitch_deg: 30.0                   # 식탁 위 물통 옆 잡기 (예전 그대로). 노란 선반은 pour.yellow.grasp_pitch_deg
+  # 수위 관찰 (물통은 옆 자리에 내려놓고 카메라를 컵 바로 위로)
+  view_cam_above_rim_mm: 300.0
+  settle_sec: 0.5
+  # 힘 (보조·안전)
+  force_samples: 20
+  force_sample_dt: 0.05
+  collision_force_n: 8.0                  # 기울이기 중 시작값 대비 변화 > 이 값 → 멈추고 들기
+  weight_min_drop_n: 0.3                  # F0−F1 이 이보다 작고 h 도 그대로면 '안 나옴'
+  shake_deg: 5.0
+  # 끝나고
+  cup_grasp_tip_z: 50.0
+  cup_place_tip_z: 52.0
+  cup_open_width: 900
+  cup_near_hand_mm: 0.0                   # 12-02 형님: 손동작 한 자리 그대로 (손은 뺌)
+  place_soft_last_mm: 10.0                # 내려놓기 마지막 구간 (실물: 순응 z 500 N/m)
+  place_stiffness: [3000.0, 3000.0, 500.0, 200.0, 200.0, 200.0]
+  place_contact_n: 3.0
+  # 시뮬레이터 (dry_run 또는 level_source: fake)
+  level_source: auto                      # auto(dry_run 이면 fake) | depth | fake
+  fake: {inner_depth_mm: 80.0, flow_angle_deg: 95.0, gain_mm_per_deg: 0.9, stock_mm: 55.0, noise_mm: 1.0}
+
+# ---------------------------------------------------------------- 2. 휴지 (튀어나온 휴지를 넓게 벌려 집기)
+tissue:
+  box_class: tissue_box
+  fallback_box: null                      # 예: {xyz: [350.0, 300.0, 100.0], yaw_deg: 0.0}  (dry_run 은 아래 dry_box)
+  dry_box: {xyz: [350.0, 300.0, 100.0], yaw_deg: 0.0}   # xyz z = 상자 윗면 (베이스 mm)
+  box_top_from: vision                    # vision: 검출 z 가 윗면 | config: 아래 box_height_mm 사용
+  box_height_mm: 100.0
+  open_width: 1000                        # 최대로 벌림 (100 mm)
+  grasp_above_top_mm: 8.0                 # 손끝 = 윗면 + 8 (12-01: +20 에서 휴지를 끝까지 못 잡음)
+  open_tip_rise_mm: 0.0                   # 넓게 벌리면 RG2 손끝이 올라가는 양 (실측 보정)
+  yaw_offset_deg: -175.0                  # 12-01 실물: 노란 선반 준비 자세 손목 방향과 같게(돌리지 않고 바로 내려감). 예전 90 (입구 긴 축과 수직)
+  approach_above_mm: 60.0                 # 12-01 실물: 노란 선반 상자 위 120 은 팔이 안 닿음 → 60
+  final_vel_mms: 40.0
+  pull_up_mm: 100.0                       # 12-01: 노란 선반 (−532,−197) 에서 TCP 383 은 팔이 안 닿음(가상 IK) → 100 (TCP 333 닿음)
+  pull_vel_mms: 50.0
+  near_hand_mm: 0.0                       # 12-02 형님: 손동작 한 자리 그대로 (손은 뺌)
+  carry_via_frac: 0.5                     # 상자 → 손 옆 사이 중간 경유점 (뽑은 높이 유지)
+  carry_via_max_tip_z: 260.0
+  carry_tip_z: 170.0                      # 손 옆 위 높이. 가상 M0609 IK: (650,0) 에서 손끝 180 까지 닿고 200 부터 불가
+  release_tip_z: 60.0                     # 식탁 위 이 높이에서 놓아 떨어뜨림
+
+# ---------------------------------------------------------------- 3. 닦기 미러링 (매직블록, 5 초 지연)
+# 닦기는 magic_block 만 씀 (휴지 아님). 휴지(tissue_box)는 휴지 손동작 → bring_tissue 에서만.
+wipe:
+  block_class: magic_block
+  fallback_block_xy: [300.0, 350.0]       # 비전이 못 찾을 때 (waypoints.wipe.rag_pos 와 같게)
+  block_size_mm: [65.0, 101.0, 22.0]     # 12-01 형님 실측: 가로 65 × 세로 101 × 높이 22, 짧은 쪽(65)을 집음
+  block_grasp_tip_z: -14.0                # 12-01 형님 실물: 3 mm 에서 안 잡힘 → TCP 를 17 mm 더 내림 (손끝 계산값 기준 −14)
+  block_open_width: 800                   # 65 + 15 (좁게)
+  block_grip_width: 600                   # 12-01 형님: 60 mm 까지만 좁힘 (너무 세게 쥐지 않게, 블록 65)
+  block_grip_force: 200                   # 0.1 N
+  block_down_vel: 8.0                     # 마지막 15 mm 순응 제어로 내려가는 속도
+  block_contact_n: 4.0                     # 바닥 닿음 판단 힘 변화 (12-02: 2.5 는 순응 켜는 순간 튀어 오인)
+  hover_tcp_z_abs: 72.0                   # 12-01 형님: 식탁 위 5 mm 닦기 = TCP 절대 z 약 71 (안전 하한 71.2 보다 위로 72)
+  block_protrude_mm: -14.0                # = block_grasp_tip_z (잡을 때 TCP 와 블록 밑면 거리가 같도록 → 닦을 때 밑면이 hover_mm 에)
+  block_preheld: false                    # true: 이미 쥐고 기다림 (지연을 정확히 5 초로 맞출 때)
+  hover_mm: 10.0                          # 12-02 형님: 블록 밑면이 식탁 표면 위 10 mm
+  touch_calib: false                      # true 면 식탁에 살짝 닿아 높이를 재고 hover_mm 올림 (기본 끔: 깊이로 잰 블록 높이 사용)
+  # 녹화
+  track_point: three_tips                 # three_tips: 검지·중지·약지 끝 중심 (11-30 형님 요청, 기본) | palm | fingertip
+                                          # 손 점 순서를 믿을 수 없는 프레임(점 빠짐)은 손바닥 중심으로 대체
+  hand_sources: [rs, webcam]              # 녹화는 첫 번째(rs: 손목 RealSense 3D), 안전 감시는 모두
+  prebuffer_sec: 4.0                      # 동작이 확정되기 전부터 이미 닦던 구간
+  max_record_sec: 8.0
+  end_still_mm: 15.0
+  end_still_sec: 1.0
+  hand_max_height_mm: 150.0               # 식탁 위 이보다 높으면 닦기가 아님 (손 든 것)
+  # 경로 만드는 방식
+  wipe_mode: area                         # area: 손바닥 중심점들 가운데 기준 영역(사각형, 주축 방향) 안을 지그재그 (기본)
+                                          # path: 손바닥 중심이 지나간 길을 그대로 따라 함 (미러링 느낌)
+  area_percentile: [5.0, 95.0]            # 영역 범위 — 튀는 점 무시
+  area_min_mm: [45.0, 30.0]               # 12-02 형님: 최소 범위 살짝 줄임 (60×40 → 45×30)
+  row_step_mm: 30.0                       # 지그재그 줄 간격 (매직블록 폭보다 좁게)
+  area_speed_mms: 40.0
+  # 지연·재생
+  delay_sec: 5.0                          # 사람이 시작한 시각 + 5 초 이후에 따라 함
+  delay_from: start                       # start | end (end: 사람이 끝낸 시각 + delay)
+  min_after_end_sec: 1.0
+  smooth_sec: 0.3
+  rdp_eps_mm: 4.0
+  min_step_mm: 8.0
+  max_points: 40
+  max_speed_mms: 60.0
+  max_extent_mm: 200.0                    # 경로 중심에서 이 반경 밖은 자름
+  max_reach_radius_mm: 680.0              # 로봇 베이스에서 이보다 먼 점은 반지름 방향으로 당김 (TCP174 식탁 높이, x≈740 불가)
+  min_reach_radius_mm: 550.0              # 실물 IK 로 줄이다 이보다 작아지면 안 함
+  min_length_mm: 40.0
+  fallback_zigzag: true                   # 경로를 못 얻으면 기본 지그재그 (120×80, 3줄)
+  # 사람 안전 (닿지 않기 — 위치 제어가 주, 순응은 안전망)
+  clear_margin_mm: 250.0                  # 손·팔이 경로에서 이보다 멀어야 시작/계속 (safety pause_mm 200 보다 크게)
+  clear_hold_sec: 1.0                     # 그 상태가 이만큼 유지돼야 시작
+  wait_clear_timeout_sec: 15.0            # 이 안에 안 비키면 안 함
+  hand_max_age_sec: 0.5
+  monitor_alive_sec: 1.0                  # 손 감시 토픽이 이 안에 한 번은 와야 함 (없으면 안전 판단 불가 → 안 함)
+  require_monitor: true                   # dry_run 에서는 false 로 덮어쓸 수 있음
+  stiffness: [3000.0, 3000.0, 200.0, 200.0, 200.0, 200.0]
+  contact_force_n: 5.0                    # 시작값 대비 힘 변화 > 이 값 → 멈추고 들기
+  use_spline: true                        # true: amovesx 한 번 (부드러움) / false: 점마다 amovel
+  descend_vel_mms: 40.0
+  dry_time_scale: 0.2                     # dry_run 재생 시간 배율 (시험 빨리)
+
+# ---------------------------------------------------------------- 4. 다자세 스캔 + 뒤쪽 특수 선반 (2026-11-30, scan_views.py)
+# 특수 선반 위치·높이는 아직 임시값 — 실측해서 special_shelf 와 special_shelf 자세(joints)를 고친다.
+#   자세 다시 계산: ~/data/integ_1130/tools/solve_view.py x y 면z 카메라높이  (ws_dsr 셸, 에뮬레이터 TCP 174)
+scan:
+  classes: [rice_bowl, soup_bowl, plate, cup, spoon, fork, bottle, magic_block, tissue_box, tissue]   # tissue = 뽑힌 휴지 (잡는 중심용, DB 물체 아님)
+  merge_mm: 35.0                          # 여러 자세에서 본 같은 물체를 하나로
+  # 손 관찰 자세 (12-01 형님: 예전 table_view_j [0,-10,100,0,80,0] 은 기울고 너무 가까움 → 홈 위로 높인 수직 자세)
+  #   TCP (450, −76, 440) 수직 하향 → 카메라 식탁 위 약 590 mm, 시야 x 10~820 · y −228~228. 수직으로 더 높이면 5축이 135° 한계를 넘음
+  hand_view_j: [-10.4, 23.4, 29.3, 0.0, 127.3, -10.4]
+  unwind_on_rest: true                    # 작업 끝날 때마다 홈을 거쳐 손목·케이블 꼬임 풀기
+  rest_rescan: true                       # 12-02 형님: 작업 뒤 식탁 다시 보기는 함 (얼룩 찾기는 아예 안 함)
+  rest_rescan_sec: 0.0                    # 0 = 작업이 끝날 때마다 식탁 다시 봄 (시작 스캔 직후 한 번은 생략)
+  min_radius_mm: 300.0                    # 직선 이동 목표가 로봇 베이스에서 이보다 가까우면 바깥으로 밀어냄 (12-01 리허설: 휴지 경유점이 반경 115)
+  unwind_between: true                    # 스캔 중 몸통을 크게 돌리기 전·후 홈 경유
+  view_settle_sec: 2.0                    # 스캔 자세마다 멈춘 뒤 기다림 (12-01: 천천히·정확히)
+  view_collect_sec: 6.0                   # 자세마다 적어도 이만큼 멈춰서 비전을 모음 (안정화 결과 + 원본 프레임 다수결·중앙값)
+  view_max_sec: 15.0                      # 결과가 같아질 때까지 기다리는 최대 시간
+  task_view_collect_sec: 8.0              # 작업 중 노란 선반 다시 보기 (12-01: 비전 ~0.6 장/초. 한 번 보고 컵·물통·휴지 같이 기억)
+  task_view_max_sec: 15.0                 # 스캔과 같게
+  shelf_memory_sec: 120.0                 # 노란 선반을 본 뒤 이 시간 안 작업은 다시 안 보고 그 결과 씀 (물건 옮기면 지움)
+  view_same_count: 3                      # 같은 결과(종류·좌표 15 mm 안)가 연속 이만큼 나오면 그 자세 확정 → 다음 자세
+  view_min_frames: 8                      # 원본 프레임이 이보다 적으면 원본 보충 안 함
+  view_min_ratio: 0.6                     # 원본에서 이 비율 이상 프레임에 나온 물체만
+  joint_vel_dps: 25.0                     # 스캔 자세로 옮길 때 관절 속도 (기본 60 → 천천히)
+  image_dir: ~/data/integ_1130/logs/scan  # 스캔 자세마다 비전 화면 저장
+  layout_tol_mm: 60.0                     # 설정 배치와 이보다 멀면 '자리 다름'
+  cross_deg: 100.0                        # 베이스 기준 방향이 이보다 크게 바뀌는 직선 이동은 옆 경유점으로
+  arc_radius_mm: 450.0
+  arc_min_z_mm: 250.0
+  views:                                  # 12-01 14시 형님 최종 스캔 모션 (Downloads/main_table.json, main_shelf_add_shelf.json, TCP GripperDA_v1)
+    #   식탁 3 (수직, 오른쪽→가운데→왼쪽: 6축 178→190→202 로 조금씩) → 옆 선반 1 → 홈(6축 0 으로 풀기) → 노란 선반 1 (1축 마이너스)
+    - {name: table_top_right, joints: [-1.29, 28.66, 20.8, -0.02, 130.59, 178.21], region: {x: [120, 900], y: [-325, 325], classes: [rice_bowl, soup_bowl, plate, cup, spoon, fork]}}
+    - {name: table_top, joints: [10.13, 28.81, 20.53, -0.16, 130.67, 189.6], region: {x: [120, 900], y: [-325, 325], classes: [rice_bowl, soup_bowl, plate, cup, spoon, fork]}}
+    - {name: table_top_left, joints: [22.34, 28.09, 21.4, -0.07, 130.6, 201.65], region: {x: [120, 900], y: [-325, 325], classes: [rice_bowl, soup_bowl, plate, cup, spoon, fork]}}
+    - {name: shelf_top, joints: [-48.37, 18.56, 36.82, 0.37, 125.33, 131.37], region: {x: [-78, 925], y: [-627, -328], surface_mm: -8, storage: true, classes: [rice_bowl, soup_bowl, plate, spoon, fork]}}
+    - {name: add_shelf_top, scan: false, joints: [-183.6, 17.6, 37.13, -0.63, 125.11, -4.13], region: {x: [-780, -180], y: [-320, 240], surface_mm: 30, classes: [bottle, cup, tissue_box, magic_block, tissue]}}   # 12-02: 경유만 (재지 않음)
+    # 12-02 형님: 노란 선반은 위 자세(기존 끝점)를 거쳐 더 가까운 아래 자세에서 잼 → 다른 것 오인식 줄이기. 작업도 이 결과로
+    #   p1 posx (−382.5, −23.2, 333.6, 119.14, −179.12, 29.16) TCP GripperDA_v1
+    - {name: yellow_close, via: [[-183.6, 17.6, 37.13, -0.63, 125.11, -4.13]], joints: [-178.19, 3.85, 72.73, 0.76, 103.82, -267.85], region: {x: [-780, -180], y: [-320, 240], surface_mm: 30, classes: [bottle, cup, tissue_box, magic_block, tissue]}}
+  # 몸통을 크게 도는 이동(노란 선반 ↔ 식탁): 들기 → 높은 관절 자세들 → 목적지. 12-01 실물: 옆 선반 철 구조물(150 mm)·휴지 상자에 컵이 걸림
+  #   세 자세 모두 TCP z 450~470 수직 하향 (가상 M0609 IK, 5축 ≤ 130). 손끝 약 380~400 → 들고 있는 물건이 구조물 위로 넉넉히
+  cross_lift_z_mm: 450.0
+  carry_z_mm: 480.0                       # 컵·물통을 든 채 노란 선반 ↔ 옆 선반·식탁 돌 때 먼저 올리는 TCP 높이
+  carry_joint_vel: 20.0                   # 컵 든 채 높은 관절 자세로 돌 때 관절 속도 (도/초)
+  carry_min_z_mm: 460.0                   # 철 프레임 250 + 여유 60, 테두리로 든 컵 바닥 = TCP − 151 → 이보다 낮으면 돌지 않음
+  gripper:                                # 12-01 형님: 휴지 가져올 때만 활짝, 나머지는 늘 좁게 열고 잡고 놓기
+    narrow_open_width: 300                # 30 mm (수저·포크 잡는 폭)
+    wide_threshold: 950                   # 이 폭 이상 '활짝' 요청 → narrow 로 바꿈 (휴지 제외)
+    release_width: {bottle: 750, water_bottle: 750, magic_block: 800, cup: 300}   # 든 물건 놓을 때 벌리는 폭
+  grasp_refine_view:                     # 12-02 (현상 님 9b47bcc waypoints.grasp_refine_view): 그릇 집기 직전 바로 위에서 다시 보기
+    enable: true
+    camera_above_mm: 380.0              # 카메라 높이 (지지면 위). D435i 최소 깊이 ~280
+    euler: [7.26, -180.0, -173.3]       # 손목 방향 = 교시 table_top (화면 가로 = 베이스 x)
+    match_radius_mm: 60.0               # 다시 본 같은 종류 그릇이 이 안이면 같은 그릇
+    tries: 2
+  skip_rim_replane: true                 # 12-02: 비전이 테두리 원 중심을 준 그릇은 실행기의 테두리 평면 재투영 생략 (이중 보정으로 ~9 mm 밀림)
+  soft_place_dishes: true                # 12-02 형님: 그릇(테두리로 잡은 식기) 내려놓기 마지막 구간 순응 제어 → 닿으면 멈춤 → 좁게 벌림 → 위로
+  soft_place_mm: 15.0
+  soft_place_vel: 10.0                  # mm/s
+  soft_place_contact_n: 4.0
+  safe_home_z_mm: 450.0                   # 12-01 형님: 홈 가기 전 늘 제자리에서 이 높이까지 올림 (선반에 안 걸리게)
+  safe_home_j1_deg: 30.0                  # 1축이 홈과 이보다 다르면: 그 방향 그대로 팔 높이 접기 → 1축만 돌리기 → 홈
+  safe_home_j_vel: 30.0
+  safe_home_lift_vel: 80.0
+  cross_high_j:
+    yellow: [-175.5, 19.8, 32.8, 0.0, 127.4, -0.5]   # TCP (−430, −40, 450) 노란 선반 위
+    mid: [-90.9, 13.0, 38.4, 0.0, 128.6, -0.9]      # TCP (0, −380, 470) 옆 선반 위 (−y 쪽으로 돎)
+    table: [-0.9, 10.5, 45.5, 0.0, 124.0, -0.9]     # TCP (380, 0, 450) 식탁 위
+  cup_pre_lift_mm: 220.0                  # 컵 집은 뒤 위로 드는 높이 (예전 120)
+  arc_avoid: '+y'                         # 몸통을 크게 돌 때 +y 쪽(사람·노트북 쪽)으로 지나가지 않고 −y 쪽으로 (1축 마이너스 방향)
+  special_shelf:                          # x 마이너스 쪽 노란 선반
+    view: [yellow_close]                  # 12-02: 노란 선반 재는 자세 (add_shelf_top 경유)
+    area: {x: [-760, -200], y: [-300, 220]}   # 12-01 형님 교시: 로봇 쪽 가장자리 가운데 ≈ (−215~−254, −89~−20), 먼 모서리 ≈ (−660~−738, −67~9) → 넉넉히. 이 안 직선 이동은 z + surface_mm
+    surface_mm: 30.0                      # 식탁면 기준 선반 높이
+    ready_j: [-175.5, 19.8, 32.8, 0.0, 127.4, -0.5]   # 선반 위 준비 자세: TCP (−430, −40, 450) 높게 (12-01: 휴지 상자·물건 위로 넉넉히)
+    # 물건 기본 자리 (배치 확인용, 실측 전 임시). 팔이 닿는 곳: 손끝 낮게 x ≥ −630 (y ≤ 360), x ≥ −570 (y 420). x −690 밖은 거의 안 닿음
+    #   휴지 뽑기는 높은 자세(TCP z ~370)라 더 가까워야 함: y 250 근처면 x ≥ −480 (reach_map.py 11-30)
+    items: {bottle: [-647.0, 94.0], cup: [-663.0, -12.0], tissue_box: [-532.0, -196.0], magic_block: [-377.0, -188.0]}   # 12-01 실물 스캔 값 (배치 확인 기준, ±60 mm)
+    aliases: {water_bottle: bottle}
+    extra_classes: [tissue]               # 12-01 형님: 뽑힌 휴지(seg) 중심으로 잡기 → 노란 선반 볼 때 같이 인식

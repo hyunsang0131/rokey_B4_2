@@ -1,0 +1,20 @@
+build/
+install/
+log/
+.vscode/
+__pycache__/
+*.pyc
+*.env
+# ho_final
+build/
+install/
+log/
+logs/
+*.db
+*.db-shm
+*.db-wal
+*.bag
+*.mcap
+.env
+__pycache__/
+.pytest_cache/

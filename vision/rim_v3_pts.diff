@@ -1,0 +1,45 @@
+--- /tmp/claude-1000/-home-lee/3a172c6a-d1fc-5dd4-bd26-8ec1630cfb09/scratchpad/rim_v3_orig.py	2026-12-02 10:21:43.476159803 +0900
++++ /home/lee/data/vision_ultra/Real_Ultra_Choijong/cobot2_tableware_vision_v23/ros_debug/tableware_seg_depth_rim_v3.py	2026-12-02 10:21:43.399622478 +0900
+@@ -138,6 +138,13 @@
+     ys = ys[good]
+     xs = xs[good]
+     z = z[good].astype(np.float64)
++    # 12-01 (assist): segmentation 마스크 전체의 3D 점 일부를 같이 보냄 → 로봇 쪽에서 베이스 좌표로 바꿔
++    # 윗면 테두리 원을 맞춰 중심을 구함 (가까운 깊이 중앙값은 비스듬히 볼 때 카메라 쪽으로 쏠림)
++    _fx, _fy = float(camera_info.k[0]), float(camera_info.k[4])
++    _cx, _cy = float(camera_info.k[2]), float(camera_info.k[5])
++    _step = max(1, len(z) // 240)
++    _xs, _ys, _zs = xs[::_step].astype(np.float64), ys[::_step].astype(np.float64), z[::_step]
++    pts_cam = np.stack([(_xs - _cx) / _fx * _zs, (_ys - _cy) / _fy * _zs, _zs], axis=1) if _fx > 0 and _fy > 0 else None
+ 
+     # Bias toward the visible foreground when the mask includes table background.
+     q20 = float(np.quantile(z, 0.20))
+@@ -160,6 +167,8 @@
+         'depth_spread_m': round(float(np.quantile(z, 0.90) - np.quantile(z, 0.10)), 4),
+         'used_depth_pixels': int(len(z)),
+     })
++    if pts_cam is not None:
++        result['pts_cam_m'] = np.round(pts_cam, 4).tolist()
+     return result
+ 
+ 
+@@ -428,6 +437,9 @@
+                 mask = (mask_tensor > 0.5).astype(np.uint8)
+                 if mask.shape != (height, width):
+                     mask = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST)
++                _x1, _y1, _x2, _y2 = [float(v) for v in box.xyxy[0].tolist()]
++                if _y1 >= 0.85 * height and _y2 >= 0.97 * height:
++                    continue   # 12-02 (assist): 화면 맨 아래 늘 보이는 RG2 손가락 (fork 로 잘못 잡힘) → 버림
+                 records.append(dict(label=str(self.model.names[int(box.cls.item())]),
+                                     confidence=float(box.conf.item()),
+                                     bbox=[float(v) for v in box.xyxy[0].tolist()],
+@@ -574,6 +586,9 @@
+         # that stabilized point at the current RGB timestamp; never average old
+         # BASE positions with current camera coordinates.
+         for obj in stable_objects:
++            _si = int(obj.get('source_detection_id', -1))
++            if 0 <= _si < len(objects) and objects[_si].get('pts_cam_m') is not None:
++                obj['pts_cam_m'] = objects[_si]['pts_cam_m']     # 이번 프레임 마스크 점 (테두리 맞춤용)
+             if tf_transform is not None:
+                 base = quaternion_transform(
+                     np.asarray(obj['camera_xyz_m'], dtype=float), tf_transform.transform,

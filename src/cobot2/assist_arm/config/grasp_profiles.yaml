@@ -1,0 +1,37 @@
+# 물체별 맞춤 파지 (grasp_planner.py) — 2단계: 멀리서 위치 → 가까이서 손목 RealSense + YOLO-seg 로 다시 재고 잡기
+# 값은 '방식과 여유'만. 실제 크기·방향·윗면 높이는 가까이서 잰 값(마스크 + 깊이)을 씀.
+#   mode
+#     across      : 위에서 몸통을 가로질러 잡기 (컵·물병·작은 반찬그릇). 폭 = 잰 짧은 폭 + margin
+#     across_long : 긴 물체(수저·젓가락·포크)를 긴 축에 수직으로 (그리퍼 각도 = 긴 축 각도 + 90°)
+#     rim         : 가장자리 집기 (밥·국그릇·접시처럼 그리퍼(RG2 최대 110mm)보다 큰 것). 로봇에 가까운 가장자리,
+#                   손가락 하나는 안쪽·하나는 바깥쪽. 폭 = rim_open_mm
+#   grip_depth_mm : 윗면에서 이만큼 내려간 높이에서 닫기 (across/rim)
+#   min_z_mm      : 테이블 위 최소 높이 (테이블에 손가락 안 닿게)
+#   margin_mm     : 벌림 여유 (잰 폭 + margin)
+#   close_force   : RG2 힘 (N), expect_* : 닫은 뒤 폭으로 잡기 성공 확인 (잰 폭 − tol ~ 잰 폭 + tol)
+# RG2: 최대 벌림 110mm. 잰 폭 + margin 이 110 을 넘으면 across 는 불가 → rim 으로 바꾸거나 실패.
+
+look:                       # 가까이서 다시 보기
+  height_mm: 220.0          # 물체 윗면 위 이 높이에서 멈춰 손목 카메라로 촬영 (D435i 최소 깊이 15~20cm 고려)
+  settle_sec: 0.4
+  min_mask_px: 300          # 이보다 작은 마스크는 무시
+  max_center_shift_mm: 80.0 # 멀리서 잰 위치와 이보다 멀면 다른 물체로 봄
+gripper_max_mm: 110.0
+approach_mm: 100.0          # 잡기 전 바로 위 대기 높이 (잡는 높이 + 이만큼)
+yaw_symmetric: [cup, water_bottle, bottle, rice_bowl, soup_bowl, bowl, side_dish, plate]   # 둥근 것: 각도 자유 → 로봇에 편한 쪽
+
+profiles:
+  default:      {mode: across,      grip_depth_mm: 25.0, min_z_mm: 10.0, margin_mm: 20.0, close_force: 20.0, tol_mm: 12.0}
+  cup:          {mode: across,      grip_depth_mm: 35.0, min_z_mm: 20.0, margin_mm: 20.0, close_force: 15.0, tol_mm: 10.0}   # 종이컵: 힘 약하게
+  water_bottle: {mode: across,      grip_depth_mm: 60.0, min_z_mm: 60.0, margin_mm: 20.0, close_force: 25.0, tol_mm: 10.0}
+  bottle:       {mode: across,      grip_depth_mm: 60.0, min_z_mm: 60.0, margin_mm: 20.0, close_force: 25.0, tol_mm: 10.0}
+  side_dish:    {mode: across,      grip_depth_mm: 15.0, min_z_mm: 8.0,  margin_mm: 20.0, close_force: 20.0, tol_mm: 12.0}
+  rice_bowl:    {mode: rim,         grip_depth_mm: 15.0, min_z_mm: 15.0, rim_open_mm: 35.0, close_force: 20.0, tol_mm: 8.0}
+  soup_bowl:    {mode: rim,         grip_depth_mm: 15.0, min_z_mm: 15.0, rim_open_mm: 35.0, close_force: 20.0, tol_mm: 8.0}
+  bowl:         {mode: rim,         grip_depth_mm: 15.0, min_z_mm: 15.0, rim_open_mm: 35.0, close_force: 20.0, tol_mm: 8.0}
+  plate:        {mode: rim,         grip_depth_mm: 5.0,  min_z_mm: 3.0,  rim_open_mm: 25.0, close_force: 20.0, tol_mm: 6.0}
+  spoon:        {mode: across_long, grip_depth_mm: 0.0,  min_z_mm: 6.0,  margin_mm: 15.0, close_force: 15.0, tol_mm: 6.0}
+  chopsticks:   {mode: across_long, grip_depth_mm: 0.0,  min_z_mm: 6.0,  margin_mm: 15.0, close_force: 15.0, tol_mm: 6.0}
+  fork:         {mode: across_long, grip_depth_mm: 0.0,  min_z_mm: 6.0,  margin_mm: 15.0, close_force: 15.0, tol_mm: 6.0}
+  tissue:       {mode: across,      grip_depth_mm: 20.0, min_z_mm: 10.0, margin_mm: 15.0, close_force: 10.0, tol_mm: 20.0}
+  cloth:        {mode: across,      grip_depth_mm: 10.0, min_z_mm: 3.0,  margin_mm: 10.0, close_force: 15.0, tol_mm: 30.0}

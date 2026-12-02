@@ -1,0 +1,426 @@
+"""실행기 (v2.2 6.7·7·8장): 관찰 → table_planner 결정 → 스킬 실행 → DB 기록 → 반복.
+
+skills.py 의 정리(clear_dish / clear_empty / clear_all)·세팅(seat_setting)이 run_plan() 을 부른다.
+ROS 를 직접 쓰지 않고 tm(TaskManager) 의 메서드만 쓰므로, 가짜 tm 으로 단위 시험할 수 있다.
+
+tm 에 필요한 것
+  observe_table(), detect_all(classes), pick(item, xyz, z_offset=0), place(item, xy, slow=False, z_offset=0),
+  recover_holding(), say(text), state_note(s, extra=''), check(), g(name), holding, layout,
+  planner(TablePlanner), db(DataDB), dry_removed(set)
+예외
+  TaskFailed      한 동작 실패 → task_log 에 실패 기록, 다시 관찰해서 계속 (연속 실패가 많으면 중단)
+  SafetyAbort / TaskCancelled → episode 를 ABORTED 로 닫고 그대로 위로 던짐 (task_manager 가 처리)
+"""
+import os
+import time
+
+import numpy as np
+import yaml
+
+from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils, check_shelf_stacks, merge_reobserve,
+                                                needs_reobserve, utensil_grip_point)
+from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
+from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
+                                                CONTAINABLE, CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History,
+                                                STACK_UNMEASURED_NOTICE)
+
+REASON_KO = {'out_of_workspace': '손이 닿지 않아', 'no_space': '놓을 자리가 없어',
+             'out_of_stock': '그릇이 모자라', 'holding': '들고 있는 것이 있어',
+             'keepout': '임시 칸과 겹쳐', 'uncertain': '잘 안 보여', 'utensil_under': '수저가 겹쳐 있어',
+             'utensil_stack_unknown': '수저가 겹쳐 있어'}
+
+
+def load_seats(tm, done=None):
+    """자리 파일(seat_setting 이 저장) → {번호: {'xy', 'state'}}. done 에 있는 번호만 DONE, 나머지 EATING.
+    done 이 None 이면 모든 자리 DONE (사람이 '치워' 라고 했으므로)."""
+    path = os.path.expanduser(tm.g('seats_file'))
+    try:
+        with open(path) as f:
+            pts = (yaml.safe_load(f) or {}).get('seats', [])
+    except OSError:
+        pts = []
+    out = {}
+    for i, xy in enumerate(pts, start=1):
+        state = SEAT_DONE if done is None or i in done else EATING
+        out[i] = {'xy': [float(v) for v in xy[:2]], 'state': state}
+    return out
+
+
+def _error_code(e):
+    if isinstance(e, (SafetyAbort, TaskCancelled)):
+        return 'ABORTED'
+    msg = str(e)
+    if '탐지' in msg or '못 찾' in msg:
+        return 'PERCEPTION_FAIL'
+    if '1206' in msg or 'workspace' in msg.lower():
+        return 'OUT_OF_WORKSPACE'
+    return 'TASK_FAILED'
+
+
+def stack_top_offset(tm, stack):
+    """Height added above the top item's single-item rim height."""
+    heights = (tm.layout.get('storage', {}) or {}).get('stack_height_mm', {})
+    if not any(isinstance(value, dict) for value in heights.values()):
+        return sum(float(heights.get(item, 15.0)) for item in stack[:-1])
+    if not stack:
+        return 0.0
+    if len(stack) == 1:
+        return 0.0
+    rise = 0.0
+    for below, above in zip(stack, stack[1:]):
+        try:
+            rise += float(heights[above][below])
+        except KeyError as error:
+            raise TaskFailed(f'포갬 높이를 확인할 수 없음: {below} 위 {above}') from error
+    items = tm.layout['items']
+    return float(items[stack[0]]['rim']['height_mm']) + rise - float(items[stack[-1]]['rim']['height_mm'])
+
+
+def _loc_z(tm, name):
+    """보관 자리의 높이 (식탁 기준 mm, 선반은 -2). 테이블 위 자리('seat1:...')는 0"""
+    return float(tm.planner.location(name).get('z_mm', 0.0))
+
+
+def _flag(tm, name):
+    """인식 v2 기능 스위치 (기본 꺼짐). 가짜 tm 에 없으면 False."""
+    try:
+        return bool(tm.g(name))
+    except Exception:      # noqa: BLE001
+        return False
+
+
+def utensil_shape(layout):
+    return ((layout.get('storage', {}) or {}).get('utensil_shape')) or {}
+
+
+def utensil_zone(layout):
+    """선반 수저 구역. utensil_shape 가 있으면 머리 끝을 맞추는 식탁쪽 변(head_edge_y_mm)에서 −y 로 수저 길이
+    (+여유 20 mm), 없으면 예전 규칙(칸 집기점에서 +49 / −91). x 는 칸 x ±17.5."""
+    holders = (layout.get('storage', {}) or {}).get('holders') or {}
+    xs = [cfg['pos'][0] for cfg in holders.values()]
+    ys = [cfg['pos'][1] for cfg in holders.values()]
+    if not xs:
+        return None
+    shape = utensil_shape(layout)
+    if 'head_edge_y_mm' in shape:
+        edge, length = float(shape['head_edge_y_mm']), float(shape.get('length_mm', 142.0))
+        return ((min(xs) - 17.5, max(xs) + 17.5), (edge - length - 20.0, edge + 20.0))
+    return ((min(xs) - 17.5, max(xs) + 17.5), (min(ys) - 91.0, max(ys) + 49.0))
+
+
+def _blocked_text(reason, mode):
+    if 'utensil_slots_unconfirmed' in reason.split(';'):
+        return '수저를 정해진 칸에 놓아 주세요'
+    if reason == CONTAINED_UNCALIBRATED:
+        return CONTAINED_NOTICE
+    if any(r.endswith(':stack_top_unmeasured') for r in reason.split(';')):
+        return STACK_UNMEASURED_NOTICE
+    if reason.startswith('shelf_stack_mismatch'):
+        return '선반 그릇 더미가 기록과 달라요. 확인해 주세요'
+    if reason == 'shelf_utensil_overflow':
+        return '선반 수저 구역에 수저가 너무 많아요'
+    kinds = {r.split(':')[-1] for r in reason.split(';') if r}
+    why = ', '.join(sorted({REASON_KO.get(k, k) for k in kinds}))
+    what = '정리' if mode == 'clear' else '세팅'
+    return f'일부는 {why} {what}하지 못했어요' if why else f'더 {what}할 수 없어요'
+
+
+def _point_group(planner, dets, point, radius, origin):
+    def distance(det):
+        return float(np.linalg.norm(np.asarray(det['xyz'][:2]) - point))
+
+    if origin is None:
+        near = [d for d in dets if distance(d) <= radius]
+        target = min(near, key=lambda d: (distance(d), d['cls'] not in CONTAINERS), default=None)
+    else:
+        point = np.asarray(origin['xyz'][:2])
+        identity = origin.get('id')
+        matching = [d for d in dets if d['cls'] == origin['cls']
+                    and (d.get('id') == identity if identity is not None else distance(d) < planner.vanish_mm)]
+        target = min(matching, key=distance, default=None)
+    if target is None:
+        return None, []
+    links = planner.containment(dets)
+    return target, [target, *(d for d in dets if links.get(id(d)) is target)]
+
+
+class Executor:
+    def __init__(self, tm, mode, episode_id, max_fail=3):
+        self.tm, self.mode, self.ep = tm, mode, episode_id
+        self.history = History()
+        self.n_ok, self.n_fail, self.max_fail = 0, 0, max_fail
+        self.shelf_blocked = 0          # 인식 v2: 겹침·애매로 집지 않는 선반 수저 수
+        self.shelf_dirty = False        # 위에 걸친 수저를 집었으면 선반을 다시 본다
+
+    # ------------------------------------------------------------------ 기록 보조
+    def _log(self, skill, a, dst='', success=True, code='OK', t0=None):
+        self.tm.db.log_task(self.ep, skill, a.item, a.src, dst, a.dst_top_type if dst else '', success, code,
+                            None if t0 is None else round(time.monotonic() - t0, 2))
+
+    # ------------------------------------------------------------------ 한 동작 = 집기 + 놓기
+    def execute(self, a):
+        tm = self.tm
+        if a.kind == 'nudge':
+            return self._nudge(a)
+        tm.state_note(self.mode.upper(), f'{a.item}: {a.src} → {a.dst}')
+        place_z_offset = _loc_z(tm, a.dst)
+        if a.dst_site == 'stack':
+            place_z_offset += stack_top_offset(tm, [*tm.db.inventory(a.dst), a.item])
+        # 집기
+        t0 = time.monotonic()
+        handle_yaw = None
+        line = a.det.get('line') if a.det is not None and a.item in CONTAINABLE else None
+        if line is not None:                           # 3D 축을 아는 수저 (기울어짐·그릇 안·포갬 위)
+            xyz = np.array(a.det['xyz'], float)
+            try:
+                tm.pick_utensil_line(a.item, a.det, getattr(self, 'dets', None) or [])
+            except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+                self._log('pick', a, success=False, code=_error_code(e), t0=t0)
+                if tm.holding == a.item:
+                    self._after_pick(a, xyz)
+                raise
+            self._log('pick', a, t0=t0)
+            self._after_pick(a, xyz)
+            return self._place_after_pick(a, place_z_offset)
+        if a.det is not None:                          # 테이블 위 물체 (정리)
+            xyz = np.array(a.det['xyz'], float)
+            if a.contained_in and not getattr(tm, 'contained_grasp_allowed', False):
+                raise TaskFailed(CONTAINED_NOTICE)
+            if a.stack_lift_unmeasured and not getattr(tm, 'unmeasured_stack_grasp_allowed', False):
+                raise TaskFailed(STACK_UNMEASURED_NOTICE)   # 포갬 높이를 모르면 실물에서 집지 않는다
+            z_off = a.pick_z_offset
+            handle_yaw = a.det.get('yaw')              # 인식 v2: 식탁 수저의 손잡이 방향 (없으면 None)
+        else:                                          # 보관 자리 맨 위 (세팅)
+            inventory = tm.db.inventory(a.src)
+            if not inventory or inventory[-1] != a.item:
+                raise TaskFailed('보관 더미 맨 위의 식기가 계획과 달라요')
+            xyz = np.array(list(a.src_xy) + [0.0], float)
+            z_off = _loc_z(tm, a.src) + stack_top_offset(tm, inventory)
+            shelf = (getattr(tm, 'shelf_poses', None) or {}).get(a.src)
+            if shelf is not None and shelf.get('line') is not None:   # 선반 수저 3D 축 (grasp:) → 식탁 수저와 같은 잡기
+                xyz = np.array(shelf['xyz'], float)
+                if shelf.get('stack_state') == STACK_TOP:
+                    self.shelf_dirty = True
+                try:
+                    tm.pick_utensil_line(a.item, shelf, [])
+                except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+                    self._log('pick', a, success=False, code=_error_code(e), t0=t0)
+                    if tm.holding == a.item:
+                        self._after_pick(a, xyz)
+                    raise
+                self._log('pick', a, t0=t0)
+                self._after_pick(a, xyz)
+                self.tm.shelf_poses.pop(a.src, None)    # 집은 칸은 비었다 (다시 보기 전까지 같은 자세로 또 집지 않음)
+                return self._place_after_pick(a, place_z_offset)
+            if shelf is not None:                      # 인식 v2: 선반 수저를 실제 인식 위치·방향으로 집는다
+                shape = utensil_shape(tm.layout)
+                xyz = np.array(list(utensil_grip_point(
+                    shelf, default_len=float(shape.get('length_mm', 140.0)),
+                    from_head_mm=(shape.get('grip_from_head_mm') or {}).get(a.item))) + [0.0], float)
+                handle_yaw = shelf.get('yaw')
+                if shelf.get('stack_state') == STACK_TOP:
+                    self.shelf_dirty = True            # 아래 수저가 드러나므로 다음에 선반을 다시 본다
+        try:
+            tm.pick(a.item, xyz, z_offset=z_off, **({'handle_yaw': handle_yaw} if handle_yaw is not None else {}))
+        except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+            self._log('pick', a, success=False, code=_error_code(e), t0=t0)
+            if tm.holding == a.item:                    # 쥔 뒤 들어올리다 끊김 → 이미 출발지를 떠남
+                self._after_pick(a, xyz)
+            raise
+        self._log('pick', a, t0=t0)
+        self._after_pick(a, xyz)
+        return self._place_after_pick(a, place_z_offset)
+
+    def _place_after_pick(self, a, place_z_offset):
+        tm = self.tm
+        # 놓기
+        t1 = time.monotonic()
+        skill = {'stack': 'place_stack', 'holder': 'place_holder'}.get(a.dst_site, 'place')
+        try:
+            tm.place(a.item, list(a.dst_xy), z_offset=place_z_offset)
+        except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+            released = not tm.holding                   # 놓은 뒤 물러나다 끊김 → 목적지에 있음
+            self._log(skill, a, a.dst, success=released and not isinstance(e, TaskFailed),
+                      code=('RELEASED_' if released else '') + _error_code(e), t0=t1)
+            if released:
+                self._after_place(a)
+            raise
+        self._log(skill, a, a.dst, t0=t1)
+        self._after_place(a)
+
+    def _nudge(self, a):
+        """3g: 식기를 a.nudge_vec 방향으로 a.nudge_mm 밀어 테두리 파지 틈을 만든다. 들지 않으므로 재고는 그대로."""
+        tm = self.tm
+        tm.state_note(self.mode.upper(), f'{a.item}: 밀기 {a.nudge_mm:.0f} mm')
+        xyz = np.array(a.det['xyz'], float)
+        t0 = time.monotonic()
+        try:
+            tm.nudge(a.item, xyz, a.nudge_vec, a.nudge_mm)
+        except (TaskFailed, SafetyAbort, TaskCancelled) as e:
+            self._log('nudge', a, 'nudge', success=False, code=_error_code(e), t0=t0)
+            raise
+        self._log('nudge', a, 'nudge', t0=t0)
+        self.history.picked.append((a.item, list(xyz[:2])))      # 원래 자리에서 사라진 것을 '없어짐'으로 보지 않게
+        if a.det.get('id') is not None:
+            tm.dry_relocations[a.det['id']] = [*a.dst_xy, a.det['xyz'][2]]
+
+    def _after_pick(self, a, xyz):
+        """물체가 출발지를 떠났을 때의 기록 (재고·가짜 검출)"""
+        tm = self.tm
+        self.history.picked.append((a.item, list(xyz[:2])))
+        if a.det is not None and a.det.get('id') is not None:
+            tm.dry_removed.add(a.det['id'])             # dry_run 가짜 검출에서 치운 것 빼기
+        if a.det is None:
+            tm.db.inventory_pop(a.src)
+
+    def _after_place(self, a):
+        """물체를 목적지에 놓았을 때의 기록 (재고·세팅 이력·가짜 검출)"""
+        tm = self.tm
+        if a.dst_site in ('stack', 'holder', 'temp'):
+            tm.db.inventory_push(a.dst, a.item)
+        elif a.det is None and a.kind == 'move':        # 최종 세팅만 완료로 기록
+            prefix = a.dst.split(':')[0]
+            seat = int(prefix[4:]) if prefix.startswith('seat') else prefix      # 'center' = 가운데 공용 식기
+            self.history.placed.add((seat, a.item))
+            det_id = f'placed:{self.ep}:{len(tm.dry_placed)}'
+            tm.dry_placed[det_id] = {'id': det_id, 'cls': a.item, 'xyz': [*a.dst_xy, 0.0], 'fill': 0.0}
+        elif a.det is not None and a.det.get('id') is not None:  # 가짜 검출의 이동 위치
+            det_id = a.det['id']
+            tm.dry_relocations[det_id] = [*a.dst_xy, a.det['xyz'][2]]
+            tm.dry_removed.discard(det_id)
+
+    # ------------------------------------------------------------------ 반복
+    def run(self, seats, target_xy=None, radius=120.0, max_actions=None, max_steps=30):
+        tm, planner = self.tm, self.tm.planner
+        recheck = 0
+        set_dets = None                                # 세팅: 시작할 때 한 번 본 식탁 (이미 놓인 것·막힌 자리)
+        point_origin = None
+        shelf_synced = False
+        for _ in range(max_steps):
+            tm.check()
+            if tm.holding:                             # 6.4 들고 있으면 복구 먼저
+                tm.recover_holding()
+            if self.mode == 'set_table' and _flag(tm, 'shelf_perception') and (not shelf_synced or self.shelf_dirty):
+                reason = self._sync_shelf(stack_check=not shelf_synced)
+                shelf_synced, self.shelf_dirty = True, False
+                if reason:
+                    return self._finish(BLOCKED, reason)
+            dets = None
+            if self.mode == 'clear' or set_dets is None:
+                getattr(tm, 'observe_detect', tm.observe_table)()
+                try:
+                    dets = tm.detect_all(planner.clear_classes)
+                except TaskFailed:
+                    dets = None
+                if dets and _flag(tm, 'perception_v2') and needs_reobserve(dets) and hasattr(tm, 'observe_table_alt'):
+                    tm.observe_table_alt()             # 애매·위아래 모름이 있으면 다른 자세에서 한 번 더 본다
+                    try:
+                        dets = merge_reobserve(dets, tm.detect_all_alt(planner.clear_classes))
+                    except TaskFailed:
+                        pass
+                if self.mode == 'set_table':
+                    set_dets = dets
+            else:
+                dets = set_dets
+            clear_context = None
+            if self.mode == 'clear' and dets is not None and target_xy is not None:
+                clear_context = dets
+                target, dets = _point_group(planner, dets, np.asarray(target_xy[:2]), radius, point_origin)
+                if point_origin is None:
+                    if target is None:
+                        return self._finish(BLOCKED, 'point:no_object', '가리킨 곳 근처에 그릇이 없어요')
+                    point_origin = target
+                    if len(dets) > 1:
+                        max_actions = len(dets)
+            inventory = tm.db.inventory(with_confirmed_empty=planner.fixed_utensil_slots)
+            planner.allow_unmeasured_stack = bool(getattr(tm, 'unmeasured_stack_grasp_allowed', False))
+            self.dets = dets
+            utensil_lines = bool(dets) and all(d.get('line') is not None for d in dets if d['cls'] in CONTAINABLE)
+            res = planner.next_action(dets, inventory, seats=seats,
+                                      holding=tm.holding, mode=self.mode, history=self.history,
+                                      use_policy=not (self.mode == 'clear' and target_xy is not None),
+                                      allow_contained=getattr(tm, 'contained_grasp_allowed', False) or utensil_lines,
+                                      clear_context=clear_context)
+            if dets is not None and self.mode == 'clear':
+                self.history.prev_dets = [dict(d) for d in dets]
+            if res.status == ACT:
+                recheck = 0
+                try:
+                    self.execute(res.action)
+                    self.n_ok += 1
+                    self.n_fail = 0
+                    if self.mode == 'set_table' and res.action.det is not None:
+                        set_dets = None                # 자리 장애물을 치웠으면 식탁을 다시 본다 (3g)
+                except TaskFailed as e:
+                    self.n_fail += 1
+                    tm.say('잘 안 됐어요. 다시 볼게요')
+                    if self.n_fail >= self.max_fail:
+                        return self._finish(BLOCKED, f'too_many_failures:{e}', '여러 번 실패해서 멈출게요')
+                if max_actions is not None and self.n_ok >= max_actions:
+                    return self._finish(DONE, '', '치웠어요' if self.mode == 'clear' else '놓았어요')
+                continue
+            if res.status == PERCEPTION_FAIL and recheck < 2:
+                recheck += 1
+                tm.at_observe = False                 # 다시 관찰 (6.7)
+                continue
+            if res.status == BLOCKED and self.shelf_blocked and 'out_of_stock' in res.reason:
+                return self._finish(res.status, res.reason, '선반 수저가 겹쳐 있어요. 겹친 수저를 떼어 주세요')
+            return self._finish(res.status, res.reason)
+        return self._finish(BLOCKED, 'max_steps', '너무 오래 걸려서 멈출게요')
+
+    def _sync_shelf(self, stack_check):
+        """인식 v2: 선반 수저 구역을 보고 종류별 가상 칸(U1~U6)에 배정해 DB 재고를 맞춘다. 선반 그릇 더미는
+        DB 기록과 대조만 한다(맨 위 종류·높이). 반환: '' 또는 BLOCKED 사유."""
+        tm = self.tm
+        layout = tm.layout
+        storage = layout.get('storage', {}) or {}
+        holders = storage.get('holders') or {}
+        dets = tm.detect_shelf(['spoon', 'fork'], 'shelf_utensil_view_j')
+        inventory, poses, blocked, reason = assign_shelf_utensils(dets, holders, utensil_zone(layout))
+        if reason == 'shelf_utensil_overflow':
+            return reason
+        for name, items in inventory.items():
+            tm.db.inventory_set(name, items)
+        tm.shelf_poses = poses
+        self.shelf_blocked = blocked
+        if stack_check and _flag(tm, 'shelf_stack_check'):
+            classes = ['rice_bowl', 'soup_bowl', 'plate', 'bowl']
+            seen = tm.detect_shelf(classes, 'shelf_stack_ab_view_j') + tm.detect_shelf(classes, 'shelf_stack_c_view_j')
+            stacks = storage.get('stacks') or {}
+            z_mm = float(next(iter(stacks.values()), {}).get('z_mm', 0.0)) if stacks else 0.0
+            surface = float(layout.get('table_z_mm', 0.0)) + z_mm
+            problems = check_shelf_stacks(seen, stacks, tm.db.inventory(), layout.get('items', {}),
+                                          storage.get('stack_height_mm', {}), surface)
+            if problems:
+                return 'shelf_stack_mismatch:' + ';'.join(problems)
+        return ''
+
+    def _finish(self, status, reason='', text=None):
+        if text is None:
+            text = {DONE: '다 치웠어요' if self.mode == 'clear' else '세팅 다 했어요',
+                    PERCEPTION_FAIL: '그릇이 잘 안 보여요. 확인해 주세요'}.get(status) or \
+                _blocked_text(reason, self.mode)
+        self.tm.say(text)
+        self.tm.state_note(f'PLAN_{status}', reason)
+        self.tm.db.finish_episode(self.ep, status, reason=reason, n_actions=self.n_ok)
+        return status
+
+
+def run_plan(tm, mode, seats=None, target_xy=None, max_actions=None):
+    """정리(mode='clear') 또는 세팅(mode='set_table') 한 번. 반환: DONE / BLOCKED / PERCEPTION_FAIL"""
+    use_policy = tm.planner.policy is not None and not (mode == 'clear' and target_xy is not None)
+    planner_kind = getattr(tm.planner.policy, 'planner_kind', 'rl') if use_policy else 'rule'
+    seats = seats if seats is not None else load_seats(tm)
+    if mode == 'set_table' and hasattr(tm.planner, 'fit_seat') and tm.layout.get('table_rect_mm'):
+        for seat in seats.values():                    # 콕 찍은 자리 → 식기가 식탁 안·팔 닿는 곳이 되도록 안쪽으로
+            seat['xy'] = tm.planner.fit_seat(seat['xy'])
+    ep = tm.db.start_episode(mode, planner_kind, people=len(seats) or None)
+    ex = Executor(tm, mode, ep)
+    try:
+        return ex.run(seats, target_xy=target_xy, radius=float(tm.g('poke_radius_mm')), max_actions=max_actions)
+    except (SafetyAbort, TaskCancelled) as e:
+        tm.db.finish_episode(ep, 'ABORTED', reason=type(e).__name__, n_actions=ex.n_ok)
+        raise
+    except TaskFailed as e:
+        tm.db.finish_episode(ep, BLOCKED, reason=str(e), n_actions=ex.n_ok)
+        raise

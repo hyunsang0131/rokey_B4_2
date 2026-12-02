@@ -1,4 +1,4 @@
-# 손 상호작용 식탁 보조 로봇 — 통합 실행 README
+# 손 상호작용 식탁 보조 로봇 — 통합 실행 README (ho_final)
 
 - 작성일: **2026-12-02**
 - 기준 코드: `~/data/integ_1130/repo` (브랜치 `ho1-gesture-v3`, HEAD `82e0a45`), 설정 `special_skills.yaml`·`assist_arm.yaml`·`table_layout.yaml`·`waypoints.yaml`
@@ -495,22 +495,25 @@ flowchart TD
 - 스캔 관절 속도 25°/s. 스캔 사진은 `logs/scan/`.
 - 뽑힌 휴지(`tissue`)는 노란 선반 기억에만 넣고 DB 물체로는 넣지 않습니다.
 
-### 6.2 골라서 옮기기 (검지 콕 → 두 손가락 콕, `skills.move_dish`)
+### 6.2 골라서 옮기기 (검지 콕 → 두 손가락 콕, `assist_special/move_look.py`, 12-02 18:4x 새 흐름, 그릇만)
 
 ```mermaid
 flowchart TD
-    P1["검지 콕 1s → /user/poke"] --> P2["router: 선택 (10s 대기)<br/>'옮길 곳을 두 손가락으로 짚어 주세요'"]
+    P1["검지 콕 1s → /user/poke"] --> P2["router: 선택 (10s 대기)"]
     P2 --> P3["두 손가락 콕 1s → /user/poke2"]
-    P3 --> P4["TaskRequest move_dish<br/>{point: 고른 곳, to_point: 가리킨 곳}"]
-    P4 --> P5["들고 있으면 recover_holding"]
-    P5 --> P6["인식 자세에서 detect_all<br/>(그릇·컵·수저)"]
-    P6 --> P7["point 120 mm 안 가장 가까운 그릇"]
-    P7 --> P8["planner.plan_move_dish<br/>작업공간·겹침·임시칸·그릇 안 수저 검사"]
-    P8 -->|ACT| P9["Executor: 집기 → to_point 에 놓기<br/>world DB picked/placed"]
-    P8 -->|BLOCKED| P10["이유를 말함<br/>예: '목적지 근처에 다른 물체가 있어요'"]
-    P9 --> P11["'그릇을 옮겼어요' → go_rest"]
+    P3 --> P4["move_dish {point, to_point}"]
+    P4 --> L1["point1 바로 위로 (카메라 식탁 위 380 mm 수직)<br/>인식 → point1 120 mm 안 가장 가까운 그릇 하나<br/>(밥·국·접시·bowl, 테두리 원 맞춤·고정 반지름·재투영 생략)"]
+    L1 -->|없음| X1["'가리킨 곳에서 그릇을 못 찾았어요' 멈춤"]
+    L1 --> C1["종류 → 잡는 방식 (로봇 쪽 테두리 수직 집기, 종류별 높이·벌림)<br/>그릇·목적지 작업공간·임시칸 검사"]
+    C1 -->|안 됨| X2["안내 후 멈춤"]
+    C1 --> L2["point2 바로 위로 → 빈자리 확인<br/>그릇 반지름 + 20 mm 안 다른 물건?"]
+    L2 -->|있음| X3["'옮길 자리에 다른 물건이 있어요' 멈춤 (그릇 안 잡음)"]
+    L2 -->|비었음| G["집기 (다시 안 봄) → point2 에 그릇 중심 오게<br/>살살 놓기 (마지막 15 mm 순응 → 30 mm 벌림 → 위로)"]
+    G --> W["world DB 기록 → '그릇을 옮겼어요' → go_rest"]
 ```
-놓는 자리는 두 손가락 콕의 검지 끝 xy 입니다(`router.on_poke2`, `skills._move_xy`).
+- 보기 자세 = 현상 님 9b47bcc `refine_view_pose` 계산: 손목 euler [7.26, −180, −173.3], TCP = 목표 카메라 위치 − 손눈 오프셋. 그 자리로 못 가면 안내 후 멈춤.
+- to_point 가 없는 요청(자리·선반 목적지), dry_run 은 팀 `skills.move_dish` 그대로.
+- 수저·컵은 고르지 않음 (형님 결정 12-02).
 
 ### 6.3 물 따르기 (샤카, `yellow_pour.pour_yellow` + `bottle_taught`)
 
@@ -890,3 +893,25 @@ flowchart LR
 15. **세 손가락 기준점**: features 주석은 "새끼손가락", router 주석은 "세 손가락 붙여서" 입니다. 코드는 3개 → **중지 끝(12)** 입니다.
 16. **dry_run 시작 스캔**: launch 는 dry_run 이면 시작 스캔을 끕니다. `run_real.sh dry` 는 `scan_on_start` 를 따로 주지 않으므로 스캔하지 않습니다.
 17. **cobot2_ws 사본**: `~/cobot2_ws/src/cobot2/assist_arm` 은 integ 사본보다 오래됐습니다(rim_fit·tcp174 행렬 없음). 그쪽으로 빌드하면 좌표가 84 mm 어긋납니다.
+
+---
+
+## 13. 12-02 오후 변경 (17시 이후, 로컬 커밋 순서)
+
+| 커밋 | 내용 | 이유 |
+|---|---|---|
+| 62ab48f | 물통 p1 재교시 [-500.64, 95.31, 97.89, 36.99, -90.77, -89.79], 잡는 z 가 비전 물통 윗면 z(교시 141.5)를 ±15 mm 따라감, 입구 = 잡은 TCP 위 54.1 | 손목 depth 실측(p1): 축 TCP 앞 34.6 mm (설정 17), 입구 z 152 → 물이 컵 옆으로 |
+| 35ea2b9 | bottle_h_mm 130 | 형님 자 실측 |
+| f99582b | 물통 놓기: 바닥 닿으면 순응 끄고 2 mm 들기 → busy 대기 → 열기, 매번 RG2 상태·너비 로그, 마지막 1회 90 mm, launch PYTHONUNBUFFERED | RG2 안전 회로로 안 열림 (14:30 로그) |
+| d6474f7 | grasp_back_mm 15 (물통 덜 깊이 잡기), 놓기 안전 회로면 툴 z 반대로 4 mm 빼고 재시도 | 물통이 손가락 안쪽 링크에 눌려 safety_circ1 |
+| 04afb64 | measure_grip: 잡고 30 mm 든 직후 손목 depth 로 물통 목 원 맞춤 → 실제 축(앞·옆)·입구 높이로 따르기 계산 (±25 넘으면 설정값) + 시험 fixture | 덜 깊이 잡으니 축 위치가 실행마다 달라짐 |
+| f096d05 / 138e6ad | pour.yellow.pour_target_offset_mm [로봇 쪽, 물통 쪽] = [7, 7] | 물이 로봇 먼 쪽·물통 반대쪽으로 5~10 mm |
+| cfa160b | 그릇 놓기 마지막 15 mm 순응(10 mm/s, 4 N) → 순응 끔 → 30 mm 벌림(확인) → 위로 (`scan.soft_place_dishes`) | 형님 규칙: 살살 내리고 좁게 벌리기 |
+| f41dbd0 | scene_bridge 원 맞춤 물체는 fill=-2 → 실행기 테두리 평면 재투영 생략 (`scan.skip_rim_replane`); 그릇 원 맞춤 반지름이 실측과 5 mm 넘게 다르면 고정 반지름 | 이중 보정으로 그릇 중심 ~9 mm 밀림 |
+| 2476f64 | 그릇 집기 직전 바로 위(380 mm)에서 다시 보기 (`scan.grasp_refine_view`, 현상 님 refine_target), 인식 자세 간 20 mm 넘게 다르면 경고 | 한 인식 자세 값이 27~33 mm 틀려 빈손 |
+| 2e9a1ee | move_dish 새 흐름 (6.2) | 형님 설계: point1 위에서 고르고 point2 위에서 빈자리 확인 |
+
+남은 것:
+- 콕 옮기기 새 흐름 실물 시험. 두 보기 자세 IK 미확인 (roboton 꺼져 있었음, 비슷한 (615, 100, 227) 은 8/8 닿음).
+- 현상 님 RL 연동 4조건: ① 진짜 `planner_policy.py` ② `assist_arm/policies/*.npz` ③ launch 의 `planner_mode: 'rule'` → `'rl'` ④ `SPECIAL_SEAT_CONFIRM_ONLY=false`. move_dish 는 RL 안 씀.
+- 현상 님 docs/env-robot-spec 9b47bcc 의 나머지 (놓기 쥔 방향 돌리기, release_then_lift, 관절 한계 J2 95·J3 135, 새 자리 좌표, table_detect_adaptive) 는 안 가져옴.
