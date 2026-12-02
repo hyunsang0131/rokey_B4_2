@@ -69,7 +69,8 @@ def setup(ctx):
         acts.append(IncludeLaunchDescription(
             PythonLaunchDescriptionSource(bringup),
             launch_arguments={'mode': 'real', 'host': ctx.launch_configurations['robot_ip'], 'port': '12345',
-                              'model': 'm0609', 'rviz': ctx.launch_configurations['rviz']}.items()))
+                              'model': 'm0609', 'rviz': ctx.launch_configurations['rviz'],
+                              'camera': 'false'}.items()))   # 12-02: 안 주면 이 런치의 camera:=true 를 물려받아 카메라가 2개 켜짐
     if _b(ctx, 'camera'):
         acts.append(Node(package='realsense2_camera', executable='realsense2_camera_node', name='camera',
                          namespace='/', output='screen', parameters=[CAMERA_PARAMS]))
