@@ -20,7 +20,7 @@ import yaml
 from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils, check_shelf_stacks, free_utensil_x,
                                                 infer_stack, merge_reobserve, utensil_segment,
                                                 needs_reobserve, utensil_grip_point)
-from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
+from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed, neighbor_gap
 from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
                                                 CONTAINABLE, CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History,
                                                 STACK_UNMEASURED_NOTICE)
@@ -80,6 +80,11 @@ def stack_top_offset(tm, stack):
 def _loc_z(tm, name):
     """보관 자리의 높이 (식탁 기준 mm, 선반은 -2). 테이블 위 자리('seat1:...')는 0"""
     return float(tm.planner.location(name).get('z_mm', 0.0))
+
+
+def neighbor_center_dist(n, p):
+    """이웃 식기 중심(수저는 중심선)까지 거리 (멀리 있는 것은 놓기 검사에서 뺌)."""
+    return neighbor_gap(p, dict(n, radius=0.0))
 
 
 def _deep_rim(items, cls, min_height_mm=40.0):
@@ -364,7 +369,8 @@ class Executor:
         t1 = time.monotonic()
         skill = {'stack': 'place_stack', 'holder': 'place_holder'}.get(a.dst_site, 'place')
         dst_xy = self._free_utensil_spot(a)            # 12-02: 선반 수저 구역은 실제 놓인 수저를 보고 빈자리에
-        tm.place_handle_dir = self._seat_handle_dir(a)
+        tm.place_handle_dir = self.last_handle_dir = self._seat_handle_dir(a)
+        tm.place_neighbors = self._place_neighbors(a)  # 12-02: 놓을 때 그리퍼가 옆 식기에 닿지 않게 쥔 쪽을 돌림
         try:
             tm.place(a.item, list(dst_xy), z_offset=place_z_offset)
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
@@ -376,8 +382,31 @@ class Executor:
             raise
         finally:
             tm.place_handle_dir = None
+            tm.place_neighbors = None
         self._log(skill, a, a.dst, t0=t1)
         self._after_place(a)
+
+    def _place_neighbors(self, a):
+        """놓을 자리 근처의 식기 외곽: 이번 작업에서 놓은 것(placed_items) + 지금 아는 식탁 검출(옮기는 물체 제외)."""
+        items = self.tm.layout.get('items') or {}
+        length = float(utensil_shape(self.tm.layout).get('length_mm', 142.0))
+        out = []
+        for d in list(getattr(self, 'placed_items', [])) + [d for d in (getattr(self, 'dets', None) or [])
+                                                              if d is not a.det and 'xyz' in d]:
+            cls = d.get('cls')
+            if cls in CONTAINABLE:
+                if d.get('line') is not None:
+                    p0, p1 = utensil_segment(d, length)
+                else:
+                    hd = np.asarray(d.get('handle') or [0.0, -1.0], float)
+                    c = np.asarray(d['xyz'][:2], float)
+                    p0, p1 = c - hd * length / 2.0, c + hd * length / 2.0
+                out.append({'seg': (p0, p1), 'radius': 10.0})
+            else:
+                r = float(((items.get(cls) or {}).get('rim') or {}).get('radius_mm', 40.0))
+                out.append({'xy': list(d['xyz'][:2]), 'radius': r})
+        dst = np.asarray(a.dst_xy[:2], float)
+        return [n for n in out if neighbor_center_dist(n, dst) < 300.0]
 
     def _seat_handle_dir(self, a):
         """12-02 실물: 자리 3(맞은편)에 수저를 손잡이 −y 로 놓아 머리가 +y, 숟가락·포크가 같은 x 줄에 겹침.
@@ -429,6 +458,8 @@ class Executor:
             prefix = a.dst.split(':')[0]
             seat = int(prefix[4:]) if prefix.startswith('seat') else prefix      # 'center' = 가운데 공용 식기
             self.history.placed.add((seat, a.item))
+            self.placed_items = getattr(self, 'placed_items', []) + [{
+                'cls': a.item, 'xyz': [*a.dst_xy, 0.0], 'handle': getattr(self, 'last_handle_dir', None)}]
             det_id = f'placed:{self.ep}:{len(tm.dry_placed)}'
             tm.dry_placed[det_id] = {'id': det_id, 'cls': a.item, 'xyz': [*a.dst_xy, 0.0], 'fill': 0.0}
         elif a.det is not None and a.det.get('id') is not None:  # 가짜 검출의 이동 위치
@@ -440,6 +471,7 @@ class Executor:
     def run(self, seats, target_xy=None, radius=120.0, max_actions=None, max_steps=30):
         tm, planner = self.tm, self.tm.planner
         self.seats = seats                             # 12-02: 자리에 수저를 놓을 때 손잡이 방향(사람 쪽)
+        self.placed_items = []                         # 12-02: 이번에 식탁에 놓은 식기 (놓을 때 그리퍼 간섭 검사)
         recheck = 0
         set_dets = None                                # 세팅: 시작할 때 한 번 본 식탁 (이미 놓인 것·막힌 자리)
         point_origin = None

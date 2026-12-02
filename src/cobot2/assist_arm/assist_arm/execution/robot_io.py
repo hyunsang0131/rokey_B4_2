@@ -55,6 +55,17 @@ def held_tilt_shift(rim, offset, layout=None):
     return -off / n * ratio * 2.0 * r * (1.0 - np.cos(theta))
 
 
+def neighbor_gap(p, n):
+    """점 p(쥔 점) ↔ 이웃 식기 외곽 거리. n = {'xy', 'radius'} (원) 또는 {'seg': (p0, p1), 'radius'} (수저 중심선)."""
+    p = np.asarray(p, float)[:2]
+    if 'seg' in n:
+        a, b = (np.asarray(v, float)[:2] for v in n['seg'])
+        d = b - a
+        t = 0.0 if float(d @ d) < 1e-9 else float(np.clip((p - a) @ d / (d @ d), 0.0, 1.0))
+        return float(np.linalg.norm(p - (a + t * d))) - float(n.get('radius', 10.0))
+    return float(np.linalg.norm(p - np.asarray(n['xy'], float)[:2])) - float(n.get('radius', 0.0))
+
+
 def merge_views(dets, radius=35.0):
     """두 인식 자세에서 모두 보인 물체는 하나로: 같은 종류(그릇끼리는 종류가 달라도)이고 xy 가 radius 안이면,
     카메라 중심에 더 가까이 보인 쪽(가장자리 왜곡이 적음)을 남긴다. 포갬 판단에 쓰이는 같은 자세 안의 겹침은 그대로."""
@@ -671,12 +682,75 @@ class RobotIO:
         held_rim = getattr(self, 'held_rim', None) if getattr(self, 'holding', None) == item else None
         if held_rim:
             offset, orientation = held_rim
+            offset, orientation = self.place_hold_rotation(item, xy, np.asarray(offset, float), list(orientation),
+                                                           rim, z, float(c.get('pre_lift', 120.0)))
             xy = np.asarray(xy, dtype=float) + offset + held_tilt_shift(rim, offset, self.layout)
         else:
             orientation = self.slot_orientation(item, xy)
         tgt = [*xy, z] + orientation
         pre = tgt[:2] + [z + float(c.get('pre_lift', 120.0))] + tgt[3:]
         return tgt, pre
+
+    def place_hold_rotation(self, item, xy, offset, orientation, rim, z, lift):
+        """12-02 실물: 선반에서 +y 테두리를 쥔 밥그릇을 자리 3(국그릇이 +y 바로 옆)에 그대로 놓아 그리퍼가 국그릇을 침.
+        그릇은 둥글어서 쥔 모양을 그릇 가운데 기준으로 φ 돌려 놓아도 같다 → 그리퍼(쥔 점)가 이웃 식기
+        (place_neighbors: 실행기가 넘김) 외곽에서 grip_clearance_mm 이상 떨어지고 팔이 닿는 φ 중 가장 작게 돌린 것.
+        → (돌린 offset, 돌린 자세). 이웃이 없거나 지금 그대로 괜찮으면 그대로."""
+        neighbors = getattr(self, 'place_neighbors', None) or []
+        if not neighbors or self.on_shelf(xy):
+            return offset, orientation
+        need = float(self.layout.get('grip_clearance_mm', 20.0))
+        # 바깥 손가락: 쥔 점에서 그릇 바깥쪽으로 테두리 반두께 + 벌림 여유 + 손가락 두께 (그 끝도 이웃에서 띄움)
+        out_mm = 0.5 * float(rim.get('thickness_mm', 3.0)) + float(
+            (self.layout.get('grip_preopen') or {}).get('rim_margin_mm', 8.0)) + float(
+            (self.layout.get('utensil_3d') or {}).get('finger_thick_mm', 10.0))
+        out_need = float(self.layout.get('grip_outer_clearance_mm', 10.0))
+        xy = np.asarray(xy, float)
+
+        def gap(off):
+            """필요 간격을 뺀 여유 (≥ 0 이면 통과): 쥔 점 − grip_clearance, 바깥 손가락 끝 − grip_outer_clearance."""
+            g = xy + off + held_tilt_shift(rim, off, self.layout)
+            u = off / max(float(np.linalg.norm(off)), 1e-9)
+            return min(min(neighbor_gap(g, n) - need, neighbor_gap(g + out_mm * u, n) - out_need) for n in neighbors)
+        if gap(offset) >= 0.0:
+            return offset, orientation
+        steps = [s * d for d in range(15, 181, 15) for s in (1, -1)][:-1]
+        why = ''
+        extra = float(self.layout.get('place_rotate_extra_mm', 10.0))   # 위치 오차 여유: 먼저 이만큼 더 띄우는 φ
+        for want, phi in [(extra, p) for p in steps] + [(0.0, p) for p in steps]:
+            r = np.radians(phi)
+            R = np.array([[np.cos(r), -np.sin(r)], [np.sin(r), np.cos(r)]])
+            off = R @ offset
+            if gap(off) < want:
+                continue
+            ori = [orientation[0], orientation[1], float(orientation[2]) - phi]   # ZYZ [0,180,c]: 베이스 yaw = −c
+            g = xy + off + held_tilt_shift(rim, off, self.layout)
+            why = self._pose_reach([*g, z, *ori], lift)
+            if why:
+                continue
+            self.get_logger().info(f'{item} 놓기: 그리퍼가 옆 식기에 닿음(여유 {gap(offset):+.0f} mm) → 쥔 쪽을 '
+                                   f'{phi:+d}° 돌려 여유 {gap(off):+.0f} mm')
+            return off, ori
+        raise TaskFailed(f'{item} 을 놓을 때 그리퍼가 옆 식기에 닿아요 (돌려도 간격을 못 띄움'
+                         + (f', {why}' if why else '') + ')')
+
+    def _pose_reach(self, tgt, lift):
+        """놓기 자세·그 위 접근점에 지금 해 공간으로 닿는가 → '' 또는 이유. 로봇이 없으면 ''."""
+        dr = getattr(self, 'dr', None)
+        if dr is None:
+            return ''
+        tgt = np.asarray(tgt, float)
+        pre = tgt.copy()
+        pre[2] += lift
+        try:
+            solution = dr.get_current_solution_space()
+            a = self._approach_ik(pre, solution, '접근점')
+            b = self._approach_ik(tgt, solution, '놓는 점')
+        except TaskFailed as e:
+            return str(e)
+        except Exception:                              # noqa: BLE001 — 미리 보기 실패는 실행 단계 검사에 맡김
+            return ''
+        return '5축 특이점을 가로지름' if a[4] * b[4] < 0 else ''
 
     def place(self, item, xy, slow=False, z_offset=0.0):
         """z_offset: 더미 위에 포갤 때 (이미 있는 개수 × 포갬 높이, mm). 접촉 감지 하강은 실물 단계에서 추가"""

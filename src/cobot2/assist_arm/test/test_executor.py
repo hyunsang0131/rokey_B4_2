@@ -1079,3 +1079,24 @@ def test_seat_utensils_are_placed_with_handle_toward_person_12_02(db):
     got = {xy: hd for item in dirs for xy, hd in dirs[item]}
     assert got == want
     assert getattr(tm, 'place_handle_dir', None) is None
+
+
+def test_place_neighbors_include_dishes_placed_earlier_12_02(db):
+    """자리 3: 국그릇을 먼저 놓은 뒤 밥그릇을 놓을 때 국그릇이 이웃으로 넘어간다 (그리퍼 돌림 판단용)."""
+    for loc, items in CURRENT['rl_test_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm = PushTM(db, [])
+    seen = {}
+    orig = tm.place
+
+    def place(item, xy, slow=False, z_offset=0.0):
+        seen.setdefault(item, []).append([dict(n) for n in (getattr(tm, 'place_neighbors', None) or [])])
+        return orig(item, xy, slow, z_offset)
+    tm.place = place
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0]}}) == 'DONE'
+    order = [m[1] for m in tm.moves if m[0] == 'place']
+    later = 'rice_bowl' if order.index('soup_bowl') < order.index('rice_bowl') else 'soup_bowl'
+    other = 'soup_bowl' if later == 'rice_bowl' else 'rice_bowl'
+    other_xy = next(m[2] for m in tm.moves if m[0] == 'place' and m[1] == other)
+    assert any(n.get('xy') and tuple(round(v) for v in n['xy']) == other_xy for n in seen[later][0])
+    assert getattr(tm, 'place_neighbors', None) is None

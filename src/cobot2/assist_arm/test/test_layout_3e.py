@@ -132,3 +132,37 @@ def test_place_releases_to_grasp_width_then_lifts_then_opens_12_02():
     i_narrow, i_full = seq.index(grips[0]), seq.index(grips[-1])
     lifts = [s for s in seq[i_narrow:i_full] if s[0] == 'move']
     assert lifts and lifts[-1][1] > seq[i_narrow - 1][1]                      # 그 사이에 위로 올라감
+
+
+def test_place_rotates_hold_away_from_neighbor_dish_12_02():
+    """12-02 실물: 선반에서 +y 테두리를 쥔 밥그릇을 자리 3(국그릇이 +y 바로 옆)에 그대로 놓아 그리퍼가 국그릇을 침
+    → 쥔 모양을 그릇 가운데 기준으로 돌려, 그리퍼가 국그릇 외곽에서 20 mm 이상 떨어지게 놓는다."""
+    import numpy as np
+    from assist_arm.execution.robot_io import neighbor_gap
+    io = RobotIO()
+    io.layout = LAYOUT
+    io.table_z = LAYOUT['table_z_mm']
+    io.get_logger = lambda: type('L', (), {'info': lambda *_: None})()
+    rim = LAYOUT['items']['rice_bowl']['rim']
+    offset, ori = io.rim_pose([300.0, -400.0], rim)            # 선반 더미 B: +y 테두리
+    io.holding, io.held_rim = 'rice_bowl', (offset, ori)
+    rice, soup = [600.0, -90.0], {'xy': [600.0, 45.0], 'radius': LAYOUT['items']['soup_bowl']['rim']['radius_mm']}
+    io.place_neighbors = None
+    tgt0, _ = io.place_pose('rice_bowl', rice)
+    assert neighbor_gap(tgt0[:2], soup) < 20.0                  # 그대로면 닿음 (10 mm)
+    io.place_neighbors = [soup]
+    tgt, pre = io.place_pose('rice_bowl', rice)
+    assert neighbor_gap(tgt[:2], soup) >= 20.0
+    u = (np.asarray(tgt[:2]) - rice) / np.linalg.norm(np.asarray(tgt[:2]) - rice)
+    assert neighbor_gap(np.asarray(tgt[:2]) + (1.5 + 8 + 10) * u, soup) >= 10.0   # 바깥 손가락 끝도
+    assert np.hypot(tgt[0] - rice[0], tgt[1] - rice[1]) == pytest.approx(float(np.linalg.norm(offset)), abs=1e-6)
+    turned = (ori[2] - tgt[5])                                  # 돌린 각 φ (베이스 yaw = −c)
+    r = np.radians(turned)
+    rot = np.array([[np.cos(r), -np.sin(r)], [np.sin(r), np.cos(r)]]) @ offset
+    assert tgt[:2] == pytest.approx((np.asarray(rice) + rot).tolist())
+    assert abs(turned) <= 180 and pre[2] > tgt[2]
+    # 사방이 막히면 놓지 않음
+    io.place_neighbors = [{'xy': [600.0 + 90 * np.cos(a), -90.0 + 90 * np.sin(a)], 'radius': 30.0}
+                          for a in np.linspace(0, 2 * np.pi, 12, endpoint=False)]
+    with pytest.raises(TaskFailed):
+        io.place_pose('rice_bowl', rice)

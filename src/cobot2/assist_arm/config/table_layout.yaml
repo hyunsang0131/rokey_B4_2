@@ -131,6 +131,8 @@ center_layout:                       # 식탁 가운데 공용 식기 (11-26 결
 center_clearance_margin_mm: 10.0     # 가운데 접시와 자리 식기 테두리 최소 간격 (11-30: 반경 합 + 여유. 상차림 확정 뒤 3인 자리가 빠듯해 20 → 10)
 stack_top_dz_mm: 5.0                 # 포갠 그릇 위·아래 판정: 검출 높이 차가 이 이상이면 높은 쪽이 위
 grip_clearance_mm: 20.0              # 테두리 파지점과 이웃 물체 외곽의 최소 간격 (손가락 두께+여유, 실측 전)
+place_rotate_extra_mm: 10.0          # 12-02 놓기 돌림: 위 두 간격보다 이만큼 더 띄우는 각도를 먼저 고름 (없으면 간격만 지키는 각도)
+grip_outer_clearance_mm: 10.0        # 12-02 놓기: 바깥 손가락 끝(쥔 점 + 반두께 + 벌림 여유 + 손가락 두께)과 이웃 외곽 최소 간격
 move_clearance_mm: 20.0              # move_dish 목적지: 옮길 식기 외곽과 다른 물체 외곽 최소 간격
 table_keepout_margin_mm: 20.0         # 식탁 위 임시 칸 외곽과 식기 외곽 사이 최소 거리
 center_pull_max_mm: 300.0            #   자리 중앙에서 이 반경 안을 2D 로 찾는다 (못 찾으면 BLOCKED center:plate:no_space)
