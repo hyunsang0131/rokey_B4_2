@@ -258,3 +258,19 @@ def test_nested_bowls_never_refound_stay_as_uncertain_and_block_clear_12_02():
     planner = TablePlanner(LAYOUT, workspace=LAYOUT['planner_workspace'])
     res = planner.next_action(out, {}, {2: {'xy': [400.0, 265.0], 'state': 'DONE'}}, mode='clear', use_policy=False)
     assert res.status == BLOCKED and 'uncertain' in res.reason
+
+
+def test_outer_bowl_with_rice_inside_is_not_marked_stacked_12_02():
+    """12-02 실물: 밥그릇이 든 국그릇도 '포갬'으로 보아 고리 깊이 z 로 받침·테두리 평면을 올렸다. 위일 수 있는 건 작은 쪽뿐."""
+    class S(RobotIO):
+        pass
+    io = S.__new__(S)
+    io.layout, io.table_z, io.T_g2c, io.wp = LAYOUT, LAYOUT['table_z_mm'], T, {}
+    io.flag = lambda n: False
+    io.get_logger = lambda: _Log()
+    io.posx = lambda: [366.79, 79.19, 447.25, 100.53, 179.18, -78.71]
+    cam = [103.1, -102.2, 533.0]
+    io._call_detect = lambda t: [*cam, 0.9, 0, -1, 0.0, *cam[:2], 520.0, 0.9, 1, -1, 0.0]
+    out = io._detect_here(['soup_bowl', 'rice_bowl'], edges=True)
+    st = {d['cls']: d['stacked'] for d in out}
+    assert st == {'soup_bowl': False, 'rice_bowl': True}

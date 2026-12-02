@@ -60,6 +60,14 @@ def test_rice_in_soup_with_same_height_picks_rice_on_real_robot_12_02():
     assert clear(dets).status == BLOCKED                    # 시뮬레이터·학습(기본)은 예전 규칙 그대로
 
 
-def test_clear_height_difference_still_wins_over_size_12_02():
-    r = _clear_real([det(1, 'soup_bowl', (420, 60), 50), det(2, 'rice_bowl', (423, 62), 20)])
-    assert r.status == ACT and r.action.item == 'soup_bowl'          # 밥그릇 위 국그릇 (11-28 실측 조합)
+def test_clear_height_difference_still_wins_over_size_when_not_concentric_12_02():
+    # 중심이 25 mm 어긋나 밥그릇 일부가 보일 수 있는 자리 → 높이 차를 따른다 (밥그릇 위 국그릇, 11-28 실측 조합)
+    r = _clear_real([det(1, 'soup_bowl', (420, 60), 50), det(2, 'rice_bowl', (445, 60), 20)])
+    assert r.status == ACT and r.action.item == 'soup_bowl'
+
+
+def test_small_bowl_inside_big_one_is_top_even_if_big_one_reads_higher_12_02():
+    """12-02 실물 (2): 밥그릇이 든 국그릇은 인식 z 가 고리 깊이라 밥그릇보다 31 mm 높게 나와 '밥그릇 위 국그릇'으로 보고
+    국그릇을 허공(49 mm 위)에서 집었다. 작은 그릇이 큰 그릇 테두리 안에 다 들어가 있으면 높이와 상관없이 작은 쪽이 위."""
+    r = _clear_real([det(1, 'soup_bowl', (464, 73), 40.6), det(2, 'rice_bowl', (458, 66), 9.6)])
+    assert r.status == ACT and r.action.item == 'rice_bowl'

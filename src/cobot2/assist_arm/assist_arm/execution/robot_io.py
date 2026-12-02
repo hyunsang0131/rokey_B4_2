@@ -1242,8 +1242,11 @@ class RobotIO:
                 for j, r in enumerate(raw) if (self.item_cfg(r[4]).get('rim') or {}).get('height_mm')]
         for j, (x, y, z, s, cls, fill, xyz) in enumerate(raw):
             # 포갬은 같은 자리에 그릇이 둘 이상 보일 때만 (깊이 한 점이 테두리에 맞으면 단독 그릇도 높게 보임, 11-30)
+            # 12-02 실물: 밥그릇이 든 국그릇(바깥, 더 큼)도 '포갬'으로 보아 측정 z(고리 깊이 — 바닥보다 높음)로 받침을 높게
+            # 잡고 테두리 평면을 올려 xy 가 어긋났다. 위에 있을 수 있는 건 옆의 그릇보다 작거나 같은 쪽뿐
+            own_r = float((self.item_cfg(cls).get('rim') or {}).get('radius_mm', 0.0))
             stacked = any(o != j and np.hypot(*(np.asarray(xyz[:2]) - np.asarray(oxy))) < 0.6 * max(rad, 1.0)
-                          for o, oxy, rad in rims)
+                          and rad >= own_r - 1e-6 for o, oxy, rad in rims)
             plane = self.rim_plane_z(cls, xyz[2], stacked)
             if plane is not None:                       # z(측정)는 그대로 두고 xy 만 테두리 높이 광선으로
                 xyz = np.array([*rim_plane_xy([x, y, z], self.T_g2c, cur, plane), xyz[2]])

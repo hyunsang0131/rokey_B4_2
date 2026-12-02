@@ -24,6 +24,7 @@ import numpy as np
 
 ACT, DONE, BLOCKED, PERCEPTION_FAIL = 'ACT', 'DONE', 'BLOCKED', 'PERCEPTION_FAIL'
 NEST_SIZE_GAP_MM = 10.0   # 12-02 포갬 위아래를 크기로 정할 때 두 그릇 반경 최소 차 (밥 55 · 국 69.5)
+NEST_CENTER_TOL_MM = 5.0  # 12-02 작은 그릇이 큰 그릇 테두리 안에 다 들어갔다고 볼 중심 거리 여유 (반경 차 + 이만큼)
 EMPTY, EATING, SEAT_DONE = 'EMPTY', 'EATING', 'DONE'
 
 BOWL_TYPES = ('rice_bowl', 'soup_bowl')
@@ -197,8 +198,13 @@ class TablePlanner:
                     self._stack_below[id(b if a['cls'] == 'plate' else a)] = a if a['cls'] == 'plate' else b
                     continue
                 za, zb = float(a['xyz'][2]), float(b['xyz'][2])
-                if abs(za - zb) < dz_min and getattr(self, 'nest_by_size', False) and a['cls'] != b['cls'] \
+                inside = dist <= abs(ra - rb) + NEST_CENTER_TOL_MM   # 작은 그릇이 큰 그릇 테두리 안에 다 들어감
+                if (abs(za - zb) < dz_min or inside) and getattr(self, 'nest_by_size', False) and a['cls'] != b['cls'] \
                         and abs(ra - rb) >= NEST_SIZE_GAP_MM and 'bowl' not in (a['cls'], b['cls']):
+                    # 12-02 실물 (2): 밥그릇이 든 국그릇은 바닥이 가려 인식 z 가 고리(안벽) 깊이라 밥그릇보다 31 mm 높게
+                    # 나와 '밥그릇 위 국그릇'으로 보고 국그릇을 49 mm 위(허공)에서 집었다. 작은 그릇이 큰 그릇 테두리 안에
+                    # 다 들어가 있는데 둘 다 보이면 큰 그릇이 위일 수 없다 (큰 그릇이 위면 작은 그릇은 가려 안 보임)
+                    # → 높이와 상관없이 작은 쪽이 위. 중심이 그보다 멀면 높이 차가 작을 때만 이 규칙
                     # 12-02 실물: 국그릇 안 밥그릇은 검출 높이가 둘 다 안쪽 바닥 근처라 z 차가 5 mm 미만 → '위아래 모름'
                     # 으로 막혔다. 높이로 못 가릴 때, 둘 다 보이면서 작은 그릇이 큰 그릇 안에 있으면 작은 쪽이 안에 담긴
                     # 위다 (큰 그릇이 위면 작은 그릇은 가려 거의 안 보이고, 높이 차도 큼). 높이 차가 뚜렷하면 예전처럼

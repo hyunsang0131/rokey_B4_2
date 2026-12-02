@@ -877,7 +877,8 @@ def _real_layout_tm(db, dets):
                                             ('rice_bowl', 'rice_bowl', 18.5), ('soup_bowl', 'soup_bowl', 26.5)])
 def test_table_stack_top_is_picked_at_measured_height(db, top, below, lift):
     """사람이 식탁에 포개 둔 그릇: 위 그릇을 먼저, 실측 포갬 높이만큼 올려서 집는다 (2026-11-28 실측)."""
-    tm = _real_layout_tm(db, [_zdet(1, below, [600, 0], 0.0), _zdet(2, top, [602, 1], 40.0)])
+    # 12-02: 중심이 반경 차 안이면 실물은 크기로 위아래를 정하므로, 높이로 정하는 이 시험은 25 mm 어긋나게 둔다
+    tm = _real_layout_tm(db, [_zdet(1, below, [600, 0], 0.0), _zdet(2, top, [625, 1], 40.0)])
     assert run_plan(tm, 'clear', seats={}) == 'DONE'
     picks = [move for move in tm.moves if move[0] == 'pick']
     assert picks[0] == ('pick', top, pytest.approx(lift))
