@@ -650,6 +650,7 @@ class RobotIO:
             self.grip(False, width=opening)
         self.movel(grasp, vf * 0.4)
         self.held_rim = held_rim
+        self.release_width = opening                  # 12-02: 놓을 때는 이만큼만 벌리고 올라간 뒤 다 연다
         try:
             self.grip(True)
         except (SafetyAbort, TaskCancelled):
@@ -688,8 +689,20 @@ class RobotIO:
         if self.item_cfg(item).get('slow_place'):      # 예: 접시는 들면 기울어 반대쪽 끝이 먼저 닿는다
             down = min(down, self.speed('speed_final_approach_mms'))
         self.movel(tgt, down)
-        self.grip(False)
-        self.movel(pre, v)
+        self.release_then_lift(pre, v)
+
+    def release_then_lift(self, pre, v):
+        """12-02 사용자 요청: 놓을 때 그리퍼를 다 벌리면 옆 식기·그릇 벽에 손가락이 닿을 수 있다 → 잡을 때 미리
+        좁혔던 폭만큼만 벌려 놓고, 위(접근점)로 올라간 뒤에 다 연다. 폭을 모르면 예전처럼 다 열고 올라간다."""
+        width = getattr(self, 'release_width', None)
+        self.release_width = None
+        if width:
+            self.grip(False, width=int(width))
+            self.movel(pre, v)
+            self.grip(False)
+        else:
+            self.grip(False)
+            self.movel(pre, v)
 
     def pick_from_rack(self, item):
         r = self.layout['racks'][item]
@@ -1243,6 +1256,7 @@ class RobotIO:
         vf = self.speed('speed_free_mms')
         self.move_approach(pre, grasp, vf)
         self.grip(False, width=round(plan['open_mm'] * 10))    # 손잡이 폭 + 여유로 미리 좁힌 뒤 내려감
+        self.release_width = round(plan['open_mm'] * 10)
         self.movel(grasp, self.speed('speed_final_approach_mms'))
         try:
             self.grip(True)
@@ -1350,8 +1364,7 @@ class RobotIO:
         with self.utensil_place_clearance():
             self.move_approach(pre, tgt, v)
             self.movel(tgt, self.speed('speed_final_approach_mms'))
-            self.grip(False)
-            self.movel(pre, v)
+            self.release_then_lift(pre, v)
 
     def rim_plane_z(self, cls, floor_z, stacked=False):
         """v1 상자 중심 광선을 자를 테두리 꼭대기 높이(베이스 z). 테두리 식기만.

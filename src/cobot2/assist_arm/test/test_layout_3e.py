@@ -110,3 +110,25 @@ def test_new_layout_encodes_all_eleven_storage_slots():
     assert env.feature_version == TASK3E_FEATURE_VERSION
     assert len(env.planner.fixed_utensil_slots) == 6
     assert obs.shape == (global_width(TASK3E_FEATURE_VERSION) + env.K * candidate_width(TASK3E_FEATURE_VERSION),)
+
+
+def test_place_releases_to_grasp_width_then_lifts_then_opens_12_02():
+    """12-02 사용자 요청: 놓을 때 다 벌리지 않고 잡을 때 폭만큼만 벌린 채 올라간 뒤 다 연다."""
+    io = RobotIO()
+    io.layout = LAYOUT
+    io.table_z = LAYOUT['table_z_mm']
+    io.speed = lambda _: 100.0
+    io.holding = None
+    seq = []
+    io.movel = lambda pos, speed: seq.append(('move', round(pos[2], 1)))
+    io.move_approach = lambda pre, target, speed: seq.append(('approach',))
+    io.grip = lambda close, width=None: seq.append(('grip', close, width))
+    io.pick('soup_bowl', [400, 0, 0])
+    io.holding = 'soup_bowl'
+    seq.clear()
+    io.place('soup_bowl', [500, 100])
+    grips = [s for s in seq if s[0] == 'grip']
+    assert grips[0][2] is not None and grips[-1] == ('grip', False, None)   # 좁게 벌림 → … → 다 엶
+    i_narrow, i_full = seq.index(grips[0]), seq.index(grips[-1])
+    lifts = [s for s in seq[i_narrow:i_full] if s[0] == 'move']
+    assert lifts and lifts[-1][1] > seq[i_narrow - 1][1]                      # 그 사이에 위로 올라감
