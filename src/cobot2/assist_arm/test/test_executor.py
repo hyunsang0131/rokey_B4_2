@@ -1055,3 +1055,27 @@ def test_clear_puts_utensil_into_free_shelf_spot_not_onto_existing_12_02(db):
     item, xy = placed[0]
     assert item == 'fork' and xy[1] == pytest.approx(holders['U6']['pos'][1])
     assert all(abs(xy[0] - d['xyz'][0]) >= 48.0 for d in shelf)              # 있던 수저와 겹치지 않음
+
+
+def test_seat_utensils_are_placed_with_handle_toward_person_12_02(db):
+    """12-02 실물: 자리 3(맞은편)에 수저를 손잡이 −y 로 놓아 머리가 +y, 숟가락이 포크와 같은 줄에 겹침.
+    자리 수저는 손잡이가 그 자리 사람 쪽: 자리 1(−y 쪽) −y, 자리 2(+y 쪽) +y, 자리 3(맞은편) +x."""
+    for loc, items in CURRENT['rl_test_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm = PushTM(db, [])
+    dirs = {}
+    orig = tm.place
+
+    def place(item, xy, slow=False, z_offset=0.0):
+        hd = getattr(tm, 'place_handle_dir', None)
+        if item in ('spoon', 'fork'):
+            dirs.setdefault(item, []).append((tuple(round(v) for v in xy), None if hd is None else tuple(round(v) for v in hd)))
+        return orig(item, xy, slow, z_offset)
+    tm.place = place
+    seats = {i: {'xy': xy} for i, xy in enumerate(([400.0, -265.0], [400.0, 265.0], [670.0, 0.0]), 1)}
+    assert run_plan(tm, 'set_table', seats=seats) == 'DONE'
+    want = {(533, -245): (0, -1), (267, 245): (0, 1), (650, 133): (1, 0),        # 숟가락
+            (571, -245): (0, -1), (229, 245): (0, 1), (650, 171): (1, 0)}        # 포크
+    got = {xy: hd for item in dirs for xy, hd in dirs[item]}
+    assert got == want
+    assert getattr(tm, 'place_handle_dir', None) is None

@@ -1331,12 +1331,16 @@ class RobotIO:
         return ctx()
 
     def place_utensil_level(self, item, xy):
-        """집은 수저를 수평으로 돌려(손잡이 −y, 머리 +y) 놓는다. 선반 수저 구역이면 머리 끝을 구역 변에 맞춘다."""
+        """집은 수저를 수평으로 돌려 놓는다. 손잡이 방향은 place_handle_dir(식탁 자리: 사람 쪽, 실행기가 정함),
+        없으면 −y (선반 수저 구역: 머리 +y, 머리 끝을 구역 변에 맞춤)."""
         held = self.held_utensil
         shape = (self.layout.get('storage', {}) or {}).get('utensil_shape') or {}
-        edge = shape.get('head_edge_y_mm') if self.on_shelf(xy) else None
+        on_shelf = self.on_shelf(xy)
+        edge = shape.get('head_edge_y_mm') if on_shelf else None
+        hd = getattr(self, 'place_handle_dir', None)
+        handle = (float(hd[0]), float(hd[1]), 0.0) if hd is not None and not on_shelf else (0.0, -1.0, 0.0)
         plan = ug.plan_place(held, xy, self.support_z, self.layout,
-                             tip_below_tcp=float(self.layout.get('tip_below_tcp_mm', 72.0)),
+                             tip_below_tcp=float(self.layout.get('tip_below_tcp_mm', 72.0)), handle_target=handle,
                              head_edge_y=edge, place_tip_z=float(self.item_cfg(item).get('place_z', 2.0)))
         c = self.item_cfg(item)
         tgt = [*plan['tcp'], *plan['euler']]

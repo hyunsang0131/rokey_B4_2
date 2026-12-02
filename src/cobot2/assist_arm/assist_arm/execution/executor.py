@@ -364,6 +364,7 @@ class Executor:
         t1 = time.monotonic()
         skill = {'stack': 'place_stack', 'holder': 'place_holder'}.get(a.dst_site, 'place')
         dst_xy = self._free_utensil_spot(a)            # 12-02: 선반 수저 구역은 실제 놓인 수저를 보고 빈자리에
+        tm.place_handle_dir = self._seat_handle_dir(a)
         try:
             tm.place(a.item, list(dst_xy), z_offset=place_z_offset)
         except (TaskFailed, SafetyAbort, TaskCancelled) as e:
@@ -373,8 +374,26 @@ class Executor:
             if released:
                 self._after_place(a)
             raise
+        finally:
+            tm.place_handle_dir = None
         self._log(skill, a, a.dst, t0=t1)
         self._after_place(a)
+
+    def _seat_handle_dir(self, a):
+        """12-02 실물: 자리 3(맞은편)에 수저를 손잡이 −y 로 놓아 머리가 +y, 숟가락·포크가 같은 x 줄에 겹침.
+        자리 수저는 손잡이가 사람 쪽(자리 좌표계 −u)을 보게 놓는다 (seat_layout 의 수저 오프셋도 이 좌표계)."""
+        if a.item not in CONTAINABLE or not str(a.dst).startswith('seat'):
+            return None
+        try:
+            k = int(str(a.dst).split(':')[0][4:])
+        except ValueError:
+            return None
+        seat = (getattr(self, 'seats', None) or {}).get(k)
+        if seat is None:
+            return None
+        from assist_arm.execution.table_planner import seat_frame
+        _, u, _ = seat_frame(seat['xy'], self.tm.layout)
+        return [-float(u[0]), -float(u[1])]
 
     def _nudge(self, a):
         """3g: 식기를 a.nudge_vec 방향으로 a.nudge_mm 밀어 테두리 파지 틈을 만든다. 들지 않으므로 재고는 그대로."""
@@ -420,6 +439,7 @@ class Executor:
     # ------------------------------------------------------------------ 반복
     def run(self, seats, target_xy=None, radius=120.0, max_actions=None, max_steps=30):
         tm, planner = self.tm, self.tm.planner
+        self.seats = seats                             # 12-02: 자리에 수저를 놓을 때 손잡이 방향(사람 쪽)
         recheck = 0
         set_dets = None                                # 세팅: 시작할 때 한 번 본 식탁 (이미 놓인 것·막힌 자리)
         point_origin = None
