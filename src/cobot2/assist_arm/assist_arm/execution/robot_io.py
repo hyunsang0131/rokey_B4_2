@@ -600,9 +600,15 @@ class RobotIO:
         items = self.layout['items']
         ri, ro = items[inner_cls]['rim'], items[outer_cls]['rim']
         np_cfg = self.layout.get('nested_push') or {}
+        np_cfg = {**np_cfg, 'need_mm': float(np_cfg.get('need_mm', 18.0)) - float(np_cfg.get('grip_inward_mm', 0.0))}
         cfg = {**np_cfg, 'outer_wall_mm': float(ro['thickness_mm']), 'inner_wall_mm': float(ri['thickness_mm']),
                'inner_slope': float((self.layout.get('utensil_3d') or {}).get('wall_slope', 0.35)),
                'depth_below_rim_mm': float(ri['inner_depth_mm']) - float(np_cfg.get('tip_above_floor_mm', 15.0))}
+        # 12-02: 안쪽 그릇을 잡을 때 손끝이 바깥 테두리보다 내려가는 깊이 = 잡는 깊이(rim.depth_mm) − 포갬 높이
+        nest = ((self.layout.get('storage') or {}).get('stack_height_mm') or {}).get(inner_cls, {}).get(outer_cls)
+        if nest is not None:
+            below = max(0.0, float(ri.get('depth_mm', 0.0)) - float(nest))
+            cfg['outer_wall_drop_mm'] = float(np_cfg.get('outer_wall_slope', 0.35)) * below
         return dn.plan_inside_push(inner_xy, outer_xy, float(ri['radius_mm']), float(ro['radius_mm']), cfg)
 
     def push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where='식탁'):
@@ -636,6 +642,11 @@ class RobotIO:
             height = float(rim['height_mm']) - float(rim['depth_mm'])
             held_rim = self.rim_pose(xy, rim)
             offset, orientation = held_rim
+            inward = float(getattr(self, 'grip_inward_mm', 0.0) or 0.0)
+            if inward > 0.0:                          # 12-02 포갠 안쪽 그릇: 벌림은 그대로, 잡는 점만 그릇 안쪽으로
+                n = float(np.linalg.norm(offset))     #   → 바깥 손가락이 바깥 그릇 쪽으로 덜 나감 (안쪽 손가락은 그릇 안 빈 곳)
+                offset = offset * max(0.0, n - inward) / max(n, 1e-9)
+                held_rim = (offset, orientation)      #   놓을 때도 쥔 자리 그대로 (그릇 중심에 맞춰 놓임)
             xy = xy + offset
             margin = float((self.layout.get('grip_preopen') or {}).get('rim_margin_mm', 8.0))
             opening = round(ug.preopen_mm(float(rim['thickness_mm']), margin, self.layout) * 10)
@@ -957,7 +968,22 @@ class RobotIO:
                 self.get_logger().info(f'{vname}: 잘렸던 물체 {len(used)}개만 씀 (나머지 {skipped}개는 {name} 결과 사용)')
             found += [got[i] for i in sorted(used | set(new))]
         found += self._look_above(missed, classes, found)
+        found += self._unresolved(missed, found, name)
         return merge_views(found)
+
+    def _unresolved(self, missed, found, view):
+        """12-02 실물: 잘렸던 물체를 옆 자세·바로 위에서도 다시 못 찾으면 예전에는 버려서, 식탁에 포갠 그릇이 남았는데
+        '다 치웠어요'로 끝났다. 버리지 않고 애매(uncertain)한 물체로 남긴다 → 플래너 쉴드가 집지 않고, 다른 것을 다
+        치운 뒤에는 '잘 안 보여' 로 멈춘다 (위치는 잘린 상자라 치우침 — 장애물·알림에만 씀)."""
+        out = []
+        for m in missed:
+            if any(self._same_object(m, d) for d in found):
+                continue
+            d = {**m, 'uncertain': True, 'unresolved': True, 'view': view, 'view_dist': 1e9}
+            self.get_logger().warn(f"잘렸던 {m['cls']} ({m['xyz'][0]:.0f}, {m['xyz'][1]:.0f}) 를 끝내 다시 못 봄 "
+                                   f"→ 확인 못 한 물체로 남김 (집지 않음)")
+            out.append(d)
+        return out
 
     def _look_above(self, missed, classes, found):
         """12-02 실물: 옆 자세에서도 잘린 물체(식탁 −y 끝 자리 수저 — 화면 세로 = 베이스 y 라 두 자세 모두 끝에 걸림)를
@@ -1069,6 +1095,10 @@ class RobotIO:
             if 'xyz' in old and np.hypot(*(np.asarray(old['xyz'][:2]) - xy)) < cfg['update_radius_mm']:
                 m = match(old)
                 if m is not None and m is not new:
+                    if (self.item_cfg(old['cls']).get('rim') or {}).get('height_mm') and m['cls'] not in ug_classes():
+                        # 12-02 실물: 가까이 보면 그릇 바닥에 깊이 구멍이 잦고(유효 19~41%), 밥그릇이 든 국그릇은 고리 깊이만
+                        # 나온다 → 이웃 그릇은 xy 만 새로(테두리 높이 광선이라 깊이와 무관), z 는 넓게 본 값 (포갬 위아래 판정용)
+                        m = dict(m, xyz=np.array([float(m['xyz'][0]), float(m['xyz'][1]), float(old['xyz'][2])]))
                     out.append(m)
                     continue
             out.append(old)

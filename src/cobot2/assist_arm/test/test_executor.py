@@ -10,6 +10,7 @@ from copy import deepcopy
 from itertools import count
 
 import pytest
+import numpy as np
 import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -949,7 +950,7 @@ class PushTM(FakeTM):
 
     def push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where='식탁'):
         self.push_inside = lambda s, e, tip: self.pushes.append((where, inner_cls, outer_cls, tuple(s), tuple(e), tip)) or 0.0
-        self.get_logger = lambda: SimpleNamespace(info=lambda *_: None)
+        self.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
         return RobotIO.push_nested_if_needed(self, inner_cls, inner_xy, outer_cls, outer_xy, floor_z, where)
 
     def pick(self, item, xyz, z_offset=0.0, **kw):
@@ -979,14 +980,71 @@ def test_table_nested_rice_is_pushed_only_when_gap_is_short(db):
     seat = {1: {'xy': [670.0, 0.0], 'state': 'DONE'}}
     for rice_x, pushed in ((572.0, True), (592.0, False)):    # 로봇 쪽으로 쏠림(틈 ~0) / 먼 쪽(틈 ~20)
         tm = PushTM(db, [det(1, 'soup_bowl', [580.0, 45.0]), det(2, 'rice_bowl', [rice_x, 45.0])])
-        tm.dets[1]['xyz'][2] = 40.0
+        tm.dets[1]['xyz'][2] = 12.0                          # 국 안 밥 안쪽 바닥 (계산 13.2)
+        tm.dets[0]['xyz'][2] = 10.0                          # 국그릇도 안쪽 바닥 근처 (실물: 높이 차 5 mm 미만 → 크기로 위아래)
         run_plan(tm, 'clear', seats=seat, max_actions=1)
         assert bool([p for p in tm.pushes if p[0] == '식탁']) is pushed
         assert tm.picks[0][0] == 'rice_bowl'
         if pushed:
             assert tm.picks[0][1][0] > rice_x               # 민 자리(먼 쪽)에서 집는다
-            assert tm.pushes[0][5] == pytest.approx(40.0 + 15.0)
+            assert tm.pushes[0][5] == pytest.approx(12.0 + 15.0)
         db.inventory_set('stack_B', list(CURRENT['initial_inventory']['stack_B']))
+
+
+NEST_FLOOR = CURRENT['table_z_mm'] + 56.0 + 11.0 - 51.0      # 국 안 밥 안쪽 바닥 계산값 (식탁면 + 국 높이 + 포갬 − 밥 안쪽 깊이)
+
+
+def _nested_tm(db, rice_z, refine=None):
+    for loc, items in CURRENT['initial_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm = PushTM(db, [det(1, 'soup_bowl', [580.0, 45.0]), det(2, 'rice_bowl', [572.0, 45.0])])
+    tm.dets[1]['xyz'][2] = rice_z
+    tm.dets[0]['xyz'][2] = min(rice_z, 13.0) - 2.0
+
+    if refine is not None:
+        tm.refine_target = refine
+    return tm
+
+
+def test_implausible_floor_depth_uses_geometry_for_push_height_12_02(db):
+    """12-02 실물: 바로 위에서 다시 잰 국 안 밥그릇 바닥이 58.2 mm(테두리 근처) → 손끝 73.2 가 밥그릇 테두리보다 높아
+    허공을 밀었다. 계산값과 15 mm 넘게 다르면 계산값으로 민다."""
+    tm = _nested_tm(db, 58.2)
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert tm.pushes and tm.pushes[0][5] == pytest.approx(NEST_FLOOR + 15.0)
+
+
+def test_push_that_did_not_move_bowl_is_not_followed_by_pick_12_02(db):
+    """민 뒤 다시 본 밥그릇이 계획만큼 안 움직였으면(허공을 밂) 집지 않는다 (힘 변화로는 못 가림)."""
+    def refine(d, dets):
+        if d['cls'] != 'rice_bowl':
+            return d, dets
+        return dict(d, xyz=np.array([572.5, 45.0, 13.0])), dets     # 거의 제자리
+    tm = _nested_tm(db, 13.0, refine)
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert tm.pushes and not [p for p in tm.picks if p[0] == 'rice_bowl']
+    assert '잘 안 됐어요. 다시 볼게요' in tm.said
+
+
+def test_push_that_moved_bowl_is_followed_by_pick_12_02(db):
+    def refine(d, dets):
+        if d['cls'] != 'rice_bowl':
+            return d, dets
+        return dict(d, xyz=np.array([float(d['xyz'][0]), float(d['xyz'][1]), 13.0])), dets   # 계획대로 밀림
+    tm = _nested_tm(db, 13.0, refine)
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert tm.picks[0][0] == 'rice_bowl'
+
+
+def test_push_that_left_short_gap_is_not_followed_by_pick_12_02(db):
+    """12-02 실물: 민 뒤 잡다가 국그릇 테두리를 건드림. 다시 본 위치로 손끝 높이 틈을 다시 재서 모자라면 잡지 않는다."""
+    def refine(d, dets):
+        if d['cls'] != 'rice_bowl':
+            return d, dets
+        return dict(d, xyz=np.array([float(d['xyz'][0]) - 6.0, float(d['xyz'][1]), 13.0])), dets   # 6 mm 덜 밀림 (틈 약 12 < 15)
+    tm = _nested_tm(db, 13.0, refine)
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert tm.pushes and not [p for p in tm.picks if p[0] == 'rice_bowl']
 
 
 def test_rice_on_plate_is_not_pushed(db):
@@ -1148,3 +1206,30 @@ def test_clear_first_syncs_shelf_utensils_when_db_not_synced_12_02(db):
     tm2.get_logger = tm.get_logger
     tm2.params['shelf_perception'] = False
     run_plan(tm2, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+
+
+def test_nested_inner_bowl_is_gripped_3mm_inward_and_needs_15mm_12_02(db):
+    """12-02 실물: 민 뒤 밥그릇을 잡다가 국그릇 테두리를 건드림. 벌림은 그대로 두고 잡는 점만 그릇 안쪽으로 3 mm
+    → 바깥 손가락이 덜 나가 필요한 틈 18 → 15 mm. 놓을 때도 쥔 자리 그대로."""
+    tm = _nested_tm(db, 13.0)
+    pl = RobotIO.inside_push_plan(tm, 'rice_bowl', [592.0, 45.0], 'soup_bowl', [580.0, 45.0])
+    assert pl['need'] == pytest.approx(15.0)
+    seen = []
+    tm.pick = lambda item, xyz, z_offset=0.0, **kw: seen.append((item, getattr(tm, 'grip_inward_mm', None))) \
+        or FakeTM.pick(tm, item, xyz, z_offset)
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert seen[0] == ('rice_bowl', 3.0) and tm.grip_inward_mm == 0.0     # 그 집기에서만
+
+
+def test_grasp_pose_inward_shift_moves_grip_point_toward_bowl_centre_12_02():
+    io = RobotIO.__new__(RobotIO)
+    io.layout, io.table_z = CURRENT, CURRENT['table_z_mm']
+    io.item_cfg = lambda c: CURRENT['items'][c]
+    io.on_shelf = lambda xy: False
+    io.tcp_z_for_tip = lambda z: z
+    g0, _, w0, (o0, _) = RobotIO.grasp_pose(io, 'rice_bowl', [500.0, 0.0, 0.0])
+    io.grip_inward_mm = 3.0
+    g1, _, w1, (o1, _) = RobotIO.grasp_pose(io, 'rice_bowl', [500.0, 0.0, 0.0])
+    assert w1 == w0                                                       # 벌림 그대로
+    assert np.linalg.norm(o0) - np.linalg.norm(o1) == pytest.approx(3.0)  # 쥔 점이 중심 쪽으로 3 mm
+    assert g1[0] - g0[0] == pytest.approx(3.0)                            # 로봇 쪽 테두리 → +x 로 3 mm

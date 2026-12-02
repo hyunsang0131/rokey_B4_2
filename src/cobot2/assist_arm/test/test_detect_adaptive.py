@@ -93,7 +93,9 @@ def test_cut_on_plus_y_goes_left_and_x_edge_is_dropped():
     out = io.detect_all(['plate', 'cup'])
     assert io.visited[:2] == ['table_top', 'table_top_left']
     assert [v[0] for v in io.visited[2:]] == ['above']                            # 12-02: 자세가 없으면 바로 위에서
-    assert [d['cls'] for d in out] == ['plate']                                   # 거기서도 못 보면 뺌
+    assert [d['cls'] for d in out if not d.get('unresolved')] == ['plate']
+    cup = next(d for d in out if d['cls'] == 'cup')                                # 12-02: 거기서도 못 보면 버리지 않고
+    assert cup['uncertain'] and cup['unresolved']                                 #   확인 못 한 물체로 남김
     assert any('cup' in m and '없어' in m for m in log.lines)                     # x 쪽 끝: 다시 볼 옆 자세 없음
 
 
@@ -125,8 +127,9 @@ def test_extra_view_adds_object_missing_from_first_view_12_01():
 
 def test_refind_failure_is_logged():
     io, log = _io({'table_top': ([], [_d('rice_bowl', 480, -80, edge=2)]), 'table_top_right': ([], [])})
-    assert io.detect_all(['rice_bowl']) == []
-    assert any('다시 못 찾음' in m for m in log.lines)
+    out = io.detect_all(['rice_bowl'])
+    assert [(d['cls'], d['uncertain'], d['unresolved']) for d in out] == [('rice_bowl', True, True)]
+    assert any('다시 못 찾음' in m for m in log.lines) and any('확인 못 한 물체' in m for m in log.lines)
 
 
 def test_cut_in_both_views_is_found_from_directly_above_12_02():
@@ -239,3 +242,19 @@ def test_refine_adds_bowl_missed_in_wide_view_12_01():
     new, dets = io.refine_target(spoon, [spoon])
     assert sorted(d['cls'] for d in dets) == ['soup_bowl', 'spoon']          # 접시는 150 mm 밖이라 안 넣음
     assert any('없던 soup_bowl' in m for m in log.lines)
+
+
+def test_nested_bowls_never_refound_stay_as_uncertain_and_block_clear_12_02():
+    """12-02 실물: 자리 2 국그릇 안 밥그릇이 table_top 에서 잘리고, left·바로 위에서는 인식 서비스가 '겹침 애매'로 버려
+    끝내 못 봄 → 예전에는 목록에서 빠져 '다 치웠어요'. 이제 둘 다 애매한 물체로 남아 플래너가 집지 않고 멈춘다."""
+    from assist_arm.execution.table_planner import BLOCKED, TablePlanner
+    io, log = _io({
+        'table_top': ([], [_d('soup_bowl', 347, 175, edge=8), _d('rice_bowl', 340, 185, edge=8)]),
+        'table_top_left': ([], []),
+        'above': ([], []),
+    })
+    out = io.detect_all(['rice_bowl', 'soup_bowl'])
+    assert sorted(d['cls'] for d in out) == ['rice_bowl', 'soup_bowl'] and all(d['uncertain'] for d in out)
+    planner = TablePlanner(LAYOUT, workspace=LAYOUT['planner_workspace'])
+    res = planner.next_action(out, {}, {2: {'xy': [400.0, 265.0], 'state': 'DONE'}}, mode='clear', use_policy=False)
+    assert res.status == BLOCKED and 'uncertain' in res.reason

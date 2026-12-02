@@ -68,7 +68,10 @@ def plan_inside_push(inner_xy, outer_xy, r_in, r_out, cfg):
     없었음). 필요한 만큼만(+ margin) 민다."""
     inner, outer = np.asarray(inner_xy, float), np.asarray(outer_xy, float)
     wall_r = float(r_out) - float(cfg['outer_wall_mm'])
-    gap0 = near_gap(inner, outer, r_in, wall_r)
+    # 12-02 실물: 틈을 바깥 그릇 테두리 높이에서만 쟀는데, 손가락 끝은 바깥 테두리보다 아래(안쪽 그릇 잡는 깊이 − 포갬 높이)
+    # 까지 내려가고 그 높이의 바깥 안벽은 기울기만큼 안쪽 → 틈 계산은 손끝 높이 안벽(wall_tip), 밀어 보낼 자리는 테두리(wall_r)
+    wall_tip = wall_r - float(cfg.get('outer_wall_drop_mm', 0.0))
+    gap0 = near_gap(inner, outer, r_in, wall_tip)
     need = float(cfg['need_mm'])
     d = radial(inner)
     target = outer + max(0.0, wall_r - float(r_in)) * d
@@ -82,11 +85,11 @@ def plan_inside_push(inner_xy, outer_xy, r_in, r_out, cfg):
     u = vec / dist
     t_need = dist
     for t in np.linspace(0.0, dist, 200):
-        if near_gap(inner + t * u, outer, r_in, wall_r) >= need:
+        if near_gap(inner + t * u, outer, r_in, wall_tip) >= need:
             t_need = float(t)
             break
     mm = min(t_need + float(cfg['margin_mm']), dist + 2.0, float(cfg['max_push_mm']))
-    gap1 = near_gap(inner + min(mm, dist) * u, outer, r_in, wall_r)
+    gap1 = near_gap(inner + min(mm, dist) * u, outer, r_in, wall_tip)
     # 11-30 실물: 먼 쪽 안벽 가까이로 바로 내려가다 손가락 끝이 테두리·기운 안벽에 걸려 밥그릇이 들썩임
     # → 안쪽 그릇 **중앙**으로 내려간 뒤 수평으로 안벽까지 가서 민다.
     #   손끝 높이의 안벽 반지름 = 테두리 안쪽 반지름 − 기울기 × (테두리에서 내려간 깊이)

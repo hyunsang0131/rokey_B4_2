@@ -364,7 +364,20 @@ class AssistDetectionNode(ObjectDetectionNode):
                 cx, cy = int((b[0] + b[2]) / 2), int((b[1] + b[3]) / 2)
                 cz = None
                 if names[k] in FLOOR_DEPTH_CLASSES:     # 그릇·접시: 자기 마스크의 보이는 가장 낮은 안쪽 면 (stb.floor_depth)
-                    cz = stb.floor_depth(depth, b, d.get('own_mask'), d.get('exclude'))
+                    fi = {}
+                    cz = stb.floor_depth(depth, b, d.get('own_mask'), d.get('exclude'), info=fi)
+                    if fi:                      # 12-02 실물: 가까이 본 밥그릇 바닥이 테두리 근처(+44 mm)로 나옴 → 깊이 구멍 확인용
+                        self.get_logger().info(
+                            f"바닥 깊이 {names[k]}: {cz if cz is None else round(cz)} | 유효 {fi['valid']}/{fi['total']}"
+                            + (f" ({100.0 * fi['valid'] / fi['total']:.0f}%)" if fi['total'] else '')
+                            + (f", 가까운 10% {fi['near']:.0f} · 먼 90% {fi['far']:.0f}" if fi['near'] is not None else ''))
+                if cz is None and names[k] in FLOOR_DEPTH_CLASSES:
+                    # 12-02 실물: 밥그릇이 든 국그릇을 바로 위에서 보면 마스크가 테두리 고리뿐이라 바닥 깊이 영역이 비고
+                    # (유효 0/0) 상자 가운데도 밥그릇이라 빠져 '깊이 없음' → 국그릇 위치를 못 고쳐 잡기 틈 계산이 어긋남.
+                    # 보이는 고리 깊이의 중앙값을 쓴다 (로봇은 그릇 xy 를 테두리 높이 광선으로 내므로 xy 에는 충분)
+                    cz = stb.ring_depth(depth, d.get('own_mask'), d.get('exclude'))
+                    if cz is not None:
+                        self.get_logger().info(f'바닥 깊이 {names[k]}: 없음 → 보이는 고리 깊이 {cz:.0f} 사용')
                 if cz is None:
                     dz = depth
                     if d.get('exclude') is not None and d['exclude'].shape == depth.shape[:2]:

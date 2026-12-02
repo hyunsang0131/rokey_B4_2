@@ -23,6 +23,7 @@ from typing import Callable, Optional
 import numpy as np
 
 ACT, DONE, BLOCKED, PERCEPTION_FAIL = 'ACT', 'DONE', 'BLOCKED', 'PERCEPTION_FAIL'
+NEST_SIZE_GAP_MM = 10.0   # 12-02 포갬 위아래를 크기로 정할 때 두 그릇 반경 최소 차 (밥 55 · 국 69.5)
 EMPTY, EATING, SEAT_DONE = 'EMPTY', 'EATING', 'DONE'
 
 BOWL_TYPES = ('rice_bowl', 'soup_bowl')
@@ -196,6 +197,17 @@ class TablePlanner:
                     self._stack_below[id(b if a['cls'] == 'plate' else a)] = a if a['cls'] == 'plate' else b
                     continue
                 za, zb = float(a['xyz'][2]), float(b['xyz'][2])
+                if abs(za - zb) < dz_min and getattr(self, 'nest_by_size', False) and a['cls'] != b['cls'] \
+                        and abs(ra - rb) >= NEST_SIZE_GAP_MM and 'bowl' not in (a['cls'], b['cls']):
+                    # 12-02 실물: 국그릇 안 밥그릇은 검출 높이가 둘 다 안쪽 바닥 근처라 z 차가 5 mm 미만 → '위아래 모름'
+                    # 으로 막혔다. 높이로 못 가릴 때, 둘 다 보이면서 작은 그릇이 큰 그릇 안에 있으면 작은 쪽이 안에 담긴
+                    # 위다 (큰 그릇이 위면 작은 그릇은 가려 거의 안 보이고, 높이 차도 큼). 높이 차가 뚜렷하면 예전처럼
+                    # 높이를 따른다 (밥그릇 위 국그릇 49 mm). 실행기만 켠다 (시뮬레이터·학습은 예전 규칙 그대로)
+                    top, bot = (a, b) if ra < rb else (b, a)
+                    under.add(id(bot))
+                    self._stack_tops.add(id(top))
+                    self._stack_below[id(top)] = bot
+                    continue
                 if abs(za - zb) >= dz_min:
                     under.add(id(a if za < zb else b))
                     self._stack_tops.add(id(b if za < zb else a))
