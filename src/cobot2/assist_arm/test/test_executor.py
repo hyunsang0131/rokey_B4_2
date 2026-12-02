@@ -1122,3 +1122,29 @@ def test_clear_arranges_shelf_utensils_when_table_ones_do_not_fit_12_02(db):
     shelf_places = [m for m in tm.moves if m[0] == 'place' and m[2][1] < -400]
     assert len(shelf_places) >= len(moved)
     assert all(x in (90, 140, 190, 240, 290, 340) for _, _, (x, _), _ in shelf_places[:len(moved)])
+
+
+def test_clear_first_syncs_shelf_utensils_when_db_not_synced_12_02(db):
+    """12-02 실물: 켜자마자 정리 → 시작 재고(U1~U6 가득) 그대로라 숟가락을 임시 칸으로 보냄.
+    이번 실행에서 선반을 본 적이 없으면 정리도 먼저 선반을 보고 수저 칸 재고를 실제로 맞춘다."""
+    for loc, items in CURRENT['rl_test_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm = PushTM(db, [det(1, 'spoon', [610.0, -130.0])])
+    tm.params.update(shelf_perception=True)
+    tm.wp = {'shelf_detect_view': 'shelf_top'}
+    tm.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
+    looks = []
+    shelf = [{'cls': c, 'xyz': [x, -561.0, -8.0]} for c, x in (('spoon', 90.0), ('fork', 240.0), ('fork', 290.0))]
+    tm.detect_shelf = lambda classes, view: looks.append(view) or [dict(d) for d in shelf]
+    run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
+    assert looks and looks[0] == 'shelf_top'
+    place = next(m for m in tm.moves if m[0] == 'place')
+    assert place[1] == 'spoon' and place[2][1] < -400          # 선반 수저 구역 (임시 칸 아님)
+    assert tm.shelf_db_synced
+    tm2 = PushTM(db, [det(2, 'fork', [610.0, -100.0])])         # 같은 실행에서 이미 맞췄으면 다시 안 봄
+    tm2.params.update(shelf_perception=True)
+    tm2.shelf_db_synced = True
+    tm2.detect_shelf = lambda classes, view: (_ for _ in ()).throw(AssertionError('다시 봄'))
+    tm2.get_logger = tm.get_logger
+    tm2.params['shelf_perception'] = False
+    run_plan(tm2, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)

@@ -177,9 +177,11 @@ class Executor:
         if a.kind == 'nudge':
             return self._nudge(a)
         tm.state_note(self.mode.upper(), f'{a.item}: {a.src} → {a.dst}')
-        if self._needs_shelf_spot(a) and getattr(self, 'shelf_segments', None) is None and not tm.holding:
-            self._look_shelf_utensils()                # 집기 전에 (쥔 수저가 손목 카메라를 가리지 않게)
+        if self._needs_shelf_spot(a) and not tm.holding and not getattr(self, 'shelf_arranged', False):
+            if getattr(self, 'shelf_segments', None) is None:
+                self._look_shelf_utensils()            # 집기 전에 (쥔 수저가 손목 카메라를 가리지 않게)
             self._arrange_shelf_if_needed()            # 식탁 수저가 다 안 들어가면 선반 수저를 칸에 맞춰 다시 놓음
+            self.shelf_arranged = True
         place_z_offset = _loc_z(tm, a.dst)
         if a.dst_site == 'stack':
             place_z_offset += stack_top_offset(tm, [*tm.db.inventory(a.dst), a.item])
@@ -525,11 +527,16 @@ class Executor:
             tm.check()
             if tm.holding:                             # 6.4 들고 있으면 복구 먼저
                 tm.recover_holding()
-            if self.mode == 'set_table' and _flag(tm, 'shelf_perception') and (not shelf_synced or self.shelf_dirty):
+            # 12-02: 정리도, 이번 실행에서 선반을 아직 본 적이 없으면(예: 켜자마자 clear) 먼저 선반을 보고 DB 재고를 맞춘다.
+            #   (실물: 시작 재고를 U1~U6 가득으로 넣은 채 정리 → DB 상 수저 칸이 다 차서 숟가락을 임시 칸으로 보냄)
+            sync_now = (self.mode == 'set_table' and (not shelf_synced or self.shelf_dirty)) or \
+                (self.mode == 'clear' and not shelf_synced and not getattr(tm, 'shelf_db_synced', False))
+            if sync_now and _flag(tm, 'shelf_perception'):
                 reason = self._sync_shelf(stack_check=not shelf_synced)
                 shelf_synced, self.shelf_dirty = True, False
                 if reason:
                     return self._finish(BLOCKED, reason)
+                tm.shelf_db_synced = True
             dets = None
             if self.mode == 'clear' or set_dets is None:
                 getattr(tm, 'observe_detect', tm.observe_table)()
@@ -618,6 +625,16 @@ class Executor:
             tm.db.inventory_set(name, items)
         tm.shelf_poses = poses
         tm.shelf_dets = dets                       # 아래 깔린 수저 높이 (수저 잡기 바닥)
+        if self.mode == 'clear':                   # 정리 빈자리 계산에 그대로 쓴다 (선반을 다시 보러 가지 않게)
+            zone = utensil_zone(layout)
+            length = float(utensil_shape(layout).get('length_mm', 142.0))
+            if zone is not None:
+                (x0, x1), (y0, y1) = zone
+                self.shelf_utensils = [d for d in dets if d.get('cls') in CONTAINABLE
+                                       and x0 - 30 <= float(d['xyz'][0]) <= x1 + 30
+                                       and y0 - 30 <= float(d['xyz'][1]) <= y1 + 30]
+                self.shelf_segments = [utensil_segment(d, length) for d in self.shelf_utensils]
+                self.shelf_arranged = False
         self.shelf_blocked = blocked
         if stack_check and _flag(tm, 'shelf_stack_check'):
             if hasattr(tm, 'look_down_at') and not tm.use_fake_detections():

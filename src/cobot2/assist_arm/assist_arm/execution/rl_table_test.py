@@ -102,7 +102,8 @@ class RLTableTest(TaskManager):
             self.db.inventory_set(loc, [])
         for loc, items in inv.items():
             self.db.inventory_set(loc, list(items))
-        self.get_logger().info('[RL 시험] 선반 재고를 rl_test_inventory 로 넣었어요')
+        self.shelf_db_synced = False                    # 다음 세팅·정리에서 선반을 보고 실제 재고로 맞춘다
+        self.get_logger().info('[RL 시험] 선반 재고를 rl_test_inventory 로 넣었어요 (실제 선반은 처음 세팅·정리 때 보고 맞춤)')
         if self.g('world_snapshot'):                     # 호연 물체 위치 DB: 식탁 위 기록만 지움 (선반은 위 재고를 따라감)
             if self.world_reset_cli.wait_for_service(timeout_sec=3.0):
                 self.world_reset_cli.call_async(Trigger.Request())
