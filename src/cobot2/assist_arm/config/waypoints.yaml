@@ -47,12 +47,21 @@ teach_views:
 # 식탁 물체 인식 (12-01, table_detect_views A·B 대신): first 에서 먼저 보고, 화면 끝에 잘린 물체가 있으면
 #   그 물체가 있는 쪽(베이스 xy 방향, first 카메라 중심 기준)의 extra 자세로 가서 다시 본다. 잘린 게 없으면 first 한 번.
 #   관절은 teach_views. 이 항목을 지우면 예전 table_detect_views(A·B 둘 다) 로 돌아감
+# 12-02 선반 확인 (세팅 전, executor._sync_shelf): 교시 shelf_top 에서 수저를 보고(수저 손잡이 끝이 화면 끝 y −640 에
+#   걸리면 shelf_utensil_fallback_view 에서 다시), 그릇 더미는 더미마다 바로 위(선반 + 이 높이)에서 내려다본다.
+#   더미 맨 위 120 mm (국 3 + 밥) + D435i 최소 깊이 ~280 → 480
+shelf_detect_view: shelf_top
+shelf_utensil_fallback_view: shelf_utensil_view_j
+shelf_stack_camera_above_mm: 480.0
 table_detect_adaptive:
   first: table_top
   extra:
     table_top_left: [0.0, 1.0]       # +y 쪽에 잘린 물체
     table_top_right: [0.0, -1.0]     # −y(선반) 쪽에 잘린 물체
   min_cos: 0.5                       # 잘린 물체 방향과 자세 방향이 60° 안일 때만 (x 쪽 끝에 잘린 건 다시 볼 자세 없음)
+  look_above: true                   # 12-02: 옆 자세에서도 다시 못 찾은 잘린 물체는 그 물체 바로 위(grasp_refine_view)에서 다시 봄
+  look_above_max: 4
+  look_above_min_x_mm: 150.0         #   로봇 받침 옆(x < 150)은 가지 않음
 # 집기 직전 가까이 다시 보기 (12-01, robot_io.refine_target, 스위치 refine_before_grasp): 집을 물체 바로 위에서
 #   카메라를 수직으로 내려 그 물체를 다시 인식해 위치·높이를 정한다. 넓게 본 자세들은 화면 가장자리·비스듬한 시선
 #   때문에 같은 그릇이 자세마다 14~40 mm 다르게 나옴 (같은 자세 반복은 3~5 mm). 손목 방향 = 교시 table_top posx

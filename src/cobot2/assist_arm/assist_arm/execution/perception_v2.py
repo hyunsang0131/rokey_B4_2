@@ -176,3 +176,75 @@ def merge_reobserve(first, second, tol_mm=30.0):
             used.add(best[1])
             out.append(best[2])
     return out
+
+
+# ---------------------------------------------------------------------- 12-02 선반 그릇 더미 인식 (위에서 내려다봄)
+DISH_KINDS = ('soup_bowl', 'rice_bowl', 'plate')
+
+
+def stack_candidates(stack_on, max_n, kinds=DISH_KINDS):
+    """쌓을 수 있는 모든 더미 [아래 → 위] (stack_on 규칙: 위 → 바로 아래에 올 수 있는 종류). 빈 더미 제외."""
+    out, frontier = [], [[k] for k in kinds]
+    while frontier:
+        nxt = []
+        for s in frontier:
+            out.append(tuple(s))
+            if len(s) < max_n:
+                nxt += [s + [k] for k in kinds if s[-1] in (stack_on.get(k) or ())]
+        frontier = nxt
+    return out
+
+
+def infer_stack(dets, cfg, items, heights, surface_z, stack_on, tol_mm=12.0, radius_mm=None, prior=None):
+    """더미 바로 위에서 본 검출로 더미 구성을 정한다 → (더미 [아래 → 위] 또는 None, 설명).
+    - 맨 위 종류: 더미 자리 가까운 그릇 중 위쪽. 밥그릇과 국그릇이 같은 자리(25 mm 안)에 보이면 '국그릇 안 밥그릇'
+    - 개수: 맨 위 그릇 안쪽 바닥 높이(비전 z)가 후보 더미의 계산 높이(테두리 − 안쪽 깊이)와 tol 안인 것
+    - 밥그릇만 보이면 바로 아래는 밥그릇(또는 없음), 국그릇 고리가 보이면 바로 아래는 국그릇
+    - 더미 종류(type)와 맨 아래가 다르면 8 mm 벌점 (사람이 다른 종류를 깐 경우도 허용하되 덜 믿음)
+    - 높이로 못 가르는 후보(접시끼리 8 mm 등)가 남으면 그중 DB 기록(prior)과 같은 것을 고른다"""
+    pos = np.asarray(cfg['pos'][:2], float)
+    r = radius_mm if radius_mm is not None else 60.0
+    near = [d for d in dets if d.get('cls') in DISH_KINDS + ('bowl',)
+            and float(np.linalg.norm(np.asarray(d['xyz'][:2], float) - pos)) <= r]
+    if not near:
+        return [], '비어 있음'
+    kinds = {d['cls'] for d in near}
+    rice = [d for d in near if d['cls'] == 'rice_bowl']
+    soup = [d for d in near if d['cls'] == 'soup_bowl']
+    nested = bool(rice and soup and min(float(np.linalg.norm(np.asarray(a['xyz'][:2], float) - np.asarray(b['xyz'][:2], float)))
+                                         for a in rice for b in soup) <= 25.0)
+    if 'plate' in kinds and not (rice or soup):
+        top_cls, top = 'plate', [d for d in near if d['cls'] == 'plate']
+    elif rice:
+        top_cls, top = 'rice_bowl', rice
+    elif soup:
+        top_cls, top = 'soup_bowl', soup
+    else:
+        return None, f'종류를 모름 ({sorted(kinds)})'
+    z = float(np.median([float(d['xyz'][2]) for d in top]))
+    rows = []
+    for s in stack_candidates(stack_on, int(cfg.get('max', 3))):
+        if s[-1] != top_cls:
+            continue
+        below = s[-2] if len(s) > 1 else None
+        if top_cls == 'rice_bowl' and nested and below != 'soup_bowl':
+            continue
+        if top_cls == 'rice_bowl' and not nested and below == 'soup_bowl':
+            continue
+        rim = expected_stack_top_z(list(s), items, heights, surface_z)
+        depth = ((items.get(top_cls) or {}).get('rim') or {}).get('inner_depth_mm')
+        if rim is None or depth is None:
+            continue
+        err = abs(z - (rim - float(depth)))
+        rows.append((err + (0.0 if s[0] == cfg.get('type') else 8.0), err, s))
+    rows.sort()
+    desc = f"맨 위 {top_cls}{' (국그릇 안)' if nested else ''}, 안쪽 바닥 z {z:.1f}"
+    if not rows or rows[0][1] > tol_mm:
+        return None, desc + ' → 맞는 더미가 없음'
+    close = [row for row in rows if row[0] - rows[0][0] < 6.0 and row[1] <= tol_mm]
+    if len(close) > 1:
+        same = [row for row in close if prior is not None and list(row[2]) == list(prior)]
+        if same:
+            return list(same[0][2]), desc + f' → {list(same[0][2])} (높이로 못 갈라 기록을 따름, 차 {same[0][1]:.1f} mm)'
+        return None, desc + f' → {list(close[0][2])} / {list(close[1][2])} 구분 안 됨'
+    return list(rows[0][2]), desc + f' → {list(rows[0][2])} (차 {rows[0][1]:.1f} mm)'

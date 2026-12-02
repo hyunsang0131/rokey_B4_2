@@ -255,17 +255,81 @@ def test_shelf_utensils_with_3d_line_are_picked_by_line_plan(db):
     assert all(db.inventory(name) == [] for name in HOLDERS)
 
 
-def test_detect_shelf_uses_grasp_lines_for_utensils():
+def test_detect_shelf_uses_table_detection_and_reports_cut_utensils():
+    """12-02: 선반도 식탁과 같은 인식(_detect_here: alle: + 수저 3D 축). 교시 자세 이름(teach_views)도 받고,
+    화면 끝에 걸린 수저는 shelf_cut 에 둔다. perception_v2 가 켜져 있을 때만 shelf2:."""
     from types import SimpleNamespace
     from assist_arm.execution.robot_io import RobotIO
     calls = []
-    fake = SimpleNamespace(wp={'shelf_utensil_view_j': [0] * 6}, at_observe=True,
+
+    def here(cls, edges=False):
+        calls.append(('here', cls, edges))
+        fake.last_edge_dets = [{'cls': 'fork', 'xyz': [200, -630, 0]}, {'cls': 'soup_bowl', 'xyz': [130, -400, 0]}]
+        return [{'cls': 'spoon'}]
+    fake = SimpleNamespace(wp={'teach_views': {'shelf_top': [1] * 6}}, at_observe=True,
                            movej=lambda q: calls.append(('movej', q)), g=lambda k: 0.0,
-                           use_fake_detections=lambda: False, flag=lambda k: k == 'utensil_3d',
-                           detect_utensil_lines=lambda cls: calls.append(('grasp', cls)) or [{'cls': 'spoon'}],
-                           in_workspace=lambda d: d,
+                           use_fake_detections=lambda: False, flag=lambda k: False, _detect_here=here,
                            _detect_v2=lambda prefix, cls: calls.append((prefix, cls)) or [])
-    out = RobotIO.detect_shelf(fake, ['spoon', 'fork'], 'shelf_utensil_view_j')
-    assert out == [{'cls': 'spoon'}] and ('grasp', ['spoon', 'fork']) in calls and fake.view_name == 'shelf_utensil_view_j'
-    RobotIO.detect_shelf(fake, ['rice_bowl'], 'shelf_utensil_view_j')       # 그릇 더미 대조는 그대로 shelf2:
+    out = RobotIO.detect_shelf(fake, ['spoon', 'fork'], 'shelf_top')
+    assert out == [{'cls': 'spoon'}] and ('movej', [1] * 6) in calls and fake.view_name == 'shelf_top'
+    assert ('here', ['spoon', 'fork'], True) in calls and [e['cls'] for e in fake.shelf_cut] == ['fork']
+    fake.flag = lambda k: k == 'perception_v2'
+    RobotIO.detect_shelf(fake, ['rice_bowl'], 'shelf_top')
     assert ('shelf2:', ['rice_bowl']) in calls
+
+
+# ---------------------------------------------------------------------- 12-02 선반 그릇 더미 인식
+def _layout():
+    import os
+    import yaml
+    return yaml.safe_load(open(os.path.join(os.path.dirname(__file__), '..', 'config', 'table_layout.yaml')))
+
+
+def _stack_case(seen_cls_z, stack='stack_A'):
+    from assist_arm.execution.perception_v2 import infer_stack
+    L = _layout()
+    st = L['storage']
+    cfg = st['stacks'][stack]
+    surface = L['table_z_mm'] + cfg['z_mm']
+    dets = [{'cls': c, 'xyz': [cfg['pos'][0] + dx, cfg['pos'][1], z]} for c, z, dx in seen_cls_z]
+    return infer_stack(dets, cfg, L['items'], st['stack_height_mm'], surface, st['stack_on'])
+
+
+def _floor(stack, top, L=None):
+    from assist_arm.execution.perception_v2 import expected_stack_top_z
+    L = L or _layout()
+    st = L['storage']
+    surface = L['table_z_mm'] + st['stacks']['stack_A']['z_mm']
+    return expected_stack_top_z(stack, L['items'], st['stack_height_mm'], surface) - L['items'][top]['rim']['inner_depth_mm']
+
+
+def test_infer_stack_three_soups_without_rice():
+    S = 'soup_bowl'
+    got, _ = _stack_case([(S, _floor([S, S, S], S) + 3, 0)])
+    assert got == [S, S, S]
+
+
+def test_infer_stack_rice_inside_top_soup():
+    S, R = 'soup_bowl', 'rice_bowl'
+    z = _floor([S, S, S, R], R)
+    got, desc = _stack_case([(R, z - 4, 0), (S, z + 20, 5)])
+    assert got == [S, S, S, R] and '국그릇 안' in desc
+    got, _ = _stack_case([(R, _floor([S, S, R], R) + 2, 0), (S, 0.0, 3)])
+    assert got == [S, S, R]
+
+
+def test_infer_stack_rice_on_rice_and_empty_and_unknown():
+    R = 'rice_bowl'
+    got, _ = _stack_case([(R, _floor([R, R], R) + 1, 0)], stack='stack_B')
+    assert got == [R, R]
+    assert _stack_case([], stack='stack_B')[0] == []
+    assert _stack_case([(R, 300.0, 0)], stack='stack_B')[0] is None          # 맞는 높이가 없으면 모름
+
+
+def test_held_tilt_shift_moves_center_away_from_grip():
+    import numpy as np
+    from assist_arm.execution.robot_io import held_tilt_shift
+    s = held_tilt_shift({'radius_mm': 114, 'hold_sag_mm': 75}, np.array([-114.0, 0.0]), {'place_tilt_slide_ratio': 1.0})
+    th = np.arcsin(75 / 228)
+    assert s[0] == pytest.approx(2 * 114 * (1 - np.cos(th))) and abs(s[1]) < 1e-9
+    assert not held_tilt_shift({'radius_mm': 55}, np.array([0.0, 55.0]), {}).any()   # 처짐을 안 쟀으면 보정 없음

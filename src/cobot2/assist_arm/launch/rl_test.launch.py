@@ -99,7 +99,7 @@ def setup(ctx):
               {'seats': ctx.launch_configurations['seats'], 'seed': _b(ctx, 'seed'),
                'speed': ctx.launch_configurations['speed'], 'planner_mode': ctx.launch_configurations['planner'],
                'shelf_perception': not _b(ctx, 'dry_run'),   # 수저는 구역 안 아무 순서 → 세팅 전에 인식해 U1~U6 배정 (dry 는 가짜 선반 검출 없음)
-               'shelf_stack_check': False,     # 그릇 더미 인식(shelf2:)은 서비스 미지원 → DB 재고를 믿음
+               'shelf_stack_check': not _b(ctx, 'dry_run'),   # 12-02 그릇 더미마다 위에서 보고 구성을 정해 DB 재고로
                'start_observing': False, 'return_to_observe': False, 'dry_run': _b(ctx, 'dry_run'), 'world_snapshot': _b(ctx, 'world')}]
     test = Node(package='assist_arm', executable='rl_table_test', name='task_manager', output='screen',
                 emulate_tty=True, parameters=params, additional_env=env)

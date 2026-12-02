@@ -38,6 +38,23 @@ def ray_shift_z(origin, point, dz):
     return origin + (point - origin) * ((span + dz) / span)
 
 
+def held_tilt_shift(rim, offset, layout=None):
+    """12-02 테두리 한쪽을 쥔 그릇·접시 놓기 보정 (베이스 xy, mm). 쥔 쪽 테두리를 축으로 식기가 θ 처지면
+    (θ = asin(처짐 / 지름), 처짐 = rim.hold_sag_mm 실측) 먼 쪽 끝이 쥔 곳에서 수평 2r·cosθ 에 있다가 먼저 닿는다.
+    닿은 끝이 미끄러지지 않으면 평평해질 때 가운데가 쥔 쪽으로 2r(1 − cosθ) 당겨진다 (마찰 없이 미끄러지면 0).
+    → 그만큼(× place_tilt_slide_ratio, 0~1) 쥔 곳에서 가운데 쪽으로 더 가서 놓는다. offset = 쥔 점 − 가운데."""
+    rim = rim or {}
+    sag = float(rim.get('hold_sag_mm', 0.0))
+    off = np.asarray(offset, float)
+    n = float(np.linalg.norm(off))
+    if sag <= 0.0 or n < 1e-6:
+        return np.zeros(2)
+    r = float(rim['radius_mm'])
+    theta = np.arcsin(min(1.0, sag / (2.0 * r)))
+    ratio = float((layout or {}).get('place_tilt_slide_ratio', 0.5))
+    return -off / n * ratio * 2.0 * r * (1.0 - np.cos(theta))
+
+
 def merge_views(dets, radius=35.0):
     """두 인식 자세에서 모두 보인 물체는 하나로: 같은 종류(그릇끼리는 종류가 달라도)이고 xy 가 radius 안이면,
     카메라 중심에 더 가까이 보인 쪽(가장자리 왜곡이 적음)을 남긴다. 포갬 판단에 쓰이는 같은 자세 안의 겹침은 그대로."""
@@ -653,7 +670,7 @@ class RobotIO:
         held_rim = getattr(self, 'held_rim', None) if getattr(self, 'holding', None) == item else None
         if held_rim:
             offset, orientation = held_rim
-            xy = np.asarray(xy, dtype=float) + offset
+            xy = np.asarray(xy, dtype=float) + offset + held_tilt_shift(rim, offset, self.layout)
         else:
             orientation = self.slot_orientation(item, xy)
         tgt = [*xy, z] + orientation
@@ -798,14 +815,15 @@ class RobotIO:
         for d in self._detect_here(classes, edges=True):
             d['view'], d['view_dist'] = name, float(np.hypot(*(np.asarray(d['xyz'][:2]) - cam)))
             found.append(d)
-        todo = {}
+        todo, missed = {}, []
         for e in self.last_edge_dets:
             vec = np.asarray(e['xyz'][:2], float) - cam
             n = float(np.linalg.norm(vec))
             best = max(((float(vec @ v) / max(n, 1e-6), k) for k, (_, _, v) in enumerate(views) if k), default=(-1.0, None))
             where = f"{e['cls']} ({e['xyz'][0]:.0f}, {e['xyz'][1]:.0f}) 가장자리 {e['edge']}"
             if best[1] is None or best[0] < min_cos:
-                self.get_logger().warn(f'{name}: 잘린 {where} → 그쪽 다시 보기 자세가 없어 뺌')
+                self.get_logger().warn(f'{name}: 잘린 {where} → 그쪽 다시 보기 자세가 없어 바로 위에서 다시 봄')
+                missed.append(e)
                 continue
             todo.setdefault(best[1], []).append(e)
             self.get_logger().info(f'{name}: 잘린 {where} → {views[best[1]][0]} 에서 다시 봄')
@@ -822,7 +840,8 @@ class RobotIO:
             for e in todo[k]:
                 hit = [i for i, d in enumerate(got) if self._same_object(e, d)]
                 if not hit:
-                    self.get_logger().warn(f"{vname}: 잘렸던 {e['cls']} 를 안쪽에서 다시 못 찾음")
+                    self.get_logger().warn(f"{vname}: 잘렸던 {e['cls']} 를 안쪽에서 다시 못 찾음 → 바로 위에서 다시 봄")
+                    missed.append(e)
                 used.update(hit)
             # 12-01 실물: table_top 에서 깜빡여 아예 빠진 물체(화면 끝 포크 — 잘림으로도 안 나옴)는 이 자세에서 보이면
             # 넣는다. table_top 결과·잘린 검출 어느 것과도 같은 물체가 아닐 때만 (자세마다 위치 치우침 ≤ 40 mm 라
@@ -837,7 +856,50 @@ class RobotIO:
             if skipped:
                 self.get_logger().info(f'{vname}: 잘렸던 물체 {len(used)}개만 씀 (나머지 {skipped}개는 {name} 결과 사용)')
             found += [got[i] for i in sorted(used | set(new))]
+        found += self._look_above(missed, classes, found)
         return merge_views(found)
+
+    def _look_above(self, missed, classes, found):
+        """12-02 실물: 옆 자세에서도 잘린 물체(식탁 −y 끝 자리 수저 — 화면 세로 = 베이스 y 라 두 자세 모두 끝에 걸림)를
+        그 물체 바로 위(집기 직전 다시 보기와 같은 자세)에서 다시 본다. 같은 물체가 이미 있으면 넣지 않는다."""
+        c = self.wp.get('grasp_refine_view') or {}
+        cfg = self.refine_cfg() or ({'camera_above_mm': float(c.get('camera_above_mm', 380.0)),
+                                     'euler': [float(v) for v in c['euler']]} if 'euler' in c else None)
+        ad = self.wp.get('table_detect_adaptive') or {}
+        if not missed or cfg is None or not ad.get('look_above', True):
+            return []
+        min_x = float(ad.get('look_above_min_x_mm', 150.0))   # 로봇 받침 바로 옆은 가지 않음
+        todo = [m for m in missed if float(m['xyz'][0]) >= min_x and not any(self._same_object(m, d) for d in found)]
+        out, views = [], 0
+        while todo and views < int(ad.get('look_above_max', 4)):
+            e = todo.pop(0)
+            xy = np.asarray(e['xyz'][:2], float)
+            views += 1
+            try:
+                self.move_approach(*(2 * [self.refine_view_pose(xy, cfg)]), self.speed('speed_free_mms'))
+            except TaskFailed as err:
+                self.get_logger().warn(f"바로 위 다시 보기 자세로 못 감 ({err}) → {e['cls']} 뺌")
+                continue
+            self.at_observe = False
+            time.sleep(float(self.g('settle_sec')))
+            self.view_name = 'above'
+            got = self._detect_here(classes, edges=True)
+            used = set()
+            for m in [e] + todo:                        # 한 화면에 옆 물체(포크 옆 숟가락)도 같이 보이면 같이 찾음
+                hit = sorted((float(np.hypot(*(np.asarray(d['xyz'][:2]) - np.asarray(m['xyz'][:2])))), i)
+                             for i, d in enumerate(got) if i not in used and self._same_object(m, d))
+                if not hit:
+                    if m is e:
+                        self.get_logger().warn(f"바로 위: 잘렸던 {e['cls']} ({xy[0]:.0f}, {xy[1]:.0f}) 를 못 찾음")
+                    continue
+                d = got[hit[0][1]]
+                used.add(hit[0][1])
+                d['view'], d['view_dist'] = 'above', 0.0
+                self.get_logger().info(f"바로 위: 잘렸던 {m['cls']} 찾음 ({d['xyz'][0]:.0f}, {d['xyz'][1]:.0f})")
+                out.append(d)
+                if m is not e:
+                    todo.remove(m)
+        return out
 
     def refine_cfg(self):
         """집기 직전 가까이 다시 보기 설정 (waypoints.grasp_refine_view). 스위치 refine_before_grasp 가 꺼져 있거나
@@ -1321,16 +1383,32 @@ class RobotIO:
         """선반 관찰 자세(view: waypoints 이름)로 가서 본다. 가짜 검출이면 waypoints 의 dry_shelf_detections.
         수저만 볼 때 utensil_3d 가 켜져 있으면 식탁과 같은 grasp: (3D 축·위아래·손잡이 폭) — 11-30: 은상 서비스에는
         shelf2: 가 없다. 그 밖(선반 그릇 더미 대조)은 아직 shelf2: (서비스 미지원)."""
-        self.movej(self.wp[view])
+        q = self.wp[view] if view in self.wp else (self.wp.get('teach_views') or {})[view]   # 12-02: 교시 자세 이름도
+        self.movej(q)
         self.at_observe = False
         self.view_name = view                     # 자세별 xy 보정식 (detect_xy_affine) 이름
         time.sleep(float(self.g('settle_sec')))
+        self.shelf_cut = []
         if self.use_fake_detections():
             return self._fake_detections(classes, source='dry_shelf_detections')
-        utensils = [c for c in classes if c in ug_classes()]
-        if utensils and len(utensils) == len(classes) and self.flag('utensil_3d'):
-            return self.in_workspace(self.detect_utensil_lines(utensils))
-        return self._detect_v2('shelf2:', classes)
+        if self.flag('perception_v2'):
+            return self._detect_v2('shelf2:', classes)
+        # 12-02: 식탁과 같은 인식(alle: + 수저 3D 축). 화면 끝에 걸린 수저는 shelf_cut 에 (다른 자세로 다시 보게)
+        out = self._detect_here(classes, edges=True)
+        self.shelf_cut = [e for e in self.last_edge_dets if e['cls'] in ug_classes()]
+        return out
+
+    def look_down_at(self, xy, camera_above_mm, classes, name='stack'):
+        """12-02 선반 더미 인식: 카메라가 xy 바로 위(지지면 + camera_above_mm)에서 수직으로 보고 그 화면 검출을 돌려준다.
+        넓은 자세는 그릇 깊이(z)가 테두리·바닥 사이에서 흔들려(식탁 밥그릇 48 vs 위에서 3 mm) 개수를 못 센다."""
+        c = self.wp.get('grasp_refine_view') or {}
+        pose = self.refine_view_pose(xy, {'camera_above_mm': float(camera_above_mm),
+                                          'euler': [float(v) for v in c.get('euler', [7.26, -180.0, -173.3])]})
+        self.move_approach(pose, pose, self.speed('speed_free_mms'))
+        self.at_observe = False
+        time.sleep(float(self.g('settle_sec')))
+        self.view_name = name
+        return self._detect_here(classes, edges=True)
 
     def observe_table_alt(self):
         """다시 보기용 두 번째 식탁 관찰 자세 (waypoints.table_view_alt_j)."""

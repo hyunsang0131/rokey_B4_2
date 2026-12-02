@@ -30,7 +30,8 @@ def _io(per_view, cams=None):
     io.layout, io.wp, io.T_g2c = LAYOUT, WP, T
     io.use_fake_detections = lambda: False
     io.flag = lambda n: False
-    io.g = lambda k: 'detect'
+    io.g = lambda k: 0.0 if k == 'settle_sec' else 'detect'
+    io.speed = lambda k: 100.0
     log = _Log()
     io.get_logger = lambda: log
     cams = cams or {'table_top': [450, 100], 'table_top_left': [450, 200], 'table_top_right': [450, 0]}
@@ -41,9 +42,10 @@ def _io(per_view, cams=None):
         io.view_name = name
         return np.asarray(cams[name], float)
     io._view_at = view_at
+    io.move_approach = lambda pre, tgt, v: io.visited.append(('above', round(float(tgt[0])), round(float(tgt[1]))))
 
     def here(classes, edges=False):
-        inner, edge = per_view[io.view_name]
+        inner, edge = per_view.get(io.view_name, ([], []))
         io.last_edge_dets = [dict(e) for e in edge]
         return [dict(d) for d in inner]
     io._detect_here = here
@@ -89,9 +91,10 @@ def test_cut_on_plus_y_goes_left_and_x_edge_is_dropped():
         'table_top_left': ([_d('plate', 465, 280)], []),
     })
     out = io.detect_all(['plate', 'cup'])
-    assert io.visited == ['table_top', 'table_top_left']
-    assert [d['cls'] for d in out] == ['plate']
-    assert any('cup' in m and '없어' in m for m in log.lines)                     # x 쪽 끝: 다시 볼 자세 없음
+    assert io.visited[:2] == ['table_top', 'table_top_left']
+    assert [v[0] for v in io.visited[2:]] == ['above']                            # 12-02: 자세가 없으면 바로 위에서
+    assert [d['cls'] for d in out] == ['plate']                                   # 거기서도 못 보면 뺌
+    assert any('cup' in m and '없어' in m for m in log.lines)                     # x 쪽 끝: 다시 볼 옆 자세 없음
 
 
 def test_extra_view_only_fills_cut_objects_no_duplicate_12_01():
@@ -124,6 +127,21 @@ def test_refind_failure_is_logged():
     io, log = _io({'table_top': ([], [_d('rice_bowl', 480, -80, edge=2)]), 'table_top_right': ([], [])})
     assert io.detect_all(['rice_bowl']) == []
     assert any('다시 못 찾음' in m for m in log.lines)
+
+
+def test_cut_in_both_views_is_found_from_directly_above_12_02():
+    """12-02 실물: 자리 1 숟가락·포크(y −175 ~ −315)가 table_top·right 둘 다 화면 끝에 걸려 정리에서 빠짐
+    → 그 물체 바로 위에서 다시 보고 찾으면 넣는다. 이미 있는 물체는 다시 가지 않는다."""
+    io, log = _io({
+        'table_top': ([_d('soup_bowl', 445, -195)], [_d('spoon', 533, -202, edge=2), _d('fork', 569, -202, edge=2)]),
+        'table_top_right': ([_d('soup_bowl', 446, -196)], [_d('spoon', 533, -230, edge=2), _d('fork', 569, -230, edge=2)]),
+        'above': ([_d('spoon', 533, -245), _d('fork', 571, -245)], []),
+    })
+    out = io.detect_all(['soup_bowl', 'spoon', 'fork'])
+    aboves = [v for v in io.visited if isinstance(v, tuple)]
+    assert len(aboves) == 1                                                       # 포크는 숟가락 볼 때 같이 찾음
+    assert sorted(d['cls'] for d in out) == ['fork', 'soup_bowl', 'spoon']
+    assert next(d for d in out if d['cls'] == 'spoon')['view'] == 'above'
 
 
 def test_detect_here_parses_alle_and_falls_back_for_old_container():

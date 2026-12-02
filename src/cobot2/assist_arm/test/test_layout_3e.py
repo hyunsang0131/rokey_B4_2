@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from assist_arm.execution.executor import run_plan, stack_top_offset
-from assist_arm.execution.robot_io import RobotIO, TaskFailed
+from assist_arm.execution.robot_io import RobotIO, held_tilt_shift, TaskFailed
 from assist_arm.execution.table_planner import TablePlanner
 from test_executor import FakeTM, db, det
 
@@ -41,8 +41,11 @@ def test_rim_pick_and_place_preserve_the_item_center():
     assert moves[1] == pytest.approx([480, -362, 66.2, 0, 180, 90])   # 선반 면 −10.8 + 림 22 − 깊이 17 + 72
     assert grips[0] == (False, 190)                    # 11-30 미리 좁힘: 테두리 3 + 여유 8×2
     io.place('plate', [400, 0])
-    assert list(moves[4][:2] - held_offset) == [400, 0]
-    assert moves[4] == pytest.approx([400, 115, 74.2, 0, 180, 90])   # 식탁 −2.8 (11-29 네오프렌) + 22 − 17 + 72
+    # 12-02: 한쪽을 쥐어 처진 접시는 쥔 곳에서 가운데 쪽으로 2r(1 − cosθ) × 비율만큼 더 가서 놓는다 (θ = asin(75 / 228))
+    shift = held_tilt_shift(LAYOUT['items']['plate']['rim'], held_offset, LAYOUT)
+    assert shift[1] < 0 and abs(shift[0]) < 1e-9
+    assert list(moves[4][:2] - held_offset - shift) == pytest.approx([400, 0])
+    assert moves[4] == pytest.approx([400, 115 + shift[1], 74.2, 0, 180, 90])   # 식탁 −2.8 (11-29 네오프렌) + 22 − 17 + 72
     table_offset, _ = io.rim_pose([400, 0], LAYOUT['items']['plate']['rim'])
     assert list(table_offset) == [-114.0, 0]   # 11-29 접시 지름 실측 228
 

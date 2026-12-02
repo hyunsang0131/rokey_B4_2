@@ -17,7 +17,8 @@ import time
 import numpy as np
 import yaml
 
-from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils, check_shelf_stacks, merge_reobserve,
+from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils, check_shelf_stacks, infer_stack,
+                                                merge_reobserve,
                                                 needs_reobserve, utensil_grip_point)
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
@@ -120,6 +121,8 @@ def _blocked_text(reason, mode):
         return CONTAINED_NOTICE
     if any(r.endswith(':stack_top_unmeasured') for r in reason.split(';')):
         return STACK_UNMEASURED_NOTICE
+    if reason.startswith('shelf_stack_unknown'):
+        return '선반 그릇 더미를 제대로 못 봤어요. 더미를 확인해 주세요'
     if reason.startswith('shelf_stack_mismatch'):
         return '선반 그릇 더미가 기록과 달라요. 확인해 주세요'
     if reason == 'shelf_utensil_overflow':
@@ -446,13 +449,21 @@ class Executor:
         return self._finish(BLOCKED, 'max_steps', '너무 오래 걸려서 멈출게요')
 
     def _sync_shelf(self, stack_check):
-        """인식 v2: 선반 수저 구역을 보고 종류별 가상 칸(U1~U6)에 배정해 DB 재고를 맞춘다. 선반 그릇 더미는
-        DB 기록과 대조만 한다(맨 위 종류·높이). 반환: '' 또는 BLOCKED 사유."""
+        """세팅 전 선반 확인. 수저: 선반 관찰 자세(waypoints.shelf_detect_view, 기본 교시 shelf_top)에서 3D 축으로 보고
+        종류별 가상 칸(U1~U6)에 배정해 DB 재고를 맞춘다. 화면 끝에 걸린 수저가 있으면 예전 수저 자세로 한 번 더.
+        그릇 더미(12-02): 더미마다 바로 위에서 내려다보고 맨 위 종류·국그릇 안 밥그릇·높이로 구성을 정해 DB 를 맞춘다.
+        반환: '' 또는 BLOCKED 사유."""
         tm = self.tm
         layout = tm.layout
         storage = layout.get('storage', {}) or {}
         holders = storage.get('holders') or {}
-        dets = tm.detect_shelf(['spoon', 'fork'], 'shelf_utensil_view_j')
+        wp = getattr(tm, 'wp', None) or {}
+        view = wp.get('shelf_detect_view', 'shelf_utensil_view_j')
+        dets = tm.detect_shelf(['spoon', 'fork'], view)
+        fallback = wp.get('shelf_utensil_fallback_view', 'shelf_utensil_view_j')
+        if getattr(tm, 'shelf_cut', None) and fallback != view and fallback in wp:
+            tm.get_logger().info(f'{view}: 수저 {len(tm.shelf_cut)}개가 화면 끝에 걸림 → {fallback} 에서 다시 봄')
+            dets = tm.detect_shelf(['spoon', 'fork'], fallback)
         inventory, poses, blocked, reason = assign_shelf_utensils(dets, holders, utensil_zone(layout))
         if reason == 'shelf_utensil_overflow':
             return reason
@@ -462,8 +473,10 @@ class Executor:
         tm.shelf_dets = dets                       # 아래 깔린 수저 높이 (수저 잡기 바닥)
         self.shelf_blocked = blocked
         if stack_check and _flag(tm, 'shelf_stack_check'):
+            if hasattr(tm, 'look_down_at') and not tm.use_fake_detections():
+                return self._sense_stacks()
             classes = ['rice_bowl', 'soup_bowl', 'plate', 'bowl']
-            seen = tm.detect_shelf(classes, 'shelf_stack_ab_view_j') + tm.detect_shelf(classes, 'shelf_stack_c_view_j')
+            seen = tm.detect_shelf(classes, view)
             stacks = storage.get('stacks') or {}
             z_mm = float(next(iter(stacks.values()), {}).get('z_mm', 0.0)) if stacks else 0.0
             surface = float(layout.get('table_z_mm', 0.0)) + z_mm
@@ -472,6 +485,38 @@ class Executor:
             if problems:
                 return 'shelf_stack_mismatch:' + ';'.join(problems)
         return ''
+
+    def _sense_stacks(self):
+        """12-02: 그릇 더미마다 바로 위(선반 + shelf_stack_camera_above_mm)에서 보고 구성을 정해 DB 재고로 쓴다.
+        못 정하면 BLOCKED (사람이 확인). DB 와 다르면 인식 결과를 따른다 (선반은 사람이 미리 채우므로)."""
+        tm = self.tm
+        layout = tm.layout
+        storage = layout.get('storage', {}) or {}
+        stacks = storage.get('stacks') or {}
+        items = layout.get('items', {})
+        above = float((getattr(tm, 'wp', None) or {}).get('shelf_stack_camera_above_mm', 480.0))
+        classes = ['rice_bowl', 'soup_bowl', 'plate', 'bowl']
+        problems = []
+        for name, cfg in sorted(stacks.items()):
+            surface = float(tm.table_z) + float(cfg.get('z_mm', 0.0))
+            radius = float(((items.get(cfg.get('type')) or {}).get('rim') or {}).get('radius_mm', 60.0))
+            try:
+                seen = tm.look_down_at(cfg['pos'][:2], above, classes, name=f'shelf_{name}')
+            except TaskFailed as e:
+                problems.append(f'{name}:view_failed')
+                tm.get_logger().warn(f'선반 {name} 위로 못 감: {e}')
+                continue
+            before = tm.db.inventory(name)
+            stack, desc = infer_stack(seen, cfg, items, storage.get('stack_height_mm', {}), surface,
+                                      storage.get('stack_on', {}), radius_mm=max(radius, 60.0), prior=before)
+            tm.get_logger().info(f'선반 {name}: {desc} (DB {before})')
+            if stack is None:
+                problems.append(f'{name}:unknown')
+                continue
+            if stack != list(before):
+                tm.state_note('SHELF_SYNC', f'{name}: DB {before} → 인식 {stack}')
+                tm.db.inventory_set(name, stack)
+        return 'shelf_stack_unknown:' + ';'.join(problems) if problems else ''
 
     def _finish(self, status, reason='', text=None):
         if text is None:

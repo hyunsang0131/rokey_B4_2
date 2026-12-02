@@ -995,3 +995,39 @@ def test_rice_on_plate_is_not_pushed(db):
     tm = PushTM(db, [det(1, 'plate', [450.0, 0.0]), det(2, 'rice_bowl', [445.0, 0.0])])
     run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}}, max_actions=1)
     assert tm.pushes == []
+
+
+def test_sync_shelf_senses_stacks_from_above_and_overrides_db_12_02(db):
+    """12-02 실물: DB 는 A = 국 3 + 밥 1 인데 실제로는 국 3 만 있었다 → 위에서 본 결과로 DB 를 고치고, 국 안 밥 밀기도 안 함."""
+    from assist_arm.execution.perception_v2 import expected_stack_top_z
+    for loc, items in CURRENT['rl_test_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm = PushTM(db, [])
+    tm.params.update(shelf_stack_check=True)
+    tm.wp = {'shelf_detect_view': 'shelf_top', 'shelf_stack_camera_above_mm': 480.0}
+    tm.use_fake_detections = lambda: False
+    tm.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
+    st = CURRENT['storage']
+    S, R, P = 'soup_bowl', 'rice_bowl', 'plate'
+    real = {'stack_A': [S, S, S], 'stack_B': [R, R], 'stack_C': [P]}
+
+    def floor(name):
+        s = real[name]
+        surface = CURRENT['table_z_mm'] + st['stacks'][name]['z_mm']
+        return expected_stack_top_z(s, CURRENT['items'], st['stack_height_mm'], surface) - \
+            CURRENT['items'][s[-1]]['rim']['inner_depth_mm']
+    looked = []
+
+    def look(xy, above, classes, name=''):
+        looked.append(name)
+        stack = name.replace('shelf_', '')
+        return [{'cls': real[stack][-1], 'xyz': [xy[0] + 2, xy[1] - 1, floor(stack) + 2]}]
+    tm.look_down_at = look
+    tm.detect_shelf = lambda classes, view: [{'cls': 'spoon', 'xyz': [90, -563, -8]},
+                                             {'cls': 'fork', 'xyz': [240, -568, -8]}]
+    ex = Executor(tm, 'set_table', db.start_episode('set_table'))
+    assert ex._sync_shelf(True) == ''
+    assert sorted(looked) == ['shelf_stack_A', 'shelf_stack_B', 'shelf_stack_C']
+    assert db.inventory('stack_A') == [S, S, S] and db.inventory('stack_B') == [R, R]
+    assert run_plan(tm, 'set_table', seats={1: {'xy': [670.0, 0.0]}}) in ('DONE', 'BLOCKED')
+    assert not [p for p in tm.pushes if p[0].startswith('선반')]            # 국그릇만 있으니 밀지 않음
