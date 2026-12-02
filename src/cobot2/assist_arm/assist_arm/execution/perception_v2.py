@@ -277,14 +277,74 @@ def utensil_segment(det, default_len=142.0):
     return c + [0.0, default_len / 2.0], c - [0.0, default_len / 2.0]
 
 
-def free_utensil_x(zone, head_edge_y, length, want_x, segments, gap_mm=48.0, step_mm=2.5):
-    """수저 구역에서 새 수저(머리 끝 = head_edge_y, 손잡이 −y)를 놓을 x. 다른 수저 중심선과 gap_mm 이상 떨어진 x 중
-    want_x(정해진 칸 x)에 가장 가까운 것. 없으면 None. gap = 손가락·머리 반폭(~24) + 이웃 반폭(~20) + 여유."""
+def _new_seg(x, head_edge_y, length):
+    return np.array([x, head_edge_y]), np.array([x, head_edge_y - length])
+
+
+def _fits(x, head_edge_y, length, segments, gap):
+    p0, p1 = _new_seg(x, head_edge_y, length)
+    return all(_seg_dist(p0, p1, s0, s1) >= gap for s0, s1 in segments)
+
+
+def pack_count(zone, head_edge_y, length, segments, gap_mm=36.0, step_mm=2.5):
+    """지금 배치에 새 수저를 몇 개 더 놓을 수 있나 (왼쪽부터 들어가는 대로: 1차원이라 이 방법이 최대)."""
     (x0, x1), _ = zone
-    best = None
+    segs, n = list(segments), 0
     for x in np.arange(x0 + gap_mm / 2.0, x1 - gap_mm / 2.0 + 1e-6, step_mm):
-        p0, p1 = np.array([x, head_edge_y]), np.array([x, head_edge_y - length])
-        if all(_seg_dist(p0, p1, s0, s1) >= gap_mm for s0, s1 in segments):
-            if best is None or abs(x - want_x) < abs(best - want_x):
-                best = float(x)
-    return best
+        if _fits(x, head_edge_y, length, segs, gap_mm):
+            segs.append(_new_seg(x, head_edge_y, length))
+            n += 1
+    return n
+
+
+def free_utensil_x(zone, head_edge_y, length, want_x, segments, gap_mm=48.0, step_mm=2.5, min_gap_mm=None,
+                   reserve=0):
+    """수저 구역에서 새 수저(머리 끝 = head_edge_y, 손잡이 −y)를 놓을 x. 다른 수저 중심선과 gap_mm 이상 떨어진 x 중
+    want_x(정해진 칸 x)에 가장 가까운 것, 없으면 min_gap_mm(12-02: 36) 이상인 곳. reserve: 이 뒤에 더 놓을 수저 수 —
+    여기 놓고 나서도 그만큼 더 들어갈 자리가 남는 x 만 고른다. 없으면 None.
+    gap 48 = 손가락·머리 반폭(~24) + 이웃 반폭(~20) + 여유, 36 = 손가락 바깥(~24) + 이웃 손잡이 반폭(~7) + 여유(~5)."""
+    (x0, x1), _ = zone
+    gaps = [gap_mm] + ([min_gap_mm] if min_gap_mm is not None and min_gap_mm < gap_mm else [])
+    floor = min(gaps)
+    for gap in gaps:
+        xs = [float(x) for x in np.arange(x0 + floor / 2.0, x1 - floor / 2.0 + 1e-6, step_mm)
+              if _fits(x, head_edge_y, length, segments, gap)]
+        for x in sorted(xs, key=lambda v: abs(v - want_x)):
+            if reserve <= 0 or pack_count(zone, head_edge_y, length,
+                                          list(segments) + [_new_seg(x, head_edge_y, length)], floor, step_mm) >= reserve:
+                return x
+    return None
+
+
+def plan_shelf_arrangement(slot_xs, head_edge_y, length, segments, tol_mm=8.0):
+    """선반 수저를 정해진 칸 x(U1~U6, 50 mm 간격)로 옮기는 계획 → [(수저 번호, 칸 x)] (옮길 것만, 옮기는 순서대로).
+    각 수저는 가까운 빈 칸에 하나씩(x 순서대로) 배정. 머리·손잡이 끝이 칸 선에서 tol 안이면 그대로 둔다.
+    도착 칸 근처에 아직 안 옮긴 수저가 있으면 그것을 먼저 옮길 수 있는 순서로 정렬한다."""
+    order = sorted(range(len(segments)), key=lambda i: float(np.mean([segments[i][0][0], segments[i][1][0]])))
+    free = sorted(float(x) for x in slot_xs)
+    assign = {}
+    for i in order:
+        cx = float(np.mean([segments[i][0][0], segments[i][1][0]]))
+        if not free:
+            break
+        x = min(free, key=lambda v: abs(v - cx))
+        free.remove(x)
+        assign[i] = x
+    moves = [i for i, x in assign.items()
+             if max(abs(float(segments[i][0][0]) - x), abs(float(segments[i][1][0]) - x)) > tol_mm]
+    out, placed = [], {i for i in assign if i not in moves}
+    pending = list(moves)
+    while pending:
+        progress = False
+        for i in list(pending):
+            x = assign[i]
+            others = [segments[j] for j in range(len(segments)) if j != i and j not in placed]
+            others += [_new_seg(assign[j], head_edge_y, length) for j in placed]
+            if _fits(x, head_edge_y, length, others, 30.0):
+                out.append((i, x))
+                placed.add(i)
+                pending.remove(i)
+                progress = True
+        if not progress:                                # 서로 자리를 막으면 남은 것은 그대로 (사람 확인)
+            break
+    return out

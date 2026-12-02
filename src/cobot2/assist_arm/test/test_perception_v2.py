@@ -349,3 +349,27 @@ def test_free_utensil_x_avoids_existing_utensils_12_02():
     assert x is not None and x <= 200 - 48 + 1 or x >= 260 + 48 - 1
     # 꽉 차면 None
     assert free_utensil_x(zone, -490.0, 142.0, 200.0, [straight(v) for v in range(100, 360, 40)]) is None
+
+
+def test_free_utensil_x_relaxes_to_36_and_keeps_room_for_rest_12_02():
+    """12-02 실물: 선반 수저가 불규칙해 48 mm 자리가 없어 실패 → 36 mm 까지 허용. reserve 로 뒤에 올 수저 자리도 남김."""
+    from assist_arm.execution.perception_v2 import free_utensil_x, pack_count
+    zone = ((72.5, 357.5), (-652.0, -470.0))
+    s = lambda x: (np.array([x, -490.0]), np.array([x, -632.0]))
+    shelf = [s(x) for x in (96, 175, 262, 330)]
+    assert free_utensil_x(zone, -490.0, 142.0, 140.0, shelf) is None                   # 48 만이면 없음
+    x = free_utensil_x(zone, -490.0, 142.0, 140.0, shelf, min_gap_mm=36.0)
+    assert x is not None and min(abs(x - v) for v in (96, 175, 262, 330)) >= 36
+    # 남은 두 개를 위해 자리를 남기는 x 만
+    two = [s(x) for x in (96, 200)]
+    x = free_utensil_x(zone, -490.0, 142.0, 150.0, two, min_gap_mm=36.0, reserve=2)
+    rest = pack_count(zone, -490.0, 142.0, two + [s(x)], 36.0)
+    assert rest >= 2
+
+
+def test_plan_shelf_arrangement_moves_only_off_slot_utensils():
+    from assist_arm.execution.perception_v2 import plan_shelf_arrangement
+    s = lambda x: (np.array([x, -490.0]), np.array([x, -632.0]))
+    slots = [90.0, 140.0, 190.0, 240.0, 290.0, 340.0]
+    moves = plan_shelf_arrangement(slots, -490.0, 142.0, [s(90), s(165), s(215), s(340)])
+    assert sorted(x for _, x in moves) == [140.0, 190.0] and {i for i, _ in moves} == {1, 2}
