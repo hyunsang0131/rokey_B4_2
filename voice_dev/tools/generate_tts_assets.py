@@ -34,7 +34,7 @@ ANNOUNCEMENTS = {
     "meal_complete.wav": "식사 준비가 완료되었습니다.",
     "bring_plate.wav": "네, 접시를 가져다드리겠습니다.",
     "clear_plate.wav": "네, 접시를 치우겠습니다.",
-    "ask_seat.wav": "몇 번 자리에 따라 드릴까요?",
+    "ask_seat.wav": "몇 번 자리에 전달해 드릴까요?",
     "ask_level.wav": "어느 정도까지 따라 드릴까요?",
     "confirm_pour.wav": "요청하신 수위까지 따를까요?",
     "seat_limit.wav": "자리 번호는 1번부터 4번까지 가능합니다.",

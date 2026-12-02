@@ -651,10 +651,6 @@ class CommandValidator:
             missing.append("beverage")
         if not target_seats:
             missing.append("target_seat")
-        if analysis.pour_mode is None:
-            missing.append("pour_mode")
-            if analysis.target_ratio is None:
-                missing.append("target_ratio")
         if analysis.pour_mode == PourMode.TARGET_LEVEL:
             if analysis.target_ratio is None:
                 missing.append("target_ratio")
@@ -720,13 +716,14 @@ class CommandValidator:
         question = None
         if self.pour_requires_confirmation:
             assert analysis.beverage is not None
-            assert analysis.pour_mode == PourMode.TARGET_LEVEL
-            assert analysis.target_ratio is not None
-            ratio_percent = target_percent(analysis.target_ratio)
-            question = (
-                f"{target_seats[0]}번 자리에 물을 "
-                f"{ratio_percent}% 수위까지 따를까요?"
-            )
+            if analysis.target_ratio is not None:
+                ratio_percent = target_percent(analysis.target_ratio)
+                question = (
+                    f"{target_seats[0]}번 자리에 물을 "
+                    f"{ratio_percent}% 수위까지 따를까요?"
+                )
+            else:
+                question = f"{target_seats[0]}번 자리에 물을 따라서 전달할까요?"
         return self._command(
             analysis,
             raw_text=raw_text,
@@ -748,7 +745,7 @@ class CommandValidator:
         if "beverage" in missing_fields:
             return f"{seat_prefix}물을 따라 드릴까요? 물이라고 말씀해 주세요."
         if "target_seat" in missing_fields:
-            return f"몇 번 자리에 물을 따라 드릴까요?"
+            return "몇 번 자리에 전달해 드릴까요?"
         if "target_ratio" in missing_fields or "pour_mode" in missing_fields:
             return f"{seat_prefix}물을 몇 퍼센트까지 따라 드릴까요?"
         return "따르기 요청을 조금 더 구체적으로 말씀해 주세요."

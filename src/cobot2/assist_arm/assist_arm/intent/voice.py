@@ -141,10 +141,12 @@ class VoiceCommand(Node):
         self.pub = self.create_publisher(String, '/voice/command', 10)
         self.req_pub = self.create_publisher(TaskRequest, '/assist/request', 10)
         self.create_subscription(String, '/assist/announce', self._on_announce, 10)
+        self.create_subscription(String, '/assist/state', self._on_assist_state, 10)
         self.thread: threading.Thread | None = None
         self.proc: subprocess.Popen[str] | None = None
         self._stop_event = threading.Event()
         self._stdin_lock = threading.Lock()
+        self._last_op_state = 'idle'
 
     def _build_command(self, python_bin: str, main_py: str) -> list[str]:
         cmd = [python_bin, '-u', main_py, 'run', '--stdin-control']
@@ -168,6 +170,33 @@ class VoiceCommand(Node):
             cmd.extend(['--tts-device', tts_device])
         return cmd
 
+    def _send_stdin(self, line: str, label: str):
+        with self._stdin_lock:
+            proc = self.proc
+            if proc is None or proc.poll() is not None or proc.stdin is None:
+                return
+            try:
+                proc.stdin.write(f'{line}\n')
+                proc.stdin.flush()
+            except OSError as e:
+                self.get_logger().warn(f'{label} 전달 실패: {e}')
+
+    def _send_op_state(self, op_state: str):
+        if op_state == self._last_op_state:
+            return
+        self._last_op_state = op_state
+        self._send_stdin(f'op_state {op_state}', '/assist/state')
+
+    def _on_assist_state(self, msg: String):
+        """ROS 2 /assist/state 를 voice_dev 정지 감지기 상태로 동기화한다."""
+        head = msg.data.strip().split(' ', 1)[0].upper()
+        if not head or head in {'IDLE', 'HOME', 'OBSERVING', 'STOPPED'}:
+            self._send_op_state('idle')
+        elif head.startswith('POUR'):
+            self._send_op_state('pouring')
+        else:
+            self._send_op_state('moving')
+
     def _on_announce(self, msg: String):
         """ROS 2 /assist/announce 메시지를 voice_dev TTS stdin 으로 전달한다."""
         if not self.get_parameter('enable_tts').value:
@@ -175,15 +204,7 @@ class VoiceCommand(Node):
         text = ' '.join(msg.data.splitlines()).strip()
         if not text:
             return
-        with self._stdin_lock:
-            proc = self.proc
-            if proc is None or proc.poll() is not None or proc.stdin is None:
-                return
-            try:
-                proc.stdin.write(f'say {text}\n')
-                proc.stdin.flush()
-            except OSError as e:
-                self.get_logger().warn(f'/assist/announce TTS 전달 실패: {e}')
+        self._send_stdin(f'say {text}', '/assist/announce TTS')
 
     def start(self):
         """voice_dev 서브프로세스와 stdout 브릿지 스레드를 시작. 준비 실패하면 False"""
@@ -256,6 +277,8 @@ class VoiceCommand(Node):
                     )
                     msg.header.stamp = self.get_clock().now().to_msg()
                     self.req_pub.publish(msg)
+                    if task != 'cancel':
+                        self._send_op_state('pouring' if task == 'pour_water' else 'moving')
                     self.get_logger().info(f'voice_dev 요청: {task} {args}')
                     if voice_text:
                         self.pub.publish(String(data=voice_text))

@@ -1,7 +1,66 @@
-build/
-install/
-log/
+# ROS 2 workspace output
+/build/
+/install/
+/log/
 .vscode/
+
+# Secrets
+.env
+.env.*
+!.env.example
+.envrc
+.aws/
+.ssh/
+.netrc
+_netrc
+.git-credentials
+.pypirc
+.npmrc
+credentials.json
+service-account*.json
+secrets.json
+secrets.yaml
+secrets.yml
+secrets.toml
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Python environments and generated files
+.venv/
+.venv-opt2/
+/.venv-tts/
+.venv-*/
 __pycache__/
-*.pyc
-*.env
+*.py[cod]
+.pytest_cache/
+
+# Runtime data
+*.log
+*.log.*
+*.jsonl
+voice_dev/logs/
+tts_cache/
+
+# Downloaded models and audio
+models/
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.mp3
+*.wav
+
+# Local experiment output
+/tmp/
+/temp/
+/scratch/
+*.tmp
+*.bak
+*.swp
+
+# Private local snapshots and recorded trials
+/.local-backups/
+/voice_dev/test_runs/

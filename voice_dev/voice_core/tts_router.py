@@ -62,10 +62,12 @@ def command_readback(command: InternalCommand, *, question: bool = False) -> str
         target = location if seats else f"{command.people_count}인분"
         task = f"{target} 식사 준비"
     elif intent == Intent.POUR:
-        if command.beverage != Beverage.WATER or command.target_ratio is None or not seats:
+        if command.beverage != Beverage.WATER or not seats:
             return None
-        return (f"네, {location}에 물을 "
-                f"{target_percent(command.target_ratio)}퍼센트까지 따르겠습니다.")
+        if command.target_ratio is not None:
+            return (f"네, {location}에 물을 "
+                    f"{target_percent(command.target_ratio)}퍼센트까지 따라서 전달하겠습니다.")
+        return f"네, {location}에 물을 따라서 전달하겠습니다."
     elif intent == Intent.CLEAR_TABLE:
         task = "식탁 정리"
     elif intent == Intent.FETCH_TISSUE:
@@ -115,14 +117,16 @@ def speech_for(notice: Notice, command: InternalCommand) -> Speech | None:
 
 def pour_question(command: InternalCommand) -> str:
     if (
-        command.intent != Intent.POUR or command.pour_mode != PourMode.TARGET_LEVEL
-        or command.beverage != Beverage.WATER or command.target_ratio is None
-        or not 0 < command.target_ratio <= 1 or len(command.target_seats) != 1
+        command.intent != Intent.POUR
+        or command.beverage != Beverage.WATER
+        or len(command.target_seats) != 1
         or command.target_seats[0] not in (1, 2, 3, 4) or command.safety_block_reason
     ):
         raise ValueError("구체적인 따르기 확인 질문에 필요한 검증값이 없습니다.")
-    return (f"{command.target_seats[0]}번 자리에 물을 "
-            f"{target_percent(command.target_ratio)}% 수위까지 따를까요?")
+    if command.pour_mode == PourMode.TARGET_LEVEL and command.target_ratio is not None and 0 < command.target_ratio <= 1:
+        return (f"{command.target_seats[0]}번 자리에 물을 "
+                f"{target_percent(command.target_ratio)}% 수위까지 따를까요?")
+    return f"{command.target_seats[0]}번 자리에 물을 따라서 전달할까요?"
 
 
 def validate_asset(path: Path) -> None:

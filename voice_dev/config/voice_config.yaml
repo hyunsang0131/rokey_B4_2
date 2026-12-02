@@ -64,7 +64,7 @@ llm:
   model: "gpt-4o"
   timeout_seconds: 10
   transient_retries: 1
-  pour_requires_confirmation: true
+  pour_requires_confirmation: false
   system_prompt_path: "voice_dev/config/llm_system_prompt.txt"
   speaker_confidence_threshold: null
   speaker_maximum_age_seconds: 1.0

@@ -52,7 +52,7 @@ _REPLY_TRANSCRIPTION_PROMPTS = {
         "식탁 위치에 대한 짧은 한국어 답변. 왼쪽, 오른쪽, 중앙, 가운데. "
         "1번 자리, 2번 자리, 3번 자리, 4번 자리."
     ),
-    Notice.ASK_SEAT: "물 따를 자리 번호에 대한 답변. 1번 자리, 2번 자리.",
+    Notice.ASK_SEAT: "물을 전달받을 자리 번호에 대한 답변. 1번 자리, 2번 자리.",
 }
 
 _CONFIRMATION_TRANSCRIPTION_PROMPT = (
@@ -270,11 +270,11 @@ _TISSUE_REQUEST = re.compile(
     r"(?:가져와(?:\s*(?:줘|주세요))?|가져다\s*(?:줘|주세요)|갖다\s*줘)",
 )
 _POUR_REQUEST = re.compile(
-    rf"(?:([1-4])\s*번\s*[자짜]리에\s*)?물을?\s*(?:({_LEVEL})\s*)?따라\s*(?:줘|주세요)",
+    rf"(?:([1-4])\s*번\s*[자짜]리에\s*)?물(?:컵)?을?\s*(?:좀\s*)?(?:({_LEVEL})\s*)?(?:따라|전달해)\s*(?:줘|주세요)",
 )
 _MEAL_COUNT_REPLY = re.compile(r"([한두세네일이삼사1-4])\s*명(?:분)?(?:\s*준비해\s*(?:줘|주세요))?")
 _SEAT_REPLY = re.compile(r"([1-4])\s*번(?:\s*자리)?")
-_POUR_SEAT_REPLY = re.compile(r"([1-4])\s*번\s*자리에\s*(?:(?:물을?\s*)?따라\s*(?:줘|주세요)|따라서)")
+_POUR_SEAT_REPLY = re.compile(r"([1-4])\s*번\s*자리에\s*(?:(?:물을?\s*)?(?:따라|전달해)\s*(?:줘|주세요)|따라서|전달)")
 _POUR_SEAT_AND_LEVEL_REPLY = re.compile(
     rf"([1-4])\s*번\s*자리에\s*(?:물을?\s*)?({_LEVEL})\s*(?:따라|달아)\s*(?:줘|주세요)",
 )

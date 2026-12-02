@@ -2223,7 +2223,8 @@ class VoiceApplication:
             f"[STOP EVENT] type={event.event_type.value} "
             f"matched={event.matched_phrase!r} "
             f"operation={event.operation_context} "
-            f"source={event.source}"
+            f"source={event.source}",
+            flush=True,
         )
         if self._debug_enabled():
             print(f"[STOP EVENT] recognized_text={event.recognized_text!r}")
@@ -2554,6 +2555,12 @@ class VoiceApplication:
                         Speech("ros_announce", spoken_text),
                         "ROS_ANNOUNCE",
                     )
+                continue
+            if action.startswith("op_state "):
+                target = action.removeprefix("op_state ").strip().upper()
+                if target in {OperationState.IDLE.value, OperationState.MOVING.value, OperationState.POURING.value}:
+                    if not self.stop_latched and target != self.stop_operation:
+                        self.stop_operation = target
                 continue
             if workflow is None and action.startswith("announce "):
                 if not self.announce_meal_result(action.removeprefix("announce ")):
@@ -3540,7 +3547,7 @@ class VoiceApplication:
         self._print_idle()
 
     def _respond_to_wake_immediately(self, wake_phrase: str) -> bool:
-        if getattr(self, "tts", None) is None:
+        if not getattr(self, "stdin_control", False) or getattr(self, "tts", None) is None:
             return False
         if self.machine.state == VoiceState.IDLE:
             session_id = self.machine.begin_capture()
