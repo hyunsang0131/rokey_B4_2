@@ -110,7 +110,7 @@ request_router:
 
 voice_command_node:
   ros__parameters:
-    enabled: false                      # true: 'Hello Rokey' + STT 마이크 사용 (launch voice:=true 와 같음)
+    enabled: false                      # true: '자비스' + STT 마이크 사용 (launch voice:=true 와 같음)
     record_sec: 3
 
 spill_node:
@@ -248,6 +248,6 @@ claude_planner_node:
     max_tokens: 1024
     timeout_sec: 20.0
     min_confidence: 0.6         # 미만이면 decision_node 가 "~할까요?" 로 확인 후 실행
-    enabled_skills: ['pour_water', 'bring_dish', 'clear_empty', 'clear_all', 'wipe_table', 'music']
+    enabled_skills: ['pour_water', 'bring_dish', 'clear_empty', 'clear_all']
     table_layout_file: ''
     music_library_file: ''

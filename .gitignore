@@ -67,6 +67,7 @@ voice_dev/**/*.safetensors
 voice_dev/**/*.mp3
 voice_dev/**/*.wav
 voice_dev/**/*.bak
+!/voice_dev/assets/tts/*.wav
 
 # Local experiment output
 /tmp/

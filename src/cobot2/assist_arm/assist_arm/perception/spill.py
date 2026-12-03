@@ -24,6 +24,7 @@ from rclpy.node import Node
 from std_srvs.srv import Trigger
 
 from assist_arm_msgs.msg import SpillResult
+from assist_arm_msgs.srv import ScanSpillRegion
 from assist_arm.common.heartbeat import attach_heartbeat
 from assist_arm.common.rs_camera import WristCamera
 
@@ -64,6 +65,7 @@ class SpillNode(Node):
         self.pub = self.create_publisher(SpillResult, '/spill/result', 10)
         self.create_service(Trigger, '/spill/capture_reference', self.on_capture, callback_group=cbg)
         self.create_service(Trigger, '/spill/scan', self.on_scan, callback_group=cbg)
+        self.create_service(ScanSpillRegion, '/spill/scan_region', self.on_scan_region, callback_group=cbg)
         attach_heartbeat(self)
 
     # ---------------------------------------------------------------- 영상
@@ -119,6 +121,16 @@ class SpillNode(Node):
         return 'none', 0.5, 'placeholder'
 
     def on_scan(self, req, res):
+        return self.scan(res)
+
+    def on_scan_region(self, req, res):
+        center = np.array([req.center.x, req.center.y])
+        if not np.all(np.isfinite(center)) or not np.isfinite(req.radius_mm) or req.radius_mm <= 0:
+            res.success, res.message = False, '얼룩 검색 구역이 올바르지 않습니다'
+            return res
+        return self.scan(res, center, req.radius_mm)
+
+    def scan(self, res, center=None, radius_mm=None):
         out = SpillResult()
         out.header.stamp = self.get_clock().now().to_msg()
         out.label, out.classifier = 'none', 'placeholder' if self.sess is None else 'model'
@@ -136,7 +148,29 @@ class SpillNode(Node):
         k = np.ones((5, 5), np.uint8)
         mask = cv2.morphologyEx(cv2.morphologyEx(mask, cv2.MORPH_OPEN, k), cv2.MORPH_CLOSE, k)
         cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        cnts = [c for c in cnts if cv2.contourArea(c) >= self.get_parameter('min_area_px').value]
+        min_area = max(1, self.get_parameter('min_area_px').value)
+        cnts = [c for c in cnts if cv2.contourArea(c) >= min_area]
+        region_positions = {}
+        if center is not None and cnts:
+            pixels = []
+            for contour in cnts:
+                m = cv2.moments(contour)
+                pixels.append((m['m10'] / m['m00'], m['m01'] / m['m00']))
+            positions = {}
+            self.cam.pixels_to_base_async(
+                pixels, depth, lambda points: positions.update(points=points),
+                plane_z=self.get_parameter('table_z_mm').value,
+            )
+            deadline = time.monotonic() + 2.0
+            while 'points' not in positions and time.monotonic() < deadline:
+                time.sleep(0.02)
+            points = positions.get('points')
+            if not points:
+                res.success, res.message = False, '얼룩 후보 좌표 변환 실패'
+                return res
+            region_positions = {id(c): xyz for c, (xyz, _) in zip(cnts, points)
+                                if xyz is not None and np.linalg.norm(xyz[:2] - center) <= radius_mm}
+            cnts = [c for c in cnts if id(c) in region_positions]
         if not cnts:
             self.pub.publish(out)
             res.success, res.message = True, json.dumps({'detected': False})
@@ -169,10 +203,11 @@ class SpillNode(Node):
         while 'b' not in done and time.monotonic() < t_end:
             time.sleep(0.02)
         bases = done.get('b')
-        if bases and bases[0] is not None:
+        position = region_positions.get(id(c)) if center is not None else (bases[0] if bases else None)
+        if position is not None:
             out.position_valid = True
-            out.position.x, out.position.y, out.position.z = map(float, bases[0])
-            if bases[1] is not None and bases[2] is not None:
+            out.position.x, out.position.y, out.position.z = map(float, position)
+            if bases and bases[1] is not None and bases[2] is not None:
                 out.size_x_mm, out.size_y_mm = [float(abs(a - b)) for a, b in zip(bases[1][:2], bases[2][:2])]
         self.pub.publish(out)
         res.success = True

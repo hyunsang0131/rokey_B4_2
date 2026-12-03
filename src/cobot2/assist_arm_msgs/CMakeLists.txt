@@ -26,6 +26,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/GetSnapshot.srv"
   "srv/RegisterGesture.srv"
   "srv/SetSafetyMode.srv"
+  "srv/ScanSpillRegion.srv"
   DEPENDENCIES std_msgs geometry_msgs builtin_interfaces
 )
 

@@ -12,6 +12,8 @@ from typing import Any
 import numpy as np
 from vosk import KaldiRecognizer, Model
 
+from .jarvis_recovery import JarvisRecovery, is_jarvis_pronunciation
+
 
 WAKE_PHRASE = "자비스"
 ENGLISH_WAKE_PHRASE = "jarvis"
@@ -116,6 +118,7 @@ class WakeWordDetector:
         recognizer: Any | None = None,
         wake_phrase: str = WAKE_PHRASE,
         grammar: list[str] | None = None,
+        recovery_model_path: str | Path | None = None,
     ) -> None:
         self.sample_rate = sample_rate
         if wake_phrase not in _SUPPORTED_WAKE_PHRASES:
@@ -139,9 +142,24 @@ class WakeWordDetector:
             except (OSError, RuntimeError) as exc:
                 raise WakeModelError(f"Vosk 모델을 초기화할 수 없습니다: {path}") from exc
         self._recognizer = recognizer
+        self._recovery = (
+            JarvisRecovery(self._model, recovery_model_path, sample_rate)
+            if self._model is not None and wake_phrase == WAKE_PHRASE and recovery_model_path is not None
+            else None
+        )
         self._detected = False
         self._candidate_started_at: float | None = None
         self._candidate_observed_sample: int | None = None
+
+    def recover_jarvis(self, frame: np.ndarray, observation_sample: int) -> WakeDebugResult | None:
+        if self._recovery is None or self._detected or not self._recovery.matches(frame.tobytes()):
+            return None
+        self._detected = True
+        self._candidate_started_at = None
+        return self._debug_result(
+            "final", WAKE_PHRASE, new_detection=True, match_mode="prefix",
+            candidate_confirmed=True, candidate_observed_sample=observation_sample,
+        )
 
     def lookup_model_word(self, word: str) -> int | None:
         """Return the model word ID, -1 if absent, or None if lookup is unsupported."""
@@ -192,6 +210,8 @@ class WakeWordDetector:
         )
         key = "text" if completed else "partial"
         recognized_text, word_confidences = self._parse_result(result_json, key)
+        if completed and self._recovery is not None and is_jarvis_pronunciation(recognized_text):
+            recognized_text = WAKE_PHRASE
         return completed, recognized_text, word_confidences
 
     @staticmethod
@@ -389,6 +409,8 @@ class WakeWordDetector:
             self._recognizer.FinalResult(),
             "text",
         )
+        if self._recovery is not None and is_jarvis_pronunciation(recognized_text):
+            recognized_text = WAKE_PHRASE
         diagnostics = self._detection_diagnostics(
             "final",
             recognized_text,

@@ -5,7 +5,7 @@
   clear_dish   콕 + 치워                → 그 그릇 정리
   clear_empty  치워 (손등 밀기)          → 빈 그릇 스스로 찾아 정리
   clear_all    식사 끝 (엄지척 / "다 먹었어") → 그릇 → 컵 → 수저 순서로 전체 정리
-  pour_water   "물 줘" + 컵 잡기 손동작   → 컵 찾기 → 따르기 → 손 옆 15cm 테이블에 내려놓기
+  pour_water   "물 따라줘" 또는 컵 잡기 손동작 → 컵 찾기 → 따르기 → 지정 자리에 내려놓기
   seat_setting "N명이야" + 자리 콕 N번    → 자리마다 수저·그릇·음식 배치
   music        노래/율동                 → 곡 추천·재생 + 안전한 율동 웨이포인트
   wipe_table   닦아줘                    → 걸레로 테이블 얼룩 닦기 (힘제어)
@@ -33,7 +33,7 @@ from std_msgs.msg import Bool, Empty, String
 from std_srvs.srv import Trigger
 
 from assist_arm_msgs.msg import HandTable, TaskRequest
-from assist_arm_msgs.srv import SetSafetyMode
+from assist_arm_msgs.srv import ScanSpillRegion, SetSafetyMode
 from assist_arm.common.geometry import load_gripper2cam
 from assist_arm.common.heartbeat import attach_heartbeat
 from assist_arm.execution.planner_policy import NumpyPolicy, expose_rule
@@ -216,6 +216,7 @@ class TaskManager(Node, RobotIO):
         self.music_stop_pub = self.create_publisher(Empty, '/music/stop', 10)
         self.det_cli = self.create_client(SrvDepthPosition, self.g('detection_service'), callback_group=cbg)
         self.spill_scan_cli = self.create_client(Trigger, '/spill/scan', callback_group=cbg)
+        self.spill_region_cli = self.create_client(ScanSpillRegion, '/spill/scan_region', callback_group=cbg)
         self.mode_cli = self.create_client(SetSafetyMode, '/safety/set_mode', callback_group=cbg)
         attach_heartbeat(self)
 

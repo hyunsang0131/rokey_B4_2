@@ -9,6 +9,7 @@ from enum import Enum
 from voice_core.command_schema import (
     Beverage, Intent, IntentAnalysis, InternalCommand, PourMode, TableRegion, ValidationStatus,
 )
+from voice_core.meal_pronunciation import delivery_item_reply, normalize_meal_transcript
 from voice_core.meal_vocabulary import UNSUPPORTED_JUICE
 from voice_core.object_vocabulary import OBJECT_KIND_PATTERN, OBJECT_NAMES, spoken_object_code
 from voice_core.stop_detector import normalize_stop_text
@@ -260,11 +261,11 @@ _LOCATION_REGION_REPLY = re.compile(
     rf"(?:{_TABLE_WORD}(?:의)?\s*)?({'|'.join(_REGIONS)})\s*{_LOCATION_SUFFIX}"
 )
 _LOCATION_SEAT_REPLY = re.compile(rf"([1-4])\s*번\s*(?:자리)?\s*{_LOCATION_SUFFIX}")
-_MEAL_REQUEST = re.compile(r"식[사싸]\s*준비해\s*(?:줘|주세요)")
+_MEAL_REQUEST = re.compile(r"식[사싸]\s*준비해\s*(?:줘요?|주세요|줄래요?)")
 _MEAL_COUNT_REQUEST = re.compile(
-    r"([한두세네일이삼사]|[1-9][0-9]{0,5})\s*명(?:분)?\s*(?:식[사싸]\s*)?준비해\s*(?:줘|주세요)"
+    r"([한두세네일이삼사]|[1-9][0-9]{0,5})\s*명(?:분)?\s*(?:식[사싸]\s*)?준비해\s*(?:줘요?|주세요|줄래요?)"
 )
-_CLEAR_REQUEST = re.compile(rf"{_TABLE_WORD}(?:을)?\s*정리해\s*(?:줘|주세요)")
+_CLEAR_REQUEST = re.compile(rf"{_TABLE_WORD}(?:을)?\s*정리해\s*(?:줘요?|주세요|줄래요?)")
 _WIPE_REQUEST = re.compile(
     rf"(?:{_TABLE_WORD}(?:의)?\s*)?"
     rf"(?:(?P<seat>[1-4])\s*번\s*[자짜]리(?:의)?\s*|(?P<region>{'|'.join(_REGIONS)})\s*)?"
@@ -272,7 +273,7 @@ _WIPE_REQUEST = re.compile(
 )
 _TISSUE_REQUEST = re.compile(
     r"(?:휴[지찌]|티슈)(?:를)?\s*(?:좀\s*)?"
-    r"(?:가져와(?:\s*(?:줘|주세요))?|가져다\s*(?:줘|주세요)|갖다\s*줘|줘요?|주세요|줄래요?)",
+    r"(?:가져와(?:\s*(?:줘요?|주세요|줄래요?))?|(?:가져다|갖다)\s*(?:줘요?|주세요|줄래요?)|줘요?|주세요|줄래요?)",
 )
 _WATER_REQUEST = re.compile(
     r"물(?:을|\s*한\s*잔)?\s*(?:좀\s*)?(?:줘요?|주세요|줄래요?|부탁해요?)"
@@ -285,7 +286,7 @@ _DELIVERY_SEAT_REPLY = re.compile(
 _POUR_REQUEST = re.compile(
     rf"(?:([1-4])\s*번\s*[자짜]리에\s*)?물을?\s*(?:좀\s*)?(?:({_LEVEL})\s*)?따라\s*(?:줘요?|주세요|줄래요?)",
 )
-_MEAL_COUNT_REPLY = re.compile(r"([한두세네일이삼사1-4])\s*명(?:분)?(?:\s*준비해\s*(?:줘|주세요))?")
+_MEAL_COUNT_REPLY = re.compile(r"([한두세네일이삼사1-4])\s*명(?:분)?(?:\s*(?:식사\s*)?준비해\s*(?:줘요?|주세요|줄래요?))?")
 _SEAT_REPLY = re.compile(r"([1-4])\s*번(?:\s*자리)?")
 _POUR_SEAT_REPLY = re.compile(r"([1-4])\s*번\s*자리에\s*(?:(?:물을?\s*)?따라\s*(?:줘|주세요)|따라서)")
 _POUR_SEAT_AND_LEVEL_REPLY = re.compile(
@@ -342,7 +343,7 @@ def is_unspecified_delivery(text: str) -> bool:
 
 def exact_task_request(text: str) -> IntentAnalysis | None:
     """Resolve common complete wordings using only values present in speech."""
-    text = normalize_seat_phrase(text.strip().removesuffix("."))
+    text = normalize_seat_phrase(normalize_meal_transcript(text).strip().removesuffix("."))
     if reference := _object_reference(text):
         return _object_task(*reference)
     if _MEAL_REQUEST.fullmatch(text):
@@ -425,6 +426,7 @@ def exact_clarification(pending: PendingDialogue, text: str) -> IntentAnalysis |
     text = normalize_seat_phrase(text.strip().removesuffix("."))
     if question == Notice.ASK_OBJECT:
         if command.intent == Intent.UNKNOWN and command.clarification_question == DELIVERY_OBJECT_QUESTION:
+            text = delivery_item_reply(text)
             if text in {"휴지", "휴지요", "휴지예요", "티슈", "티슈요"}:
                 return _analysis(Intent.FETCH_TISSUE)
             if text in _WATER_REPLIES:
@@ -438,6 +440,7 @@ def exact_clarification(pending: PendingDialogue, text: str) -> IntentAnalysis |
         if match := _LOCATION_SEAT_REPLY.fullmatch(text):
             return _analysis(Intent.PROVIDE_INFO, seat=int(match[1]))
     if question == Notice.ASK_PEOPLE_OR_SEATS:
+        text = normalize_meal_transcript(text)
         if text == "투명":
             return _analysis(Intent.PROVIDE_INFO, people_count=2)
         if match := _MEAL_COUNT_REPLY.fullmatch(text):
