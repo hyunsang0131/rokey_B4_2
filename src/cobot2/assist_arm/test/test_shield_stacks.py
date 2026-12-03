@@ -71,3 +71,16 @@ def test_small_bowl_inside_big_one_is_top_even_if_big_one_reads_higher_12_02():
     국그릇을 허공(49 mm 위)에서 집었다. 작은 그릇이 큰 그릇 테두리 안에 다 들어가 있으면 높이와 상관없이 작은 쪽이 위."""
     r = _clear_real([det(1, 'soup_bowl', (464, 73), 40.6), det(2, 'rice_bowl', (458, 66), 9.6)])
     assert r.status == ACT and r.action.item == 'rice_bowl'
+
+
+
+def test_clear_reach_checks_only_the_pick_point_on_real_robot_12_03():
+    """12-03 실물: (622, 176) 국그릇 안 밥그릇이 정리에서 안 쓰는 '선반에서 쥔 쪽' 접근점 때문에 out_of_reach.
+    실행기는 실제로 집는 베이스 쪽 테두리만 본다 (학습·평가 기본은 그대로)."""
+    dets = [det(1, 'rice_bowl', (622, 176), 10.0)]
+    p = TablePlanner(LAYOUT, LAYOUT['planner_workspace'])
+    seats = {2: {'xy': [400.0, 265.0]}}
+    assert 'out_of_reach' in p.next_action(dets, EMPTY, seats, mode='clear').reason
+    p.clear_pick_reach_only = True
+    r = p.next_action(dets, EMPTY, seats, mode='clear')
+    assert r.status == ACT and r.action.item == 'rice_bowl'

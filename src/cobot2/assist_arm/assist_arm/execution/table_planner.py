@@ -398,7 +398,7 @@ class TablePlanner:
     def reachable(self, xy, item=None):
         return self.reach_failure(xy, item) is None
 
-    def reach_failure(self, xy, item=None):
+    def reach_failure(self, xy, item=None, pick_only=False):
         """None = 닿음. 'out_of_workspace' = planner_workspace 상자 밖.
         'out_of_reach' = item 이 주어졌을 때 실행기와 같은 수직 하향 자세로 손끝 접근점·조작점 중
         하나라도 IK 도달 모델(reach_model) 밖. item 없음 = 상자만 (보관 칸은 에뮬레이터로 따로 검증)"""
@@ -409,7 +409,10 @@ class TablePlanner:
                 return 'out_of_workspace'
         if item is None or not self.reach_model:
             return None
-        ok = all(self._ik_reach(point, z) for point in self._grip_points(item, p) for z in self._tcp_heights(item))
+        points = self._grip_points(item, p)
+        if pick_only:                                 # 12-03 실물: 정리는 베이스 쪽 테두리를 잡아 그대로 놓으므로 그 점만
+            points = points[:1]
+        ok = all(self._ik_reach(point, z) for point in points for z in self._tcp_heights(item))
         return None if ok else 'out_of_reach'
 
     def place_reachable(self, item, src_xy, from_storage, dst_xy, extra_z=0.0):
@@ -748,7 +751,9 @@ class TablePlanner:
                                             det=obj, kind='nudge', nudge_vec=(float(u[0]), float(u[1])),
                                             nudge_mm=mm, gap_before=before, gap_after=after))
                 continue
-            failure = self.reach_failure(_xy(d), item)
+            # 12-03 실물: 자리 2 쪽 끝(646 mm)의 국그릇 안 밥그릇을, 정리에선 쓰지 않는 '선반에서 쥔 쪽'(+y 테두리)
+            # 접근점까지 닿아야 한다고 보아 out_of_reach 로 막음. 실행기만 집는 점(베이스 쪽 테두리)만 본다 (학습·평가는 그대로)
+            failure = self.reach_failure(_xy(d), item, pick_only=getattr(self, 'clear_pick_reach_only', False))
             if failure:
                 why.append(f'{item}:{failure}')
                 continue

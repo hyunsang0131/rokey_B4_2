@@ -639,6 +639,7 @@ class Executor:
             inventory = tm.db.inventory(with_confirmed_empty=planner.fixed_utensil_slots)
             planner.allow_unmeasured_stack = bool(getattr(tm, 'unmeasured_stack_grasp_allowed', False))
             planner.nest_by_size = True                # 12-02: 다른 종류 그릇 포갬은 작은 쪽이 위 (실물 검출 z 로는 못 가림)
+            planner.clear_pick_reach_only = True       # 12-03: 정리 도달 검사는 실제 집는 점만
             if self.mode == 'clear' and dets:
                 dets = self._drop_temp_stored(dets, inventory)
             self.dets = dets
