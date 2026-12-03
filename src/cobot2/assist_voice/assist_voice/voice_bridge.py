@@ -26,7 +26,11 @@ def _patch_stt(logger):
     beep = (0.3 * np.sin(2 * np.pi * 880 * t)).astype(np.float32)
 
     def speech2text(self):
-        # 호출어는 말이 끝나야(조용해져야) 잡힘 → "자비스" 하고 쉬었다가 '삑' 뒤에 명령 (12-03: 한 번에 말하면 명령이 녹음 밖)
+        from assist_voice.whisper_wake import WhisperWake
+        if WhisperWake.pending:                             # "자비스, 다 치워줘" → 녹음 없이 바로 명령
+            text, WhisperWake.pending = WhisperWake.pending, ''
+            logger.info(f'[음성] 호출어와 같이 말한 명령: {text!r}')
+            return text
         logger.info(f'[음성] 호출어 들림 → 삑 소리 뒤 {self.duration}초 안에 말하세요')
         try:
             sd.play(beep, 16000)
@@ -65,6 +69,17 @@ def main(args=None):
         _patch_stt(node.get_logger())
     except Exception as e:  # noqa: BLE001
         node.get_logger().warn(f'STT 한국어 고정 실패 (원래 방식으로): {e}')
+    # 호출어: 기본 whisper (VOICE_WAKE=vosk 면 예전 로컬 Vosk)
+    import os
+    if os.environ.get('VOICE_WAKE', 'whisper') == 'whisper':
+        try:
+            from voice_processing import wakeup_word
+            from assist_voice.whisper_wake import WhisperWake
+            WhisperWake.logger = node.get_logger()
+            wakeup_word.WakeupWord = WhisperWake            # voice.py 의 start() 가 이걸 가져다 씀
+            node.get_logger().info('[음성] 호출어 "자비스" 도 Whisper 로 알아들어요 (VOICE_WAKE=vosk 면 예전 방식)')
+        except Exception as e:  # noqa: BLE001
+            node.get_logger().warn(f'Whisper 호출어 준비 실패 → Vosk 호출어: {e}')
     if node.get_parameter('enabled').value:
         if not node.start():
             node.get_logger().warn('음성 입력을 못 켰어요 → 마이크 음성 꺼짐. /voice/text_in 시험 입력은 계속 쓸 수 있음')
