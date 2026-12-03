@@ -872,14 +872,27 @@ class RobotIO:
             # 12-03 실물: 3인 세팅에서 선반에서 +y 테두리를 쥔 접시를 가운데에 수평 보정(손목 15°)해 놓으니 그리퍼 몸통이
             # 쥔 쪽(바깥)으로 기울어 자리 2 그릇에 닿음 (간격 검사는 손끝만 봄). 기울기 보정하는 식기는 쥔 쪽을 로봇
             # 받침 쪽(그 자리에서 받침 방향)으로 돌려 놓는다 → 몸통이 빈 받침 쪽으로 기움. 안 되면 아래 예전 방식
-            d = -xy / float(np.linalg.norm(xy))
-            want = d * float(np.linalg.norm(offset))
-            phi = float(np.degrees(np.arctan2(offset[0] * want[1] - offset[1] * want[0], float(offset @ want))))
-            ori_b = [orientation[0], orientation[1], float(orientation[2]) - phi]   # ZYZ [0,180,c]: 베이스 yaw = −c
-            if gap(want) >= 0.0 and not reach(want, ori_b):
-                if abs(phi) > 1.0 and hasattr(self, 'get_logger'):
-                    self.get_logger().info(f'{item} 놓기: 손목 기울기 보정 → 쥔 쪽을 받침 쪽으로 {phi:+.0f}° 돌림')
-                return want, ori_b
+            # 12-03 (통합): 식기별 쥔 쪽 방향을 정할 수 있음 (place_grip_dir: {plate: [-1, 0]} = 베이스 −x 쪽).
+            #   +y 로 쥔 채 놓으면 그리퍼가 자리 2 그릇에 닿음 → 그릇이 없는 −x(로봇 쪽)로. 안 되면 그 방향 ±15·30·45°
+            fixed = (self.layout.get('place_grip_dir') or {}).get(item)
+            d = (np.asarray(fixed, float) / float(np.linalg.norm(fixed))) if fixed else -xy / float(np.linalg.norm(xy))
+            base = d * float(np.linalg.norm(offset))
+            tries = [0, 15, -15, 30, -30, 45, -45] if fixed else [0]
+            why_b = []
+            for dphi in tries:
+                rr = np.radians(dphi)
+                want = np.array([[np.cos(rr), -np.sin(rr)], [np.sin(rr), np.cos(rr)]]) @ base
+                phi = float(np.degrees(np.arctan2(offset[0] * want[1] - offset[1] * want[0], float(offset @ want))))
+                ori_b = [orientation[0], orientation[1], float(orientation[2]) - phi]   # ZYZ [0,180,c]: 베이스 yaw = −c
+                g_b, r_b = gap(want), reach(want, ori_b)
+                if g_b >= 0.0 and not r_b:
+                    if abs(phi) > 1.0 and hasattr(self, 'get_logger'):
+                        side = f'{np.round(want / np.linalg.norm(want), 2).tolist()} 쪽' if fixed else '받침 쪽'
+                        self.get_logger().info(f'{item} 놓기: 손목 기울기 보정 → 쥔 쪽을 {side}으로 {phi:+.0f}° 돌림')
+                    return want, ori_b
+                why_b.append(f'{dphi:+d}°: ' + (r_b or f'옆 식기 여유 {g_b:+.0f} mm'))
+            if hasattr(self, 'get_logger'):
+                self.get_logger().info(f'{item} 놓기: 쥔 쪽 {"정한 방향" if fixed else "받침 쪽"} 으로 못 돌림 ({"; ".join(why_b)}) → 예전 방식')
         if gap(offset) >= 0.0 and not reach(offset, orientation):
             return offset, orientation
         before_gap = gap(offset)

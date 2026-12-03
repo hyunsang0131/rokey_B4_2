@@ -96,6 +96,7 @@ surface_contact_tcp_z_mm: {table: 69.2, shelf: 61.0}  # 닫힌 손끝을 댄 TCP
 shelf_bounds_xy_mm: {min: [-78.0, -627.0], max: [925.0, -328.0]}
 place_orientation: [0.0, 180.0, 0.0] # 기본: 그리퍼 수직 아래
 hold_tilt_compensation: true
+place_grip_dir: {plate: [-1.0, 0.0]}     # 12-03 (통합): 식탁에 놓을 때 쥔 쪽(그리퍼) 방향. 접시는 베이스 −x (로봇 쪽, 그릇 없음). +y 로 쥐면 자리 2 그릇에 닿음
 compliant_place:                     # 12-03 사용자 요청: 그릇·접시를 놓을 때 마지막 1 cm 는 순응제어로 내려, 기준 힘이 느껴지거나 원래 놓던 높이에 오면 놓기
   enabled: true
   start_above_mm: 10.0               #   놓을 높이 이만큼 위에서 순응제어 시작 (12-03 5 mm 로 해 본 뒤 사용자 요청으로 10 mm 복귀)
