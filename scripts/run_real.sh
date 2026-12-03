@@ -9,6 +9,8 @@ source /opt/ros/jazzy/setup.bash
 [ -f ~/ws_cobot_pjt/ws_dsr/install/setup.bash ] && source ~/ws_cobot_pjt/ws_dsr/install/setup.bash   # 형님 노트북만 (다른 노트북은 repo 의 dsr 패키지)
 source ~/data/integ_1130/repo/install/setup.bash
 export ROS_DOMAIN_ID=80 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp CYCLONEDDS_URI=file://$HOME/.config/cyclonedds/cyclonedds.xml
+# 자비스 호출어 Vosk 모델: 기본 /data/models/vosk, 없으면 ~/data/models/vosk (이 노트북)
+[ -d /data/models/vosk ] || { export VOICE_WAKE_MODEL_PATH=${VOICE_WAKE_MODEL_PATH:-$HOME/data/models/vosk/vosk-model-small-ko-0.22}; export VOICE_WAKE_RECOVERY_MODEL_PATH=${VOICE_WAKE_RECOVERY_MODEL_PATH:-$HOME/data/models/vosk/vosk-model-small-en-us-0.15}; }
 mkdir -p ~/data/integ_1130/logs
 LOG=~/data/integ_1130/logs/real_$(date +%m%d_%H%M%S)_${1:-move}.log
 ln -sf $LOG ~/data/integ_1130/logs/latest.log
