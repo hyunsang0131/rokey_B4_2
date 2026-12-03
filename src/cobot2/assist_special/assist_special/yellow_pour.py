@@ -48,6 +48,38 @@ def free_spot(tm, cands, r_cup, avoid, margin):
     return min(grid, key=lambda g: np.linalg.norm(g - c0)) if grid else None
 
 
+SEAT_OBJ_RADIUS = {'rice_bowl': 55.0, 'soup_bowl': 70.0, 'plate': 114.0, 'bowl': 70.0, 'cup': 38.0,
+                   'spoon': 40.0, 'fork': 40.0, 'bottle': 32.0, 'tissue': 60.0}
+
+
+def seat_serve_spot(tm, seat, py, r_cup, ori):
+    """12-03 음성 "N번 자리에 물 놔줘": 그 자리 컵 후보(serve_seat_spots) 중 식탁 위 다른 식기(world DB)와 안 겹치고
+    팔이 닿는 첫 자리 | None"""
+    spots = py.get('serve_seat_spots', {}) or {}
+    cands = spots.get(seat, spots.get(str(seat))) or []
+    objs = []
+    world = getattr(tm, 'world', None)
+    if world is not None:
+        try:
+            for r in world.objects_of(None):
+                if r['x_mm'] is not None and not in_yellow(tm, (r['x_mm'], r['y_mm'])):
+                    objs.append((r['cls'], np.array([r['x_mm'], r['y_mm']], float)))
+        except Exception:  # noqa: BLE001
+            pass
+    margin = float(py.get('serve_seat_margin_mm', 15.0))
+    for xy in cands:
+        xy = np.asarray(xy, float)
+        hit = [cls for cls, o in objs if np.linalg.norm(xy - o) < r_cup + SEAT_OBJ_RADIUS.get(cls, 50.0) + margin]
+        if hit:
+            tm.get_logger().info(f'[pour] {seat}번 자리 컵 후보 {xy.round(0).tolist()}: {hit} 와 겹침')
+            continue
+        if SV.ik_ok(tm, [float(xy[0]), float(xy[1]), float(tm.table_z) + 150.0] + [float(v) for v in ori]) is False:
+            tm.get_logger().info(f'[pour] {seat}번 자리 컵 후보 {xy.round(0).tolist()}: 팔이 안 닿음')
+            continue
+        return xy
+    return None
+
+
 def _wait_gripper(tm, sec=5.0):
     t0 = time.monotonic()
     while tm.gripper.get_status()[0] and time.monotonic() - t0 < sec:
@@ -381,7 +413,17 @@ def pour_yellow(tm, args):
         # 6) 컵을 손 옆으로 (세운 채)
         res['stage'] = 'serve_cup'
         if py.get('serve_cup', True):
-            to = np.asarray(tm.near_hand_spot(float(c.get('cup_near_hand_mm', 200.0))), float)
+            seat = (args or {}).get('seat') if isinstance(args, dict) else None
+            to = None
+            if seat:                                  # 12-03 음성 "N번 자리에 물 놔줘"
+                to = seat_serve_spot(tm, int(seat), py, float(c.get('cup_outer_radius_mm', 38.0)), ori)
+                if to is None:
+                    tm.say(f'{seat}번 자리에 컵 놓을 곳이 없어서 손 옆에 놓을게요')
+                else:
+                    tm._act(f'컵을 {seat}번 자리 {to.round(0).tolist()} 에 놓기')
+                    res['seat'] = int(seat)
+            if to is None:
+                to = np.asarray(tm.near_hand_spot(float(c.get('cup_near_hand_mm', 200.0))), float)
             if rimg:
                 tip = cup_rim_pick(tm, spot, py, vf)
                 cup_rim_place(tm, to, tip, py, tm.speed('speed_near_human_mms'), c)

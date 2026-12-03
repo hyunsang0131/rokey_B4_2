@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 _STRIP = re.compile(r"[\s.,!?~·…\"'“”‘’()\[\]{}:;\-]+")
 RESERVED = {'tasks', 'long_actions', 'negation_words', 'stop_words', 'confirm_yes', 'confirm_no',
-            'max_people', 'setup_count_verbs', 'safety_words'}
+            'max_people', 'setup_count_verbs', 'safety_words', 'max_seats', 'seat_tasks'}
 DEFAULT_TASKS = {'table_full_setup': 'seat_setting', 'table_full_clear': 'clear_all'}
 
 # 인원 (상엽 님 번호 상차림과 같게: N명 → 자리 1..N)
@@ -37,6 +37,25 @@ def parse_people(text, bare=False):
         return _num(m.group(1))
     if bare and t in _BARE_COUNT:
         return _BARE_COUNT[t]
+    return None
+
+
+_SEAT = re.compile(r'(\d+|일|이|삼|한|두|세|첫)(?:번째|번)')
+_SEAT_WORD = {'일': 1, '첫': 1, '한': 1, '이': 2, '두': 2, '삼': 3, '세': 3}
+
+
+def parse_seat(text, bare=False):
+    """'1번 자리', '두 번째 자리', '삼번' → 자리 번호. bare=True 면 대답으로 온 '1'·'일'·'하나' 도 인정"""
+    t = norm(text)
+    m = _SEAT.search(t)
+    if m:
+        tok = m.group(1)
+        return int(tok) if tok.isdigit() else _SEAT_WORD.get(tok)
+    if bare:
+        if t in _BARE_COUNT:
+            return _BARE_COUNT[t]
+        if t in ('일', '이', '삼'):
+            return _SEAT_WORD[t]
     return None
 
 

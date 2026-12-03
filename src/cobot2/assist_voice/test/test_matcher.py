@@ -14,10 +14,21 @@ def m():
         return CommandMatcher(yaml.safe_load(f))
 
 
-def test_config_has_only_two_commands(m):
-    assert set(m.commands) == {'table_full_setup', 'table_full_clear'}
+def test_config_commands(m):
+    # 12-03: 물은 음성으로 ("1번 자리에 물 놔줘" → pour_water {seat})
+    assert set(m.commands) == {'table_full_setup', 'table_full_clear', 'water'}
     assert m.commands['table_full_setup']['task'] == 'seat_setting'
     assert m.commands['table_full_clear']['task'] == 'clear_all'
+    assert m.commands['water']['task'] == 'pour_water'
+
+
+@pytest.mark.parametrize('text,seat', [('1번 자리에 물 놔줘', 1), ('두 번째 자리에 물 줘', 2), ('삼번 자리 물 좀 따라줘', 3),
+                                       ('2번자리 물', 2)])
+def test_water_with_seat(m, text, seat):
+    from assist_voice.matcher import parse_seat
+    r = m.match(text, min_confidence=0.75)
+    assert r.command == 'water' and not r.reason and r.confidence >= 0.75
+    assert parse_seat(text) == seat
 
 
 @pytest.mark.parametrize('text,cmd', [
@@ -34,7 +45,7 @@ def test_near_miss_scores_between(m):
     assert r.command == 'table_full_setup' and 0.75 <= r.confidence < 1.0
 
 
-@pytest.mark.parametrize('text', ['세팅', '다 먹었어', '물 줘', '휴지 가져와', '안녕'])
+@pytest.mark.parametrize('text', ['세팅', '다 먹었어', '휴지 가져와', '안녕'])
 def test_low_confidence_or_unrelated(m, text):
     r = m.match(text, min_confidence=0.75)
     assert r.reason in ('no_match', '') and r.confidence < 0.75

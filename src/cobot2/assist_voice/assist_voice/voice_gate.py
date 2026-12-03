@@ -1,11 +1,12 @@
 """voice_gate: 음성 문장 → (검사) → gesture 와 같은 /assist/request (assist_arm_msgs/TaskRequest).
 
-voice 는 보조라 config/voice_commands.yaml 의 두 명령만 실행한다.
+voice 는 보조라 config/voice_commands.yaml 의 명령만 실행한다 (12-03: 세팅·치우기·물).
   table_full_setup ("전체 세팅", "식사 준비" …) → seat_setting {people_count: N, target_seats: [1..N]}
      상엽 님 번호 상차림(voice 브랜치 e1d1162a)과 같은 요청: 1명 → 1번, 2명 → 1·2번, 3명 → 1·2·3번.
      자리·식기 좌표는 실행기가 assist_arm/config/table_layout.yaml numbered_seating(사진 환산 좌표)에서 읽는다.
      인원을 말하지 않으면 default_people, 0 이면 "몇 명 준비할까요?" 를 묻고 대답을 기다린다.
   table_full_clear ("전체 치우기" …) → clear_all {}         (V 손동작과 같은 작업)
+  water ("1번 자리에 물 놔줘" …)       → pour_water {seat: 1}  (컵을 그 자리에. 번호가 없으면 "몇 번 자리?" 를 묻는다)
 동작 로직은 실행기(task_manager)에만 있다. 이 노드는 요청을 고르고 막는 일만 한다.
 
 입력
@@ -41,9 +42,9 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from assist_arm_msgs.msg import Gesture, TaskRequest
-from assist_voice.matcher import CommandMatcher, parse_people
+from assist_voice.matcher import CommandMatcher, parse_people, parse_seat
 
-SPOKEN = {'table_full_setup': '테이블 전체 세팅', 'table_full_clear': '전체 치우기'}
+SPOKEN = {'table_full_setup': '테이블 전체 세팅', 'table_full_clear': '전체 치우기', 'water': '물 따르기'}
 
 
 class VoiceGate(Node):
@@ -70,6 +71,8 @@ class VoiceGate(Node):
             cfg = yaml.safe_load(f) or {}
         self.matcher = CommandMatcher(cfg)
         self.max_people = int(cfg.get('max_people') or 3)
+        self.max_seats = int(cfg.get('max_seats') or 3)
+        self.seat_tasks = set(cfg.get('seat_tasks') or [])
         self.safety_words = [w.lower() for w in cfg.get('safety_words') or []]
         self.state = None                  # 실행기 상태 머리 단어 (None = 아직 모름)
         self.selecting = False             # 검지 콕 선택 대기 중 (/assist/select_state)
@@ -78,6 +81,7 @@ class VoiceGate(Node):
         self.pending = None                # 발행 대기 {'cmd','task','args','text','conf','t_match','t_emit'}
         self.confirm = None                # 확인 대기 {'cmd','task','args','text','conf','deadline'}
         self.ask_people = None             # "몇 명?" 대답 대기 (item + deadline)
+        self.ask_seat = None               # "몇 번 자리?" 대답 대기 (물 따르기)
         self.last_cmd = {}
 
         self.req_pub = self.create_publisher(TaskRequest, '/assist/request', 10)
@@ -104,7 +108,7 @@ class VoiceGate(Node):
         rec = {'t': round(time.time(), 3), 'decision': decision, 'text': text, 'origin': origin, **kw}
         self.log_pub.publish(String(data=json.dumps(rec, ensure_ascii=False)))
         msg = f'[voice] {decision}: "{text}" ' + ' '.join(f'{k}={v}' for k, v in kw.items())
-        if decision in ('emit', 'confirm_ask', 'confirmed', 'ask_people', 'people'):
+        if decision in ('emit', 'confirm_ask', 'confirmed', 'ask_people', 'people', 'ask_seat', 'seat'):
             self.get_logger().info(msg)
         else:
             self.get_logger().warn(msg)
@@ -124,7 +128,7 @@ class VoiceGate(Node):
     def _gesture_event(self, what):
         self.last_gesture_t = time.monotonic()
         self.last_gesture_what = what
-        for slot in ('pending', 'confirm', 'ask_people'):
+        for slot in ('pending', 'confirm', 'ask_people', 'ask_seat'):
             item = getattr(self, slot)
             if item is not None:
                 setattr(self, slot, None)
@@ -183,6 +187,24 @@ class VoiceGate(Node):
                 and any(w in text.lower() for w in self.safety_words)):
             self.safety_pub.publish(String(data=text))     # safety_monitor: stop_words → 정지, resume_words → 재개
         if not text:
+            return
+        if self.ask_seat is not None:
+            a = self.ask_seat
+            if self.matcher.is_stop(text) or self.matcher.answer(text) == 'no':
+                self.ask_seat = None
+                self.log('reject', a['text'], origin, command=a['cmd'], reason='seat_denied', answer=text)
+                self.say('알겠어요, 하지 않을게요')
+                return
+            n = parse_seat(text, bare=True)
+            if not n:
+                self.log('ignore', text, origin, reason='awaiting_seat', command=a['cmd'])
+                return
+            self.ask_seat = None
+            if not self._seat_ok(n, a['text'], origin, {'command': a['cmd'], 'answer': text}):
+                return
+            a['args'] = {'seat': n}
+            self.log('seat', a['text'], origin, command=a['cmd'], answer=text, seat=n)
+            self._after_args(a, origin)
             return
         if self.ask_people is not None:
             a = self.ask_people
@@ -258,7 +280,25 @@ class VoiceGate(Node):
             item['args'] = self._setup_args(n, text, origin, info)
             if item['args'] is None:
                 return
+        elif r.task in self.seat_tasks:
+            n = parse_seat(text)
+            if not n:
+                item['deadline'] = now + self.g('confirm_timeout_sec')
+                self.ask_seat = item
+                self.log('ask_seat', text, origin, **info)
+                self.say(f'몇 번 자리에 놓을까요? 1번부터 {self.max_seats}번까지 있어요')
+                return
+            if not self._seat_ok(n, text, origin, info):
+                return
+            item['args'] = {'seat': n}
         self._after_args(item, origin, info)
+
+    def _seat_ok(self, n, text, origin, info):
+        if 1 <= n <= self.max_seats:
+            return True
+        self.log('reject', text, origin, reason='seat_limit', seat=n, **info)
+        self.say(f'1번부터 {self.max_seats}번 자리까지 말씀해 주세요')
+        return False
 
     def _after_args(self, item, origin, info=None):
         """(확인 단계) → 발행 대기"""
@@ -270,6 +310,8 @@ class VoiceGate(Node):
             what = SPOKEN.get(item['cmd'], item['cmd'])
             if item['args'].get('people_count'):
                 what = f"{item['args']['people_count']}명 자리 세팅"
+            elif item['args'].get('seat'):
+                what = f"{item['args']['seat']}번 자리에 물 따르기"
             self.say(f"{what} 할까요? 네 또는 아니오로 대답해 주세요")
             return
         self._schedule(item, origin)
@@ -284,6 +326,10 @@ class VoiceGate(Node):
         if self.confirm is not None and now > self.confirm['deadline']:
             c, self.confirm = self.confirm, None
             self.log('reject', c['text'], c['origin'], command=c['cmd'], reason='confirm_timeout')
+            self.say('대답이 없어서 하지 않을게요')
+        if self.ask_seat is not None and now > self.ask_seat['deadline']:
+            a, self.ask_seat = self.ask_seat, None
+            self.log('reject', a['text'], a['origin'], command=a['cmd'], reason='seat_timeout')
             self.say('대답이 없어서 하지 않을게요')
         if self.ask_people is not None and now > self.ask_people['deadline']:
             a, self.ask_people = self.ask_people, None
