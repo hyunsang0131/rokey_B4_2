@@ -23,7 +23,7 @@ try:
     print('[시험] 시작', n.cam_info[:2])
     for mode in ('rl', 'gesture', 'rl', 'gesture'):
         t = time.monotonic(); n.camera(mode)
-        print(f'[시험] {mode}: {n.cam_info[0]}x{n.cam_info[1]} ({time.monotonic() - t:.1f} s)')
+        print(f'[시험] {mode}: {n.cam_info[0]}x{n.cam_info[1]} 깊이 {"OK" if n.depth_t > t else "없음"} ({time.monotonic() - t:.1f} s)')
 finally:
     n._stop_camera(); ex.shutdown(); rclpy.try_shutdown()
 EOF

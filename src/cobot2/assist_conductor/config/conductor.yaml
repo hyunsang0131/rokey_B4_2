@@ -8,6 +8,7 @@ conductor:
     switch_camera: true
     own_camera: true                    # 지휘자가 RealSense 를 띄우고, 해상도는 프로세스를 다시 띄워 바꿈 (12-03: 실행 중 바꾸면 카메라 멈춤)
     camera_info_topic: /camera/color/camera_info
+    depth_info_topic: /camera/aligned_depth_to_color/camera_info
     camera_ready_sec: 20.0
     camera_node: /camera                # real_gesture 의 rs_launch (camera_namespace:=/, camera_name 기본 camera)
     rl_color_profile: 1280x720x30       # RL_final rl_test.launch.py 와 같음

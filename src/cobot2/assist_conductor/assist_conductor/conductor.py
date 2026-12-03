@@ -47,6 +47,7 @@ class Conductor(Node):
         p('camera_node', '/camera')
         p('own_camera', True)                 # 지휘자가 RealSense 프로세스를 직접 띄우고, 해상도는 껐다 다시 띄워서 바꿈
         p('camera_info_topic', '/camera/color/camera_info')
+        p('depth_info_topic', '/camera/aligned_depth_to_color/camera_info')   # 깊이까지 나와야 준비 끝
         p('camera_ready_sec', 20.0)
         p('rl_color_profile', '1280x720x30')
         p('rl_depth_profile', '848x480x30')
@@ -76,6 +77,8 @@ class Conductor(Node):
         self.create_subscription(String, '/assist/state', self.on_gesture_state, 10, callback_group=cbg)
         self.create_timer(1.0, self.publish_phase, callback_group=cbg)
         self.cam_proc, self.cam_info, self.cam_lock = None, (0, 0, 0.0), threading.Lock()
+        self.depth_t = 0.0
+        self.create_subscription(CameraInfo, g('depth_info_topic'), self.on_depth_info, 5, callback_group=cbg)
         self.create_subscription(CameraInfo, g('camera_info_topic'), self.on_cam_info, 5, callback_group=cbg)
         self.cam_cli = (AsyncParameterClient(self, g('camera_node'), callback_group=cbg)
                         if AsyncParameterClient and g('switch_camera') and not g('own_camera') else None)
@@ -214,31 +217,35 @@ class Conductor(Node):
     def on_cam_info(self, m):
         self.cam_info = (int(m.width), int(m.height), time.monotonic())
 
+    def on_depth_info(self, _m):
+        self.depth_t = time.monotonic()
+
     @staticmethod
     def _wh(profile):
         w, h, f = (int(v) for v in str(profile).replace(',', 'x').split('x'))
         return w, h, f
 
-    def _start_camera(self, color, depth):
+    def _start_camera(self, color, depth, reset=True):
         with self.cam_lock:
             cw, ch, cf = self._wh(color)
             dw, dh, df = self._wh(depth)
             cmd = ['ros2', 'launch', 'realsense2_camera', 'rs_launch.py', 'camera_namespace:=/',
-                   'align_depth.enable:=true', 'enable_sync:=true',
+                   'align_depth.enable:=true', 'enable_sync:=true', f'initial_reset:={str(reset).lower()}',
                    f'rgb_camera.color_profile:={cw},{ch},{cf}', f'depth_module.depth_profile:={dw},{dh},{df}']
-            self.get_logger().info(f'RealSense 켜기 {color} / {depth}')
+            self.get_logger().info(f'RealSense 켜기 {color} / {depth}' + (' (장치 리셋)' if reset else ''))
             t0 = time.monotonic()
             self.cam_proc = subprocess.Popen(cmd, start_new_session=True)
             deadline = t0 + float(self.g('camera_ready_sec'))
             while time.monotonic() < deadline:
                 w, h, t = self.cam_info
-                if t > t0 and (w, h) == (cw, ch):
-                    self.get_logger().info(f'RealSense 영상 {w}x{h} 확인 ({time.monotonic() - t0:.1f} s)')
+                if t > t0 and (w, h) == (cw, ch) and self.depth_t > t0:
+                    self.get_logger().info(f'RealSense 영상 {w}x{h} + 깊이 확인 ({time.monotonic() - t0:.1f} s)')
                     return True
                 if self.cam_proc.poll() is not None:
                     break
                 time.sleep(0.2)
-            self.get_logger().error(f'RealSense {cw}x{ch} 영상이 안 나옴 (마지막 {self.cam_info[0]}x{self.cam_info[1]})')
+            self.get_logger().error(f'RealSense {cw}x{ch} 영상·깊이가 안 나옴 (마지막 {self.cam_info[0]}x{self.cam_info[1]}, '
+                                    f'깊이 {"있음" if self.depth_t > t0 else "없음"})')
             return False
 
     def _stop_camera(self):
@@ -259,9 +266,10 @@ class Conductor(Node):
             time.sleep(1.0)                                  # USB 장치 닫힐 틈
 
     def _restart_camera(self, color, depth):
+        # 12-03: 다시 켤 때 'Depth stream start failure' 로 깊이만 안 나오는 일이 있음 → 장치 리셋(initial_reset)으로 다시
         for attempt in (1, 2):
             self._stop_camera()
-            if self._start_camera(color, depth):
+            if self._start_camera(color, depth, reset=attempt > 1):
                 return True
             self.get_logger().warn(f'RealSense 다시 켜기 실패 ({attempt}/2)')
         return False
