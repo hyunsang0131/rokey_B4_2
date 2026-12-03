@@ -16,7 +16,7 @@ from launch_ros.actions import Node
 
 PASS = {'dry_run': 'false', 'realsense': 'true', 'vision': 'true', 'world': 'true', 'scan_on_start': '',
         'use_voice': 'false', 'voice_mic': 'true', 'voice_confirm': 'false', 'voice_min_confidence': '',
-        'mp_python': ''}
+        'mp_python': '', 'vision_gpu': 'true'}
 
 
 def generate_launch_description():

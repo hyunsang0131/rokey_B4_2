@@ -62,6 +62,8 @@ def setup(ctx):
         dom = os.environ.get('ROS_DOMAIN_ID', '0')
         out.append(ExecuteProcess(cmd=[
             'docker', 'run', '--rm', '--name', 'vision-final', '--network', 'host', '--ipc', 'host',
+            # 12-03: RTX 4060 사용 (CPU 682 ms/장 → GPU 7 ms/장, 같은 merged_v2 모델). vision_gpu:=false 면 예전처럼 CPU
+            *(['--gpus', 'all'] if _b(ctx, 'vision_gpu') else []),
             '-e', f'ROS_DOMAIN_ID={dom}', '-e', 'RMW_IMPLEMENTATION=rmw_cyclonedds_cpp', '-e', 'PYTHONUNBUFFERED=1',
             *cyclone_args(),
             '-v', f"{c['vision_dir']}:/yolo_train:ro", c['vision_image'], 'bash', '-c',
@@ -70,7 +72,7 @@ def setup(ctx):
             'python3 ros_debug/tableware_seg_depth_rim_v3.py --mode infer --ros-args '
             '-p model:=$PWD/runs/merged_v2/weights/best.pt '
             '-p rgb_topic:=/camera/color/image_raw -p depth_topic:=/camera/aligned_depth_to_color/image_raw '
-            '-p camera_info_topic:=/camera/color/camera_info -p device:=cpu -p conf:=0.25 -p imgsz:=640 '
+            '-p camera_info_topic:=/camera/color/camera_info -p device:=' + ('cuda:0' if _b(ctx, 'vision_gpu') else 'cpu') + ' -p conf:=0.25 -p imgsz:=640 '
             '-p max_fps:=5.0 -p tracker_backend:=none -p stationary_mode:=require_topic '
             # 12-01: 기울여 본 상자·눕힌 물통은 마스크 안 깊이 차가 커서 확정이 안 됨 → 깊이 퍼짐 허용 8 → 15 cm
             '-p temporal_max_depth_spread_m:=0.15 -p temporal_max_xyz_spread_m:=0.035 '
@@ -109,7 +111,7 @@ def setup(ctx):
 def generate_launch_description():
     cfg = os.path.join(get_package_share_directory('assist_arm'), 'config', 'assist_arm.yaml')
     sp = os.path.join(get_package_share_directory('assist_special'), 'config', 'special_skills.yaml')
-    args = {'params_file': cfg, 'special_config': sp, 'dry_run': 'false', 'realsense': 'true', 'vision': 'true',
+    args = {'params_file': cfg, 'special_config': sp, 'dry_run': 'false', 'realsense': 'true', 'vision': 'true', 'vision_gpu': 'true',
             'world': 'true', 'wipe_gesture_mirror': 'true', 'scan_on_start': '',
             'vision_dir': os.path.expanduser('~/data/vision_ultra/Real_Ultra_Choijong'), 'vision_image': 'yolo-detection-snap:1130',
             # 음성(보조). use_voice:=true 일 때만 쓰임. voice_mic:=false 면 마이크 없이 /voice/text_in 시험만
