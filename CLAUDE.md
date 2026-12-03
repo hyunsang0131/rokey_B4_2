@@ -83,6 +83,20 @@ ros2 topic echo /assist/request ; ros2 topic echo /voice/gate_log
 - `cleanenv.sh` 의 도메인은 177 이다. 로봇 쪽(`~/.bashrc`, 80)과 통신하지 않으므로 시험 중에 로봇이 움직이지 않는다. 실물은 HANDOFF 의 `run_real.sh` 를 쓴다.
 - **로봇을 움직이는 명령**(`run_real.sh`, 실물 launch, 실행기가 떠 있는 상태에서 `/assist/request`·`/voice/text_in` 발행)은 사람에게 먼저 물어볼 것. HANDOFF 규칙: 실행 중에는 로그만 읽는다.
 
+### 이 노트북(통합 노트북)에서 실물 실행 — 12-03 준비
+HANDOFF 의 `~/data/integ_1130/...` 경로를 그대로 쓰도록 맞춰 둠.
+- `~/data/integ_1130/repo` → `~/cobot2_integrate_ws` 심볼릭 링크, `run_real.sh`·`preflight.sh`·`resume.sh`·`gripper.sh` 등 → `repo/scripts/*` 링크, `logs/`
+- 비전: `~/data/vision_ultra/Real_Ultra_Choijong` = origin/Final_model 의 Real_Ultra_Choijong + `runs/merged_v2/weights/best.pt`(md5 0e4026f3…, git 에 없음)
+- 비전 이미지 `yolo-detection-snap:1130` = 이 노트북 `yolo-detection` 컨테이너를 docker commit (ultralytics 8.4.218, torch 2.11)
+- bringup(roboton)은 `~/cobot2_ws` 의 m0609_rg2_bringup (`s; roboton`). dsr_msgs2 는 통합 ws 와 같음(확인)
+- 마이크(use_voice + voice_mic)는 `src/cobot2/voice_processing/resource/.env` 에 `OPENAI_API_KEY` 가 있어야 함 (gitignore, 지금 없음)
+```bash
+# 터미널 1: s; roboton        터미널 2:
+~/data/integ_1130/run_real.sh dry                                   # 로봇 안 움직임
+~/data/integ_1130/run_real.sh dry use_voice:=true voice_mic:=false  # + 음성(텍스트 시험)
+~/data/integ_1130/run_real.sh                                       # 실제 동작
+```
+
 ### use_voice:=false 가 통합 전과 같은지 확인하는 법
 1. launch 펼치기 비교(실행 안 함): OpaqueFunction 결과(노드·파라미터·env·docker cmd)를 ho_final 과 비교한다. 12-03 결과는 dry_run true/false 모두 **동일**하고, use_voice:=true 는 Include 1개만 추가된다.
 2. 실행 그래프 비교: 도메인 177 에서 `ros2 run assist_arm intent_node --ros-args --params-file …/assist_arm.yaml` 을 통합 전후로 띄우고 `ros2 node list`, `ros2 topic list -t`, `ros2 node info` 를 diff 한다. 12-03 결과는 노드 5·토픽 26 동일, gesture 노드 pub/sub 동일.
