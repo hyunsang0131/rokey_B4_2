@@ -395,7 +395,9 @@ class Executor:
         if planned:                                     # 12-02: 비켜 놓아 만든 자리부터 쓴다
             want = min(planned, key=lambda v: abs(v - want))
             self.shelf_planned_spots.remove(want)
+        holders = ((tm.layout.get('storage') or {}).get('holders') or {})
         x = free_utensil_x(zone, edge, length, want, self.shelf_segments, gap_mm=gap,
+                           slot_xs=sorted({float(c['pos'][0]) for c in holders.values()}),
                            min_gap_mm=float(shape.get('free_gap_min_mm', 36.0)),
                            reserve=self._table_utensils_left(exclude=a.det))
         if x is None:

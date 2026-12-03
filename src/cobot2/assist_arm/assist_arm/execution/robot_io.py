@@ -1663,6 +1663,10 @@ class RobotIO:
         t_meas, t_plan = m.get('t_meas'), plan.get('t')
         if not cfg.get('enabled', True) or t_meas is None or t_plan is None:
             return
+        # 12-03 실물: 평평한 포크도 머리 끝(가는 갈래)이 마스크에서 깎여 3~10 mm 짧게 재져, 보정하니 포크 머리가 +y 로
+        # 나가 숟가락과 줄이 어긋남. 평평한 수저는 계획값이 정확 → 손목을 숙여 잡은(그릇 안에 기운) 수저만 보정
+        if float(plan.get('tilt', 0.0) or 0.0) < float(cfg.get('min_tilt_deg', 5.0)):
+            return
         diff = float(t_meas) - float(t_plan)
         if abs(diff) > float(cfg.get('max_mm', 25.0)):
             self.get_logger().info(f"쥔 {item} 잡은 거리: 잰 값 {t_meas:.0f} mm 가 계획 {t_plan:.0f} mm 와 {diff:+.0f} mm "

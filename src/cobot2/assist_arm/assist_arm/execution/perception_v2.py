@@ -298,7 +298,7 @@ def pack_count(zone, head_edge_y, length, segments, gap_mm=36.0, step_mm=2.5):
 
 
 def free_utensil_x(zone, head_edge_y, length, want_x, segments, gap_mm=48.0, step_mm=2.5, min_gap_mm=None,
-                   reserve=0):
+                   reserve=0, slot_xs=None):
     """수저 구역에서 새 수저(머리 끝 = head_edge_y, 손잡이 −y)를 놓을 x. 다른 수저 중심선과 gap_mm 이상 떨어진 x 중
     want_x(정해진 칸 x)에 가장 가까운 것, 없으면 min_gap_mm(12-02: 36) 이상인 곳. reserve: 이 뒤에 더 놓을 수저 수 —
     여기 놓고 나서도 그만큼 더 들어갈 자리가 남는 x 만 고른다. 없으면 None.
@@ -306,12 +306,33 @@ def free_utensil_x(zone, head_edge_y, length, want_x, segments, gap_mm=48.0, ste
     (x0, x1), _ = zone
     gaps = [gap_mm] + ([min_gap_mm] if min_gap_mm is not None and min_gap_mm < gap_mm else [])
     floor = min(gaps)
+    def ok_reserve(x):
+        return reserve <= 0 or pack_count(zone, head_edge_y, length,
+                                          list(segments) + [_new_seg(x, head_edge_y, length)], floor, step_mm) >= reserve
     for gap in gaps:
-        xs = [float(x) for x in np.arange(x0 + floor / 2.0, x1 - floor / 2.0 + 1e-6, step_mm)
-              if _fits(x, head_edge_y, length, segments, gap)]
-        for x in sorted(xs, key=lambda v: abs(v - want_x)):
-            if reserve <= 0 or pack_count(zone, head_edge_y, length,
-                                          list(segments) + [_new_seg(x, head_edge_y, length)], floor, step_mm) >= reserve:
+        grid = [float(x) for x in np.arange(x0 + floor / 2.0, x1 - floor / 2.0 + 1e-6, step_mm)]
+        xs = [x for x in grid if _fits(x, head_edge_y, length, segments, gap)]
+        if slot_xs is None:
+            for x in sorted(xs, key=lambda v: abs(v - want_x)):
+                if ok_reserve(x):
+                    return x
+            continue
+        # 12-03 실물: U2(140) 자리가 차서 옆 포크에서 36 mm 떨어진 첫 자리 x 328 을 골라 끝 칸(U6 340)보다 −x 로 치우쳐
+        # 옆 포크에 붙음. 원래 칸에 들어가면 그대로, 아니면 칸 위치(U1~U6 x) → 빈 구간 가운데 순으로 원래 칸에 가까운 것
+        if _fits(float(want_x), head_edge_y, length, segments, gap) and ok_reserve(float(want_x)):
+            return float(want_x)
+        cands = [float(v) for v in slot_xs if x0 <= float(v) <= x1 and _fits(float(v), head_edge_y, length, segments, gap)]
+        runs, cur = [], []
+        for x in xs:                                    # 들어가는 격자 점의 연속 구간 → 가운데
+            if cur and x - cur[-1] > step_mm * 1.5:
+                runs.append(cur)
+                cur = []
+            cur.append(x)
+        if cur:
+            runs.append(cur)
+        mids = [0.5 * (r[0] + r[-1]) for r in runs]
+        for x in sorted(cands, key=lambda v: abs(v - want_x)) + sorted(mids, key=lambda v: abs(v - want_x)):
+            if ok_reserve(x):
                 return x
     return None
 

@@ -42,7 +42,7 @@ nudge:                               # 3g 밀기 (RL 후보·실행기). 실물 
   force_limit_n: 15.0
 set_clear_obstacles: true            # 3g: 세팅 자리 칸을 막은 물체를 먼저 치움 (3g A 정책 배포, 학습 조건과 같게)      # 이동 전 제자리 상승 기준: 손끝이 지지면 위 이 높이 미만일 때만 이 높이까지 올림 (그릇 58, 놓은 뒤 접근점 ≥ 126)
 utensil_3d:                          # 기울어진 수저 집기·수평으로 놓기 (execution/utensil_grasp.py, 11-30). 실물 미확인
-  held_axial: {enabled: true, min_mm: 2.0, max_mm: 25.0}   # 12-03 집은 뒤 손목 카메라로 머리(또는 손잡이) 끝까지 잰 '머리에서 잡은 거리'로 놓을 위치 보정 (기운 수저를 집으면 계획값과 달라 축 방향으로 밀림)
+  held_axial: {enabled: true, min_mm: 2.0, max_mm: 25.0, min_tilt_deg: 5.0}   # 12-03 집은 뒤 손목 카메라로 머리(또는 손잡이) 끝까지 잰 '머리에서 잡은 거리'로 놓을 위치 보정 (기운 수저를 집으면 계획값과 달라 축 방향으로 밀림). 손목을 min_tilt_deg 이상 숙여 잡았을 때만 (평평한 포크는 머리 갈래가 짧게 재짐)
   tip_below_top_mm: 2.0              #   (11-30 부터 안 씀: 손끝은 손잡이 아랫면 기준, handle_thick_mm)
   tilt_start_deg: 25.0               #   손잡이 기울기가 이보다 크면
   tilt_max_deg: 25.0                 #   그리퍼를 닫히는 축 중심으로 최대 이만큼 숙임

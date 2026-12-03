@@ -1537,10 +1537,13 @@ def test_soup_bowl_hold_tilt_is_7_deg_12_03():
 
 def test_measured_grip_distance_updates_place_plan_12_03():
     io = _grip_io(True)
-    plan = {'t': 71.0}
+    plan = {'t': 71.0, 'tilt': 25.0}                                  # 그릇 안 기운 수저 (손목 25° 숙임)
     RobotIO._apply_axial_grip(io, 'spoon', plan, {'t_meas': 64.0, 'side': 'head'})
     assert plan['t'] == 64.0 and plan['t_plan'] == 71.0
-    plan = {'t': 71.0}
+    flat = {'t': 76.0, 'tilt': 0.0}                                   # 12-03: 평평한 포크는 보정 안 함 (머리 갈래 짧게 재짐)
+    RobotIO._apply_axial_grip(io, 'fork', flat, {'t_meas': 67.0, 'side': 'head'})
+    assert flat['t'] == 76.0
+    plan = {'t': 71.0, 'tilt': 25.0}
     RobotIO._apply_axial_grip(io, 'spoon', plan, {'t_meas': 110.0, 'side': 'head'})   # 25 mm 넘게 다름 → 안 씀
     assert plan['t'] == 71.0
     RobotIO._apply_axial_grip(io, 'spoon', plan, {'t_meas': 72.0, 'side': 'head'})    # 2 mm 안 → 그대로
@@ -1553,3 +1556,17 @@ def test_shelf_place_uses_measured_grip_distance_12_03():
     held = {'handle_in_tool': [0.0, -1.0, 0.0], 't': 64.0, 'length': 137.0}
     plan = ug.plan_place(held, [190.0, -563.0], lambda xy: -10.8, CURRENT, head_edge_y=-490.0)
     assert plan['tip'][1] == pytest.approx(-490.0 - 64.0)
+
+
+
+def test_free_spot_prefers_slot_position_over_squeezing_next_to_fork_12_03():
+    """12-03 실물: U2(140) 자리가 차서 옆 포크(292)에서 36 mm 떨어진 첫 자리 x 328 을 골라 끝 칸(U6 340)보다 −x 로
+    치우쳐 붙음. 원래 칸에 못 넣으면 칸 위치(U1~U6 x)를 먼저 고른다."""
+    from assist_arm.execution.perception_v2 import _new_seg, free_utensil_x
+    zone = ((72.5, 357.5), (0.0, 0.0))
+    segs = [_new_seg(x, -490.0, 142.0) for x in (90.0, 140.0, 190.0, 240.0, 292.0)]
+    slots = [90.0, 140.0, 190.0, 240.0, 290.0, 340.0]
+    assert free_utensil_x(zone, -490.0, 142.0, 140.0, segs, 48.0, min_gap_mm=36.0) == pytest.approx(328.0, abs=1.5)
+    assert free_utensil_x(zone, -490.0, 142.0, 140.0, segs, 48.0, min_gap_mm=36.0, slot_xs=slots) == 340.0
+    segs2 = [_new_seg(x, -490.0, 142.0) for x in (90.0, 190.0)]       # 칸 자리가 비었으면 원래 칸 그대로
+    assert free_utensil_x(zone, -490.0, 142.0, 140.0, segs2, 48.0, min_gap_mm=36.0, slot_xs=slots) == 140.0
