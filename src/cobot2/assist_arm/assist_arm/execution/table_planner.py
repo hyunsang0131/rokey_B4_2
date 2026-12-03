@@ -62,8 +62,10 @@ def seat_frame(seat_xy):
     return s, u, np.array([-u[1], u[0]])
 
 
-def seat_slots(layout, seat_xy):
+def seat_slots(layout, seat_xy, fixed_slots=None):
     """자리 템플릿 → [(종류, [x, y])]  (table_layout.seat_layout 의 from: rack 항목)"""
+    if fixed_slots is not None:
+        return list(fixed_slots.items())
     s, u, v = seat_frame(seat_xy)
     out = []
     for it in layout.get('seat_layout', []):
@@ -111,7 +113,7 @@ class TablePlanner:
             return cls
         p, best, best_d = _xy(det), UNKNOWN_BOWL, self.radius
         for k in seats or {}:
-            for item, xy in seat_slots(self.layout, seats[k]['xy']):
+            for item, xy in seat_slots(self.layout, seats[k]['xy'], seats[k].get('slots')):
                 if item in BOWL_TYPES:
                     d = float(np.linalg.norm(np.array(xy) - p))
                     if d <= best_d:
@@ -220,13 +222,20 @@ class TablePlanner:
         return PlanResult(ACT, self._choose(cands, {'mode': 'clear', 'dets': dets, 'storage': storage}))
 
     def _next_set(self, storage, seats, history):
+        numbered = any('slots' in seat for seat in seats.values())
         # 먼 자리부터 놓는다 (놓인 그릇 위로 팔이 지나가지 않게, docs 7장)
-        order = sorted(seats, key=lambda k: -float(np.linalg.norm(np.array(seats[k]['xy'][:2], float))))
+        order = sorted(seats) if numbered else sorted(
+            seats, key=lambda k: -float(np.linalg.norm(np.array(seats[k]['xy'][:2], float)))
+        )
         ok = self.storable()
-        need = [(k, item, xy) for k in order for item, xy in seat_slots(self.layout, seats[k]['xy'])
-                if item in ok and (k, item) not in history.placed]
+        need = [(k, item, xy) for k in order
+                for item, xy in seat_slots(self.layout, seats[k]['xy'], seats[k].get('slots'))
+                if (numbered or item in ok) and (k, item) not in history.placed]
         if not need:
             return PlanResult(DONE)
+        if numbered:
+            first_seat = need[0][0]
+            need = [slot for slot in need if slot[0] == first_seat]
         cands, why = [], []
         for k, item, xy in need:
             src = next(((n, c) for kind in ('stacks', 'holders') for n, c in self._places(kind).items()
@@ -242,6 +251,6 @@ class TablePlanner:
                                 dst_xy=list(xy), dst_site='table'))
         if not cands:
             return PlanResult(BLOCKED, reason=';'.join(why))
-        if self.policy is None:          # 규칙: 먼 자리 순서를 지킨다 (need 순서의 첫 가능한 것)
+        if numbered or self.policy is None:
             return PlanResult(ACT, cands[0])
         return PlanResult(ACT, self._choose(cands, {'mode': 'set_table', 'storage': storage}))

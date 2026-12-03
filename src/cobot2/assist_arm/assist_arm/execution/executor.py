@@ -31,13 +31,16 @@ def load_seats(tm, done=None):
     path = os.path.expanduser(tm.g('seats_file'))
     try:
         with open(path) as f:
-            pts = (yaml.safe_load(f) or {}).get('seats', [])
+            data = yaml.safe_load(f) or {}
     except OSError:
-        pts = []
+        data = {}
+    numbered = tm.layout.get('numbered_seating', {}).get('seats', {}) if data.get('numbered') else {}
     out = {}
-    for i, xy in enumerate(pts, start=1):
+    for i, xy in enumerate(data.get('seats', []), start=1):
         state = SEAT_DONE if done is None or i in done else EATING
         out[i] = {'xy': [float(v) for v in xy[:2]], 'state': state}
+        if i in numbered:
+            out[i]['slots'] = numbered[i]['slots']
     return out
 
 

@@ -12,7 +12,7 @@ import yaml
 from std_msgs.msg import Empty, String
 from std_srvs.srv import Trigger
 
-from assist_arm.execution.executor import load_seats, run_plan
+from assist_arm.execution.executor import DONE, load_seats, run_plan
 from assist_arm.execution.robot_io import TaskFailed
 
 
@@ -148,13 +148,37 @@ def seat_frame(seat_xy):
 def seat_setting(tm, args):
     seats = args.get('seats', [])
     if not seats:
-        raise TaskFailed('자리 좌표 없음')
-    path = os.path.expanduser(tm.g('seats_file'))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w') as f:
-        yaml.safe_dump({'seats': [list(map(float, s)) for s in seats],
-                        'saved': time.strftime('%Y-%m-%d %H:%M:%S')}, f)
-    tm.get_logger().info(f'자리 {len(seats)}곳 저장: {path}')
+        count = args.get('people_count')
+        ids = args.get('target_seats')
+        if ids is None and type(count) is int and 1 <= count <= 3:
+            ids = list(range(1, count + 1))
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
+                or any(type(i) is not int for i in ids)
+                or ids != list(range(1, len(ids) + 1))
+                or (count is not None and (type(count) is not int or count != len(ids)))):
+            raise TaskFailed('상차림 자리 번호는 1번부터 인원수만큼 지정해 주세요')
+        layout = tm.layout.get('numbered_seating', {})
+        if not tm.g('dry_run') and layout.get('calibrated') is not True:
+            raise TaskFailed('번호별 상차림 좌표를 먼저 보정해 주세요')
+        if not tm.g('use_planner'):
+            raise TaskFailed('번호별 상차림에는 테이블 플래너가 필요해요')
+        numbered = {}
+        for i in ids:
+            seat = layout.get('seats', {}).get(i, {})
+            center, slots = seat.get('center'), seat.get('slots', {})
+            if not isinstance(slots, dict) or not {'rice_bowl', 'soup_bowl'} <= slots.keys() or any(
+                not isinstance(xy, list) or len(xy) != 2
+                or any(type(v) not in (int, float) or not np.isfinite(v) for v in xy)
+                or not tm.planner.reachable(xy)
+                for xy in [center, *slots.values()]
+            ):
+                raise TaskFailed(f'{i}번 상차림 좌표를 확인해 주세요')
+            numbered[i] = {'xy': center, 'slots': slots, 'state': 'EMPTY'}
+        save_seats(tm, [seat['xy'] for seat in numbered.values()], numbered=True)
+        if run_plan(tm, 'set_table', seats=numbered) != DONE:
+            raise TaskFailed('번호별 상차림을 완료하지 못했어요')
+        return
+    save_seats(tm, seats)
     tm.say(f'{len(seats)}명 자리 세팅할게요')
     if tm.g('use_planner'):                          # v2.2: 보관 자리(DB 재고)에서 먼 자리부터, 음식 그릇은 아래 예전 방식
         run_plan(tm, 'set_table', seats={i + 1: {'xy': [float(v) for v in s[:2]], 'state': 'EMPTY'}
@@ -187,6 +211,18 @@ def seat_setting(tm, args):
                     if f.get('source') == 'detect' else np.array(f['pos'][:3], float)
                 tm.pick(f.get('class', 'bowl'), src)
                 tm.place(f.get('class', 'bowl'), xy)
+
+
+def save_seats(tm, seats, numbered=False):
+    path = os.path.expanduser(tm.g('seats_file'))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    data = {'seats': [list(map(float, s)) for s in seats],
+            'saved': time.strftime('%Y-%m-%d %H:%M:%S')}
+    if numbered:
+        data['numbered'] = True
+    with open(path, 'w') as f:
+        yaml.safe_dump(data, f)
+    tm.get_logger().info(f'자리 {len(seats)}곳 저장: {path}')
 
 
 # ---------------------------------------------------------------------- 7. 음악 추천 + 율동

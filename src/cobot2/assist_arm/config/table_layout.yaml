@@ -39,6 +39,20 @@ seat_layout:                         # 콕 짚은 자리 기준 오프셋 [u, v]
   - {item: plate,      offset: [80.0, 70.0],   from: rack}
   - {item: side_dish,  offset: [200.0, 0.0],   from: food, food: kimchi}
 
+# 사진의 식탁 좌표를 mm로 환산한 초깃값. 실측값 입력 후 calibrated를 true로 설정.
+numbered_seating:
+  calibrated: false
+  seats:
+    1:
+      center: [400.0, -265.0]
+      slots: {rice_bowl: [310.0, -195.0], soup_bowl: [445.0, -195.0], spoon: [533.0, -240.0], fork: [572.0, -240.0]}
+    2:
+      center: [400.0, 265.0]
+      slots: {rice_bowl: [490.0, 195.0], soup_bowl: [355.0, 195.0], spoon: [267.0, 245.0], fork: [228.0, 245.0]}
+    3:
+      center: [650.0, 0.0]
+      slots: {rice_bowl: [580.0, -90.0], soup_bowl: [580.0, 45.0], spoon: [630.0, 134.0], fork: [630.0, 172.0]}
+
 foods:                               # 음식 그릇 ("<음식> 줘", 자리 세팅). source: fixed(pos) | detect(detect_class)
   kimchi:   {keywords: [김치], class: side_dish, source: fixed, pos: [450.0, 350.0, 0.0]}
   rice:     {keywords: [밥, 공기밥], class: rice_bowl, source: fixed, pos: [450.0, 300.0, 0.0]}

@@ -72,7 +72,6 @@ class RequestRouter(Node):
         p('cooldown_sec', 3.0)
         p('use_db', True)                    # 음성/텍스트 요청을 DB voice_utterances 에 기록 (의도 학습 데이터)
         p('person', 'default')
-        p('voice_legacy_routing', False)     # False 면 voice_dev 가 /assist/request 를 직접 발행하고 기존 음성 오분류를 막음
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         share = get_package_share_directory('assist_arm')
         layout = self._load(g('table_layout_file') or os.path.join(share, 'config', 'table_layout.yaml'))
@@ -82,6 +81,7 @@ class RequestRouter(Node):
         self.pending_poke = None     # (t, [x,y,z])
         self.water_voice_t = self.cup_gesture_t = -1e9
         self.seat_mode = None        # {'n': N, 'seats': [], 't': start}
+        self.meal_count_deadline = 0.0
         self.last = {}
         self.db = DataDB() if g('use_db') else None
         self.offer_active = False     # decision_node 가 제안 중이면 엄지척/손등 밀기는 '대답'으로 쓰임
@@ -184,16 +184,28 @@ class RequestRouter(Node):
             self._cur_text = None
 
     def _on_text(self, text, source):
-        if source == 'voice' and not self.get_parameter('voice_legacy_routing').value:
-            return
         t = norm(text)
         now = time.monotonic()
         has = lambda k: any(w in t for w in W[k])  # noqa: E731
         if has('cancel'):
             self.pending_poke = self.seat_mode = None
+            self.meal_count_deadline = 0.0
             self.emit('cancel', {}, source, text)
             return
         n = self._seat_count(t)
+        meal = '식사준비' in t
+        if meal or (now < self.meal_count_deadline and n):
+            self.pending_poke = self.seat_mode = None
+            if not n:
+                self.meal_count_deadline = now + self.get_parameter('seat_poke_timeout_sec').value
+                self.say('몇 명 준비할까요?')
+            elif 1 <= n <= 3:
+                self.meal_count_deadline = 0.0
+                self.emit('seat_setting', {'people_count': n, 'target_seats': list(range(1, n + 1))},
+                          source, text)
+            else:
+                self.say('한 명부터 세 명까지 말씀해 주세요')
+            return
         if n:
             self.seat_mode = {'n': n, 'seats': [], 't': now}
             self.say(f'{n}명 자리를 차례로 콕 짚어 주세요')
