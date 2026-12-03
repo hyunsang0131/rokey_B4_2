@@ -1067,7 +1067,7 @@ class RobotIO:
         for m in missed:
             if any(self._same_object(m, d) for d in found):
                 continue
-            d = {**m, 'uncertain': True, 'unresolved': True, 'view': view, 'view_dist': 1e9}
+            d = {'fill': -1.0, **m, 'uncertain': True, 'unresolved': True, 'view': view, 'view_dist': 1e9}   # 잘린 검출엔 fill 없음
             self.get_logger().warn(f"잘렸던 {m['cls']} ({m['xyz'][0]:.0f}, {m['xyz'][1]:.0f}) 를 끝내 다시 못 봄 "
                                    f"→ 확인 못 한 물체로 남김 (집지 않음)")
             out.append(d)

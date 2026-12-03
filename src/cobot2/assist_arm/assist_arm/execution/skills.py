@@ -341,7 +341,9 @@ def scan_scene(tm, args):
     groups = tm.layout.get('classes', {})
     classes = dish_classes(tm) + groups.get('cups', ['cup']) + groups.get('utensils', ['spoon', 'fork', 'chopsticks'])
     getattr(tm, 'observe_detect', tm.observe_table)()
-    dets = tm.detect_all(classes)
+    # 12-03 실물: 끝내 다시 못 본 잘린 물체(fill 없음, 위치 치우침)까지 넣다가 KeyError 로 rl_table_test 가 죽음
+    # → 스냅샷·장면에는 확인된 물체만
+    dets = [d for d in tm.detect_all(classes) if not d.get('unresolved')]
     spill = {'detected': False}
     try:
         res = tm.call(tm.spill_scan_cli, Trigger.Request(), timeout=10.0)
@@ -354,12 +356,12 @@ def scan_scene(tm, args):
     th = float(tm.g('empty_fill_threshold'))
     scene = {'stamp': time.time(),
              'objects': [{'cls': d['cls'], 'xy': [round(float(v), 1) for v in d['xyz'][:2]],
-                          'fill': round(float(d['fill']), 2)} for d in dets],
+                          'fill': round(float(d.get('fill', -1.0)), 2)} for d in dets],
              'spill': spill}
     snapshot = {'stamp': scene['stamp'], 'frame': 'base', 'unit': 'mm', 'observe_pose': tm.posx(),
                 'objects': [{'cls': d['cls'], 'xyz': [round(float(v), 1) for v in d['xyz'][:3]],
-                             'score': round(float(d.get('score', 0)), 2), 'fill': round(float(d['fill']), 2),
-                             'empty': bool(0 <= d['fill'] < th)} for d in dets],
+                             'score': round(float(d.get('score', 0)), 2), 'fill': round(float(d.get('fill', -1.0)), 2),
+                             'empty': bool(0 <= d.get('fill', -1.0) < th)} for d in dets],
                 'spill': spill}
     tm.snapshot = snapshot
     tm.scene_pub.publish(String(data=json.dumps(scene, ensure_ascii=False)))

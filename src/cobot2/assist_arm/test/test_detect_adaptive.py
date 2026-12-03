@@ -274,3 +274,22 @@ def test_outer_bowl_with_rice_inside_is_not_marked_stacked_12_02():
     out = io._detect_here(['soup_bowl', 'rice_bowl'], edges=True)
     st = {d['cls']: d['stacked'] for d in out}
     assert st == {'soup_bowl': False, 'rice_bowl': True}
+
+
+def test_scan_scene_skips_unresolved_cut_object_12_03():
+    """12-03 실물: 끝내 다시 못 본 잘린 포크(fill 없음)를 스냅샷에 넣다가 KeyError 로 rl_table_test 가 죽음."""
+    import json
+    from types import SimpleNamespace
+    from assist_arm.execution.skills import scan_scene
+    pubs = {}
+    tm = SimpleNamespace(
+        layout=LAYOUT, wp={}, dr=object(), observe_table=lambda: None,
+        detect_all=lambda classes: [{'cls': 'rice_bowl', 'xyz': np.array([500.0, 0.0, 10.0]), 'score': 0.9, 'fill': 0.0},
+                                    {'cls': 'fork', 'xyz': np.array([105.0, 161.0, 0.0]), 'score': 0.5, 'edge': 4,
+                                     'uncertain': True, 'unresolved': True}],
+        call=lambda *a, **k: None, spill_scan_cli=None, g=lambda k: 0.1, posx=lambda: [0.0] * 6,
+        scene_pub=SimpleNamespace(publish=lambda m: pubs.__setitem__('scene', m.data)),
+        snapshot_pub=SimpleNamespace(publish=lambda m: pubs.__setitem__('snap', m.data)),
+        get_logger=lambda: _Log())
+    scan_scene(tm, {})
+    assert [o['cls'] for o in json.loads(pubs['snap'])['objects']] == ['rice_bowl']
