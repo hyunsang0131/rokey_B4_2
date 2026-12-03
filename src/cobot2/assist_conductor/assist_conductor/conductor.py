@@ -60,6 +60,10 @@ class Conductor(Node):
         p('vision_container', 'vision-final')
         p('resume_after_rl', True)
         p('rl_timeout_sec', 900.0)
+        # 치우기 연습 모드 (12-03): 식탁에 그릇을 손으로 차려 두고 clear_all 만 되풀이. 정리가 끝나도 DONE 이 아니라
+        #   MEAL 로 돌아가 바로 또 치울 수 있음. practice_seats 를 RL 에 넘겨 '세팅한 자리' 로 저장(세팅 없이 정리)
+        p('clear_practice', False)
+        p('practice_seats', [1, 2])
         g = lambda k: self.get_parameter(k).value  # noqa: E731
         self.g = g
         self.phase = g('start_phase')
@@ -87,6 +91,9 @@ class Conductor(Node):
         if g('own_camera'):
             threading.Thread(target=self._start_camera, args=(g('gesture_color_profile'), g('gesture_depth_profile')),
                              daemon=True).start()
+        if g('clear_practice'):
+            self.phase = R.MEAL
+            self.get_logger().info(f'치우기 연습 모드: 자리 {list(g("practice_seats"))}, 정리만 되풀이 (V / "다 치워줘" / clear_now.sh)')
         self.get_logger().info(f'지휘자 시작: 단계 {self.phase}')
 
     # ------------------------------------------------------------------ 상태
@@ -158,6 +165,8 @@ class Conductor(Node):
                 self.rl_busy = False
                 return
             args = {'target_seats': nums, 'people_count': len(nums)}
+        if task == 'clear_all' and self.g('clear_practice') and not args.get('target_seats'):
+            args['target_seats'] = [int(n) for n in self.g('practice_seats')]
         prev = self.phase
         if task == 'seat_setting':
             self.set_phase(R.SETUP)
@@ -182,6 +191,9 @@ class Conductor(Node):
             elif state == 'failed':
                 self.say('잘 안 됐어요')
             nxt = R.after_rl(task, state) if not (task == 'move_dish' and prev != R.MEAL) else prev
+            if self.g('clear_practice') and nxt == R.DONE:
+                nxt = R.MEAL
+                self.say('다 치웠어요. 다시 차려 두고 V 하면 또 치울게요')
             self.set_phase(nxt)
         finally:
             self.camera('gesture')
