@@ -654,7 +654,9 @@ class Executor:
                                       use_policy=not (self.mode == 'clear' and target_xy is not None),
                                       allow_contained=getattr(tm, 'contained_grasp_allowed', False) or utensil_lines,
                                       clear_context=clear_context)
-            if dets is not None and self.mode == 'clear':
+            # 12-03 실물(통합): 카메라 영상이 끊겨 빈 검출([])이 두 번 → 첫 번째는 'vanished' 로 다시 보기였는데 빈 결과를
+            #   prev_dets 로 덮어써서 두 번째는 '식탁이 비었음' → '다 치웠어요'(그릇은 그대로). 다시 보기(PERCEPTION_FAIL)일 땐 덮지 않음
+            if dets is not None and self.mode == 'clear' and res.status != PERCEPTION_FAIL:
                 self.history.prev_dets = [dict(d) for d in dets]
             if res.status == ACT:
                 recheck = 0
@@ -676,6 +678,10 @@ class Executor:
                 continue
             if res.status == PERCEPTION_FAIL and recheck < 2:
                 recheck += 1
+                if hasattr(tm, 'get_logger'):
+                    tm.get_logger().info(f'다시 보기 ({recheck}/2): {res.reason}')
+                if not dets:
+                    time.sleep(1.0)                    # 영상이 끊겼으면(빈 검출) 잠깐 기다렸다가
                 tm.at_observe = False                 # 다시 관찰 (6.7)
                 continue
             if res.status == BLOCKED and self.shelf_blocked and 'out_of_stock' in res.reason:
