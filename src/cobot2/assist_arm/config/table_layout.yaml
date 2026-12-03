@@ -4,6 +4,7 @@ tcp_name: GripperDA_v1               # 펜던트 공용 TCP, 플랜지 +Z 174 mm
 tip_below_tcp_mm: 72.0               # 닫힌 실측 손끝 246 mm - TCP 174 mm, 수직 하향
 min_tip_clearance_mm: 2.0
 transit_tip_clearance_mm: 100.0
+held_dish_tilt: {enabled: true, min_deg: 1.5, max_deg: 30.0, max_rms_mm: 3.0}   # 12-03 그릇·접시를 들어 올린 뒤 손목 카메라로 테두리 면을 재서 손 안 기울기만큼 놓을 때 손목을 돌림 (벽이 벌어져 수직 손가락에 맞춰 기움). 못 재면 hold_sag 처짐 보정
 grip_check: {enabled: true}           # 12-02 집은 뒤 RG2 '잡힘 감지' 비트로 빈손 확인 (빈손이면 놓지 않고 실패). 가상·서비스 그리퍼는 건너뜀
 nested_push:                         # 국그릇 안 밥그릇: 밥그릇 안에서 닫은 손가락으로 먼 쪽으로 밀어 잡을 틈 만들기 (11-30, execution/dish_nudge.py)
   need_mm: 18.0                      #   잡는 점(로봇 쪽 테두리 바깥)~바깥 그릇 안벽 최소 틈: 벌림 여유 8 + 손가락 두께 10

@@ -191,6 +191,7 @@ class AssistDetectionNode(ObjectDetectionNode):
         self.declare_parameter('edge_margin_px', 10)   # 12-01: 3 → 10. 위 끝에 잘린 국그릇 상자 y1 이 4~5 px 라 잘림으로 안 잡혀 다시 보러 안 감
         self.declare_parameter('axis_frames', 8)
         self.declare_parameter('held_max_depth_mm', 320.0)   # 쥔 수저: 손목 카메라에서 이 거리 안
+        self.declare_parameter('held_rim_max_depth_mm', 420.0)   # 12-03 쥔 그릇·접시 테두리: 손목 카메라에서 이 거리 안
         self.declare_parameter('stable_duration_sec', 2.0)   # 12-01: 안정화에 모을 시간 (10 fps → 20장, 다수결)
         self.declare_parameter('stabilize', True)     # 12-01: all:/alle: 를 은상 시간 안정화(stabilize.py)로
         self.declare_parameter('dup_iou', 0.8)        # 같은 물체를 다른 그릇 종류로 두 번 본 검출 합치기 (상자 겹침)      # 수저 손잡이 방향을 평균할 최근 영상 수   # 상자가 화면 가장자리에서 이 안이면 잘린 것으로 보고 제외
@@ -312,6 +313,32 @@ class AssistDetectionNode(ObjectDetectionNode):
                                + ('' if pts is None else f' (깊이 중앙 {np.median(pts[:, 2]):.0f} mm)'))
         return [] if pts is None else pts.reshape(-1).tolist()
 
+    def held_rim(self, names, max_pts=600):
+        """heldrim:rice_bowl → 쥔 식기 테두리 띠 3D 점 [x, y, z, ...] (카메라 좌표 mm). 없으면 빈 목록 (12-03)."""
+        from assist_yolo import stabilize as stb
+        from assist_yolo import utensil_line as ul
+        ids = [self._cls(n) for n in names]
+        frames = fresh_frames(self.img_node, duration=0.5)
+        if not frames:
+            self.get_logger().warn('heldrim: 새 영상 없음')
+            return []
+        last = self.model.model(frames[-1:], verbose=False)[0]
+        if last.masks is None:
+            self.get_logger().info(f'heldrim: {names} → 마스크 없음')
+            return []
+        depth = self._wait_for_valid_data(self.img_node.get_depth_frame, 'depth frame').astype(float)
+        masks = [m for m, label in zip(_masks_full(last, frames[-1].shape), last.boxes.cls.tolist()) if int(label) in ids]
+        got = stb.held_rim_band(masks, depth, near_max=float(self.get_parameter('held_rim_max_depth_mm').value))
+        if got is None:
+            self.get_logger().info(f'heldrim: {names} → 가까운 테두리 없음 (마스크 {len(masks)}개)')
+            return []
+        us, vs, z = got
+        pts = ul.deproject(us.astype(float), vs.astype(float), z, self.intrinsics)
+        if len(pts) > max_pts:
+            pts = pts[np.linspace(0, len(pts) - 1, max_pts).astype(int)]
+        self.get_logger().info(f'heldrim: {names} → {len(pts)}점 (깊이 {np.min(pts[:, 2]):.0f}~{np.max(pts[:, 2]):.0f} mm)')
+        return pts.reshape(-1).tolist()
+
     def all_stable(self, names, ids, edges):
         """all:/alle: 를 은상 시간 안정화로 (12-01). 1초 영상 중 10 fps 간격 장들 → 마스크·깊이·추적·투표 →
         마지막 영상의 안정 물체. 위치 = 창 상자 중앙값의 중심 + 그 둘레 깊이 (마스크 중앙값은 가려진 그릇에서 치우침)."""
@@ -406,6 +433,9 @@ class AssistDetectionNode(ObjectDetectionNode):
         t = request.target
         if t.startswith('raw:'):                    # 인식 자세 실험용: 종류별 확신도 (기준 아래 포함, 11-30)
             response.depth_position = [float(v) for v in self.raw_scores([n for n in t[4:].split(',') if n.strip()])]
+            return response
+        if t.startswith('heldrim:'):                # 12-03 쥔 그릇·접시 테두리 점 (손 안 기울기 재기)
+            response.depth_position = [float(v) for v in self.held_rim([n for n in t[8:].split(',') if n.strip()])]
             return response
         if t.startswith('held:'):                   # 쥔 수저 윗면 점 (11-30, 놓을 높이 재기)
             response.depth_position = [float(v) for v in self.held_points([n for n in t[5:].split(',') if n.strip()])]
