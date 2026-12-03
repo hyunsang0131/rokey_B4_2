@@ -16,7 +16,7 @@ FEATURE_DIM = 63
 # 제스처 라벨 (규칙 기반 fallback 으로 모두 나옴; 학습/kNN 으로 사람마다 다듬기)
 #   stop      손바닥을 카메라로 펴서 내밀기         → 안전 정지
 #   push      손등을 보이며 손 펴기 (밀어내기)       → '치워' (빈 그릇 정리 / 콕 선택 후 치우기)
-#   cup_grasp 컵 잡는 C자                           → 물 (음성 "물 줘" 와 함께일 때만)
+#   cup_grasp 컵 잡는 C자                           → 물
 #   point     검지만 펴기                            → finger_pointer 가 1초 머물면 poke 이벤트
 #   thumbs_up 엄지 척                                → 식사 끝 (테이블 전체 정리)
 #   v_sign    검지+중지                              → 음악/율동

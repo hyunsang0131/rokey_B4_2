@@ -226,10 +226,12 @@ class ClaudePlanner(Node):
     def rule_fallback(self, text):
         """Claude 를 못 쓸 때: local 분류기로 추정 → decision_node 가 '제안 → 확인' 으로 처리"""
         d = self.local_decide(text)
-        return d if d.skill in ('pour_water', 'clear_all', 'clear_empty', 'wipe_table', 'music') else None
+        return d if d.skill in ('pour_water', 'clear_all', 'clear_empty') else None
 
     # ---------------------------------------------------------------- 안전 검사
     def safety_check(self, d):
+        if d.skill in ('wipe_table', 'music'):
+            return False, '음성 명령으로 실행하지 않는 작업'
         if d.skill not in SKILLS:
             return False, f'허용 밖 skill {d.skill}'
         if d.skill in ('none', 'ask'):

@@ -1725,6 +1725,7 @@ class VoiceApplication:
                 sample_rate=self.sample_rate,
                 wake_phrase=str(wake_settings["phrase"]),
                 grammar=wake_settings["grammar_with_unk"],
+                recovery_model_path=wake_config["english"]["model_path"] if self.korean_wake else None,
             )
             if self.debug:
                 self.wake.enable_word_confidence()
@@ -3563,6 +3564,7 @@ class VoiceApplication:
 
     def _process_wake_frame(
         self, frame: np.ndarray, frame_end: int, *, speech_ended: bool = False,
+        wake_segment: SpeechSegment | None = None,
     ) -> WakeDebugResult:
         detection = self.wake.process_frame_debug(
             frame,
@@ -3580,6 +3582,15 @@ class VoiceApplication:
                     final = replace(final, new_detection=True,
                                     candidate_observed_sample=detection.candidate_observed_sample)
                 detection = final
+        recover = getattr(self.wake, "recover_jarvis", None)
+        if (getattr(self, "korean_wake", False) and wake_segment is not None and wake_segment.valid
+                and recover is not None and not detection.matched):
+            start = max(wake_segment.start_sample, self.buffer.oldest_sample or 0)
+            end = min(wake_segment.end_sample, frame_end)
+            if start < end:
+                recovered = recover(self.buffer.get_samples(start, end), start)
+                if recovered is not None:
+                    detection = recovered
         self._debug_wake_result(detection, frame_end)
         return detection
 
@@ -3705,7 +3716,10 @@ class VoiceApplication:
         wake_result = None
         wake_endpoint = next((update for update in vad_updates if update.speech_ended is not None), None)
         if was_idle and not command_test:
-            detection = self._process_wake_frame(frame, frame_end, speech_ended=wake_endpoint is not None)
+            detection = self._process_wake_frame(
+                frame, frame_end, speech_ended=wake_endpoint is not None,
+                wake_segment=wake_endpoint.speech_ended if wake_endpoint is not None else None,
+            )
             wake_result = detection
             if detection.new_detection:
                 print(f"[KWS] {detection.wake_phrase} detected")
@@ -3780,6 +3794,7 @@ class VoiceApplication:
         if ((watching_idle_capture or watching_first_reply) and not self.capture_wake_detected) or korean_initial_capture:
             detection = self._process_wake_frame(
                 frame, frame_end, speech_ended=korean_initial_capture and wake_endpoint is not None,
+                wake_segment=wake_endpoint.speech_ended if korean_initial_capture and wake_endpoint else None,
             )
             if korean_initial_capture:
                 wake_result = detection

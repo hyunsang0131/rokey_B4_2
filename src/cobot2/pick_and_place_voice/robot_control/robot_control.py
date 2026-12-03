@@ -107,7 +107,7 @@ class RobotController(Node):
     def robot_control(self):
         target_list = []
         self.get_logger().info("call get_keyword service")
-        self.get_logger().info("say 'Hello Rokey' and speak what you want to pick up")
+        self.get_logger().info("say '자비스' and speak what you want to pick up")
         get_keyword_future = self.get_keyword_client.call_async(self.get_keyword_request)
         rclpy.spin_until_future_complete(self, get_keyword_future, timeout_sec=60.0)
         if not rclpy.ok():

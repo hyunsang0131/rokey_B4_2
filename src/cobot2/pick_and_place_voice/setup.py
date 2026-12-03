@@ -20,7 +20,7 @@ setup(
         ('share/' + package_name + '/resource', glob.glob('resource/.env')),
 
     ],
-    install_requires=['setuptools'],
+    install_requires=['setuptools', 'vosk'],
     zip_safe=True,
     maintainer='rokey4090',
     maintainer_email='rokey4090@todo.todo',

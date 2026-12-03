@@ -15,7 +15,7 @@ setup(
 
         (os.path.join('share', package_name, 'resource'), glob('resource/*') + glob('resource/.env')),
     ],
-    install_requires=['setuptools'],
+    install_requires=['setuptools', 'vosk'],
     zip_safe=True,
     maintainer='rokey',
     maintainer_email='rokey@todo.todo',

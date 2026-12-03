@@ -5,7 +5,7 @@
   finger_pointer      콕 (RealSense 3D 검지 끝, 없으면 웹캠 호모그래피) + 안전용 웹캠 손 좌표
   request_router      제스처·음성·콕 조합 → /assist/request
   claude_planner_node 키워드로 못 알아들은 말 → 로컬 의도 분류(기본, 무료) / Claude(키 있을 때 선택)
-  voice_command_node  'Hello Rokey' + STT (voice_command_node.enabled:=true 일 때만 마이크 사용)
+  voice_command_node  '자비스' + STT (voice_command_node.enabled:=true 일 때만 마이크 사용)
 """
 from assist_arm.common.multi import run_nodes
 

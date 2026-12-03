@@ -32,6 +32,16 @@
 
 ROS 2 음성 노드는 기본적으로 비활성화되어 있습니다. “식사 준비해줘”에 인원이 없으면 라우터가 인원을 묻고, 답변을 받아 1번부터 지정 인원까지 `seat_setting` 요청에 담습니다. 사진 기준 자리와 좌표 보정 방법은 [식사 통합 문서](docs/VOICE_MEAL_INTEGRATION.md)를 참고하세요.
 
+독립 음성 실행과 ROS 2·미디어파이프 실행 모두 한국어 호출어는 **자비스**입니다. ROS 2 음성 노드는 기본 경로 `/data/models/vosk/vosk-model-small-ko-0.22`의 한국어 모델을 사용합니다. 모델 위치가 다르면 `VOICE_WAKE_MODEL_PATH`에 지정합니다. `vosk`를 이 저장소의 `.venv`에 설치한 경우, ROS 2와 같은 Python 버전의 가상환경을 사용하고 아래처럼 경로를 추가합니다.
+
+“차비스”, “짜비스”, “자비쓰”처럼 발음이 뭉개진 짧은 호출도 확인합니다. 한국어 모델이 호출어를 놓친 경우 기본 경로 `/data/models/vosk/vosk-model-small-en-us-0.15`의 보조 모델과 한국어 모델이 함께 일치할 때 호출을 받아들입니다. ROS 2에서 보조 모델 경로는 `VOICE_WAKE_RECOVERY_MODEL_PATH`로 지정할 수 있습니다.
+
+```bash
+source install/setup.bash
+export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+ros2 run assist_arm intent_node --ros-args -p voice_command_node:enabled:=true
+```
+
 ## 로봇 연결 없이 확인하기
 
 저장소 루트에서 Python 가상환경을 준비합니다. Linux에서 음성 입출력을 사용하려면 PortAudio와 마이크·스피커가 필요합니다.

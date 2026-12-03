@@ -15,6 +15,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/HandTable.msg"
   "srv/RegisterGesture.srv"
   "srv/SetSafetyMode.srv"
+  "srv/ScanSpillRegion.srv"
   DEPENDENCIES std_msgs geometry_msgs
 )
 

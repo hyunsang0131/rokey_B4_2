@@ -3156,6 +3156,10 @@ def test_misheard_seat_in_complete_water_request_skips_intent_api(capsys):
     ("식싸 준비해 줘", Intent.SET_TABLE, None, [], None),
     ("시탑 정리해 줘", Intent.CLEAR_TABLE, None, [], None),
     ("휴찌 갖다 줘", Intent.FETCH_TISSUE, None, [], None),
+    ("식샤 준피헤 줘", Intent.SET_TABLE, None, [], None),
+    ("식딱 정니헤 주세요", Intent.CLEAR_TABLE, None, [], None),
+    ("휴쥐 가따 줘", Intent.FETCH_TISSUE, None, [], None),
+    ("티수 좀 갔다 주세요", Intent.FETCH_TISSUE, None, [], None),
     ("2번 적세 골라 줘", Intent.SELECT_OBJECT, "PLATE-2", [], None),
     ("2번 물껍 골라 줘", Intent.SELECT_OBJECT, "CUP-2", [], None),
     ("2번 적세를 시탑 오른쪽으로 옮겨 줘", Intent.MOVE_OBJECT, "PLATE-2", [], TableRegion.RIGHT),
@@ -3174,11 +3178,22 @@ def test_local_command_recovers_similar_transcripts(text, intent, object_id, sea
     "이 분 적세를 시탑 오른쪽으로 옮겨 줘", "휴지 가져가 줘", "시탑 정리해서",
     "시탑 정리하지 마", "2번짜리 얼룩 딱아 주고 휴지 갖다 줘",
     "2번짜리에 주스 반만 따라 줘",
+    "뭘 줘", "식샤 준피하지 마", "식딱 정니했어요",
+    "휴쥐 가따 주지 마", "뮬 딸아 줘 그리고 휴쥐 가따 줘",
 ])
 def test_local_recovery_ignores_ambiguous_or_incomplete_requests(text):
     from voice_core.dialogue import exact_task_request
 
     assert exact_task_request(text) is None
+
+
+def test_pronunciation_recovery_preserves_spoken_count_seat_and_level():
+    from voice_core.dialogue import exact_task_request
+
+    meal = exact_task_request("세 명 식싸 준비헤 줘")
+    assert meal.intent == Intent.SET_TABLE and meal.people_count == 3
+    water = exact_task_request("2번 짜리에 뮬 반만 딸아 줘")
+    assert water.intent == Intent.POUR and water.target_seats == [2] and water.target_ratio == .5
 
 
 def test_new_object_names_generate_variants_without_resolving_collisions():

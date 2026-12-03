@@ -12,6 +12,7 @@ import yaml
 from std_msgs.msg import Empty, String
 from std_srvs.srv import Trigger
 
+from assist_arm_msgs.srv import ScanSpillRegion
 from assist_arm.execution.executor import DONE, load_seats, run_plan
 from assist_arm.execution.robot_io import TaskFailed
 
@@ -118,9 +119,34 @@ def clear_all(tm, args):
     tm.say(f'{n}개 정리했어요')
 
 
-# ---------------------------------------------------------------------- 5. "물 줘" + 컵 잡기 → 따르기 → 손 옆 테이블에 내려놓기
+# ---------------------------------------------------------------------- 5. 물 따르기와 자리 전달
+def water_delivery_spot(tm, target_seats):
+    if (not isinstance(target_seats, list) or len(target_seats) != 1
+            or type(target_seats[0]) is not int or target_seats[0] not in (1, 2, 3)):
+        raise TaskFailed('물을 전달할 1번부터 3번 자리 중 하나를 지정해 주세요')
+    seat_id = target_seats[0]
+    saved = load_seats(tm).get(seat_id, {})
+    layout = tm.layout.get('numbered_seating', {})
+    if saved and 'slots' not in saved:
+        xy = saved['xy']
+    elif tm.g('dry_run') or layout.get('calibrated') is True:
+        xy = layout.get('seats', {}).get(seat_id, {}).get('center')
+    else:
+        xy = None
+    if xy is None:
+        raise TaskFailed(f'{seat_id}번 자리 좌표를 먼저 지정해 주세요')
+    workspace = tm.wp['workspace']
+    if (len(xy) != 2 or not np.all(np.isfinite(xy))
+            or not np.all((np.asarray(xy) >= workspace['min'][:2])
+                          & (np.asarray(xy) <= workspace['max'][:2]))):
+        raise TaskFailed(f'{seat_id}번 자리가 컵을 내려놓을 수 있는 범위를 벗어났어요')
+    return xy
+
+
 def pour_water(tm, args):
     wp = tm.wp['pour']
+    targets = args.get('target_seats')
+    spot = water_delivery_spot(tm, targets) if targets is not None else None
     tm.observe_table()
     cup = tm.detect_one(tm.g('cup_class'))
     tm.say('물 따라 드릴게요')
@@ -131,9 +157,12 @@ def pour_water(tm, args):
         tm.movel(q, float(wp.get('pour_vel_mms', 60.0)))
     tm.place('bottle', wp['bottle_pos'][:2])
     tm.pick('cup', np.array(list(wp['cup_spot']) + [0.0], float))
-    spot = tm.near_hand_spot(tm.g('cup_near_hand_mm'))
-    tm.state_note('PLACE_NEAR_HAND', f'{np.round(spot, 0).tolist()}')
-    tm.place('cup', spot, slow=True)                # 손에 쥐여주지 않음: 손 옆 테이블에 두고 후퇴
+    if spot is None:
+        spot = tm.near_hand_spot(tm.g('cup_near_hand_mm'))
+        tm.state_note('PLACE_NEAR_HAND', f'{np.round(spot, 0).tolist()}')
+    else:
+        tm.state_note('PLACE_AT_SEAT', f'{targets[0]}번 자리 {np.round(spot, 0).tolist()}')
+    tm.place('cup', spot, slow=True)
     tm.say('여기 있어요')
 
 
@@ -269,9 +298,17 @@ def validate_dance(wp, logger):
 
 # ---------------------------------------------------------------------- 8. 걸레로 테이블 얼룩 닦기
 def wipe_table(tm, args):
+    point = args.get('point')
+    if point is not None:
+        req = ScanSpillRegion.Request()
+        req.center.x, req.center.y = map(float, point[:2])
+        req.radius_mm = float(tm.g('poke_radius_mm'))
+        client = tm.spill_region_cli
+    else:
+        req, client = Trigger.Request(), tm.spill_scan_cli
     tm.observe_table()
     try:
-        res = tm.call(tm.spill_scan_cli, Trigger.Request(), timeout=10.0)
+        res = tm.call(client, req, timeout=10.0)
         ok, msg = bool(res and res.success), getattr(res, 'message', '')
     except TaskFailed as e:
         ok, msg = False, str(e)
@@ -283,8 +320,11 @@ def wipe_table(tm, args):
     if not s.get('detected') or not s.get('position_valid'):
         tm.say('닦을 얼룩이 안 보여요')
         return
+    if point is not None and not (np.linalg.norm(np.asarray(s['position'][:2]) - point[:2]) <= req.radius_mm):
+        tm.say('가리킨 곳에 닦을 얼룩이 안 보여요')
+        return
     kind = s.get('label', 'liquid')
-    tm.say(f"{'액체' if kind == 'liquid' else '가루'} 얼룩 닦을게요")
+    tm.say('식탁 얼룩을 닦겠습니다.')
     rag = tm.wp['wipe']['rag_pos']
     tm.pick('rag', np.array(rag[:3], float))
     tm.wipe_at(np.array(s['position'][:2]), kind, max(s.get('size_mm', [0, 0]) or [0]))

@@ -13,11 +13,10 @@
       · 아무것도 없으면 poke_default (기본 bring_dish = 가리키면 사용자 앞으로)
   push (콕 대기 없음) 또는 '치워' 음성         → clear_empty (빈 그릇 스스로 찾아 정리)
   thumbs_up 또는 '다 먹었어'                   → clear_all (그릇 → 컵 → 수저)
-  '물 줘' 음성 + cup_grasp 제스처 (combo_window_sec 안, 순서 무관) → pour_water
+  '물 따라줘' 음성 또는 cup_grasp 제스처       → pour_water {target_seats: [1]}
   '<음식> 줘' (table_layout.yaml foods 키워드)  → bring_dish {food}
   'N명이야' → 콕 N번(seat_poke_timeout_sec 안) → seat_setting {seats: [[x,y],...]}
-  v_sign 또는 '노래/음악/춤'                   → music {mood}
-  '닦아/얼룩/흘렸'                             → wipe_table
+  콕 + v_sign                                → wipe_table {point}
   '그만/취소'                                  → cancel
   그 밖의 말                                   → /assist/unmatched_text (claude_planner_node 가 해석)
   decision_node 제안 중(/assist/offer_active)에는 엄지척/손등 밀기를 명령으로 쓰지 않음 (승낙/거절)
@@ -38,6 +37,7 @@ from std_msgs.msg import Bool, String
 from assist_arm_msgs.msg import Gesture, TaskRequest
 from assist_arm.common.datadb import DataDB
 from assist_arm.common.heartbeat import attach_heartbeat
+from assist_arm.intent.meal_pronunciation import is_nonrequest_meal_transcript, normalize_meal_transcript
 
 KOR_NUM = {'한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6}
 W = {  # 음성 키워드 (공백 무시 비교)
@@ -62,12 +62,9 @@ class RequestRouter(Node):
         super().__init__('request_router')
         p = self.declare_parameter
         p('table_layout_file', '')
-        p('music_library_file', '')
         p('poke_followup_sec', 3.0)
         p('poke_default', 'bring_dish')      # bring_dish / none
         p('same_poke_mm', 60.0)
-        p('combo_window_sec', 5.0)
-        p('water_require_both', True)        # False 면 '물 줘' 만으로도 pour_water
         p('seat_poke_timeout_sec', 30.0)
         p('cooldown_sec', 3.0)
         p('use_db', True)                    # 음성/텍스트 요청을 DB voice_utterances 에 기록 (의도 학습 데이터)
@@ -76,10 +73,8 @@ class RequestRouter(Node):
         share = get_package_share_directory('assist_arm')
         layout = self._load(g('table_layout_file') or os.path.join(share, 'config', 'table_layout.yaml'))
         self.foods = layout.get('foods', {})
-        self.moods = self._load(g('music_library_file') or os.path.join(share, 'config', 'music_library.yaml')
-                                ).get('moods', {})
         self.pending_poke = None     # (t, [x,y,z])
-        self.water_voice_t = self.cup_gesture_t = -1e9
+        self.cup_request_active = False
         self.seat_mode = None        # {'n': N, 'seats': [], 't': start}
         self.meal_count_deadline = 0.0
         self.last = {}
@@ -137,7 +132,7 @@ class RequestRouter(Node):
         if self.seat_mode is not None:
             self.seat_mode['seats'].append(pt[:2])
             k, n = len(self.seat_mode['seats']), self.seat_mode['n']
-            self.say(f'{k}번 자리 저장')
+            self.say(f'{k}번 자리 인식되었습니다.')
             if k >= n:
                 self.emit('seat_setting', {'seats': self.seat_mode['seats']}, 'poke', f'{n}명')
                 self.seat_mode = None
@@ -152,6 +147,8 @@ class RequestRouter(Node):
         self.say('이거요?')
 
     def on_gesture(self, m):
+        if m.label != 'cup_grasp':
+            self.cup_request_active = False
         if not m.confirmed:
             return
         if self.offer_active and m.label in ('push', 'thumbs_up'):
@@ -166,12 +163,17 @@ class RequestRouter(Node):
         elif m.label == 'thumbs_up':
             self.emit('clear_all', {}, 'gesture', 'thumbs_up')
         elif m.label == 'cup_grasp':
-            self.cup_gesture_t = now
-            self._check_water('gesture')
+            if not self.cup_request_active and self.seat_mode is None:
+                self.cup_request_active = True
+                self.pending_poke = None
+                self.emit('pour_water', {'target_seats': [1]}, 'gesture', 'cup_grasp')
         elif m.label == 'hold_cup':
             pass                      # 실제 컵을 쥐고 있음 = 명령 아님 (물 따르기 트리거 금지). decision_node 가 '마시는 중' 으로 사용
-        elif m.label == 'v_sign':
-            self.emit('music', {'mood': 'any'}, 'gesture', 'v_sign')
+        elif m.label == 'v_sign' and self.pending_poke is not None:
+            t, point = self.pending_poke
+            if now - t <= self.get_parameter('poke_followup_sec').value:
+                self.pending_poke = None
+                self.emit('wipe_table', {'point': point}, 'gesture', 'poke+v_sign')
 
     def on_text(self, text, source):
         self._text_logged = False
@@ -184,13 +186,15 @@ class RequestRouter(Node):
             self._cur_text = None
 
     def _on_text(self, text, source):
-        t = norm(text)
+        t = norm(normalize_meal_transcript(text))
         now = time.monotonic()
         has = lambda k: any(w in t for w in W[k])  # noqa: E731
         if has('cancel'):
             self.pending_poke = self.seat_mode = None
             self.meal_count_deadline = 0.0
             self.emit('cancel', {}, source, text)
+            return
+        if is_nonrequest_meal_transcript(text):
             return
         n = self._seat_count(t)
         meal = '식사준비' in t
@@ -214,17 +218,20 @@ class RequestRouter(Node):
             self.emit('clear_all', {}, source, text)
             return
         if has('water'):
-            self.water_voice_t = now
-            if not self.get_parameter('water_require_both').value:
-                self.emit('pour_water', {}, source, text)
-            else:
-                self._check_water(source, text)
+            seat_match = re.search(r'(\d+)번', t)
+            seat = int(seat_match.group(1)) if seat_match else 1
+            if seat not in (1, 2, 3):
+                self.say('1번부터 3번 자리까지 지정할 수 있어요')
+                return
+            self.pending_poke = None
+            self.emit('pour_water', {'target_seats': [seat]}, source, text)
             return
-        if has('wipe'):
-            self.emit('wipe_table', {}, source, text)
+        if has('wipe') or has('music'):
             return
-        if has('music'):
-            self.emit('music', {'mood': self._mood(t)}, source, text)
+        if re.fullmatch(r'휴지(?:좀)?(?:(?:가져다|갖다)(?:줘요?|주세요|줄래요?)|'
+                        r'가져와(?:줘요?|주세요|줄래요?)?|줘요?|주세요|줄래요?)', t):
+            self.log_text('fetch_tissue', {}, 1.0)
+            self.say('휴지 요청을 인식했습니다.')
             return
         if has('clear'):
             if self.pending_poke is not None:
@@ -250,14 +257,6 @@ class RequestRouter(Node):
         self.get_logger().info(f'키워드 매칭 없음 → planner 로: {text}')
 
     # ---------------------------------------------------------------- 보조
-    def _check_water(self, source, raw=''):
-        w = self.get_parameter('combo_window_sec').value
-        if abs(self.water_voice_t - self.cup_gesture_t) <= w:
-            self.emit('pour_water', {}, 'combo', raw or 'voice+cup_grasp')
-            self.water_voice_t = self.cup_gesture_t = -1e9
-        elif source != 'gesture':
-            self.say('컵 잡는 손동작도 보여 주세요')
-
     @staticmethod
     def _seat_count(t):
         m = re.search(r'(\d+)명', t)
@@ -273,12 +272,6 @@ class RequestRouter(Node):
             if any(norm(k) in t for k in f.get('keywords', [])):
                 return name
         return None
-
-    def _mood(self, t):
-        for mood, kws in self.moods.items():
-            if any(k in t for k in kws):
-                return mood
-        return 'any'
 
     def tick(self):
         now = time.monotonic()
