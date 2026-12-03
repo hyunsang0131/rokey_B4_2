@@ -1,0 +1,9 @@
+BOWL:
+  name: 그릇
+  aliases: [그륵]
+PLATE:
+  name: 접시
+  aliases: [적세]
+CUP:
+  name: 컵
+  aliases: [물컵]

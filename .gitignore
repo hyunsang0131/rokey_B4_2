@@ -1,11 +1,43 @@
-build/
-install/
-log/
+# ROS 2 workspace output
+/build/
+/install/
+/log/
 .vscode/
+
+# Secrets
+.env
+.env.*
+!.env.example
+.envrc
+.aws/
+.ssh/
+.netrc
+_netrc
+.git-credentials
+.pypirc
+.npmrc
+credentials.json
+service-account*.json
+secrets.json
+secrets.yaml
+secrets.yml
+secrets.toml
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Python environments and generated files
+.venv/
+.venv-opt2/
+/.venv-tts/
+.venv-*/
 __pycache__/
-*.pyc
+*.py[cod]
 *.env
-# ho_final
+.pytest_cache/
+
+# ho_final (gesture/vision runtime output)
 build/
 install/
 log/
@@ -15,6 +47,34 @@ logs/
 *.db-wal
 *.bag
 *.mcap
-.env
-__pycache__/
-.pytest_cache/
+
+# voice runtime data (feat/voice-stabilization)
+*.log
+*.log.*
+*.jsonl
+voice_dev/logs/
+tts_cache/
+
+# voice downloaded models and audio
+# 통합(integrate/gesture-voice): voice 쪽 원래 규칙은 전역(models/, *.onnx, *.pt ...)이었으나
+# ho_final 이 추적하는 손동작 모델(src/cobot2/assist_arm/models/*.onnx 등)·YOLO *.pt 를 가리지 않도록 voice_dev/ 로 한정
+voice_dev/models/
+voice_dev/**/*.onnx
+voice_dev/**/*.pt
+voice_dev/**/*.pth
+voice_dev/**/*.ckpt
+voice_dev/**/*.safetensors
+voice_dev/**/*.mp3
+voice_dev/**/*.wav
+voice_dev/**/*.bak
+
+# Local experiment output
+/tmp/
+/temp/
+/scratch/
+*.tmp
+*.swp
+
+# Private local snapshots and recorded trials
+/.local-backups/
+/voice_dev/test_runs/
