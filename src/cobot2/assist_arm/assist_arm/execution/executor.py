@@ -638,7 +638,10 @@ class Executor:
             planner.allow_unmeasured_stack = bool(getattr(tm, 'unmeasured_stack_grasp_allowed', False))
             planner.nest_by_size = True                # 12-02: 다른 종류 그릇 포갬은 작은 쪽이 위 (실물 검출 z 로는 못 가림)
             self.dets = dets
-            utensil_lines = bool(dets) and all(d.get('line') is not None for d in dets if d['cls'] in CONTAINABLE)
+            # 12-03 실물: 끝내 다시 못 본 잘린 포크(애매, 집지 않음 — 3D 축 없음)까지 세어 '수저 3D 축이 다 있지 않음'
+            # → 그릇 안 수저 잡기를 막음. 집을 수 있는(애매하지 않은) 수저만 본다
+            utensil_lines = bool(dets) and all(d.get('line') is not None for d in dets
+                                               if d['cls'] in CONTAINABLE and not d.get('unresolved'))
             res = planner.next_action(dets, inventory, seats=seats,
                                       holding=tm.holding, mode=self.mode, history=self.history,
                                       use_policy=not (self.mode == 'clear' and target_xy is not None),

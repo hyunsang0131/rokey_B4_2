@@ -904,6 +904,27 @@ def test_unmeasured_table_stack_stops_before_motion_on_real_robot(db):
     assert 'stack_top_unmeasured' in db.query('SELECT reason FROM episodes')[0]['reason']
 
 
+def test_unresolved_cut_utensil_does_not_block_line_grasp_in_bowl_12_03(db):
+    """12-03 실물: 로봇 받침 옆 잘린 포크(끝내 못 봄, 3D 축 없음)까지 세어 '수저 3D 축이 다 있지 않음' → 그릇 안 포크를
+    '그릇 안 수저를 먼저 빼 주세요'로 막음. 애매로 남긴 수저는 빼고 본다."""
+    import numpy as np
+    line = {'head': np.array([600.0, 0.0, 10.0]), 'axis': np.array([0.866, 0.0, 0.5]), 'length': 142.0}
+    spoon = {**det(2, 'spoon', [640, 0]), 'line': line, 'stack_state': 0, 'uncertain': False}
+    ghost = {**det(3, 'fork', [105, 161]), 'uncertain': True, 'unresolved': True, 'edge': 4}
+    tm = _real_layout_tm(db, [_zdet(1, 'rice_bowl', [600, 0], 5.0), spoon, ghost])
+    for loc, items in tm.layout['initial_inventory'].items():
+        db.inventory_set(loc, list(items))
+    tm.contained_grasp_allowed = False
+
+    def pick_utensil_line(item, d, dets):
+        tm.moves.append(('pick_line', item))
+        tm.holding = item
+    tm.pick_utensil_line = pick_utensil_line
+    run_plan(tm, 'clear', seats={}, max_actions=1)
+    assert ('pick_line', 'spoon') in tm.moves
+    assert '그릇 안 수저를 먼저 빼 주세요' not in tm.said
+
+
 def test_unmeasured_table_stack_still_runs_in_simulated_modes(db):
     tm = _real_layout_tm(db, [det(1, 'plate', [600, 0]), det(2, 'bowl', [610, 0])])
     assert run_plan(tm, 'clear', seats={}) == 'DONE'
