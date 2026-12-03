@@ -33,7 +33,30 @@ from assist_arm.common.features import (DEFAULT_LABELS, FEATURE_VERSION, FEATURE
                                         MOTION_LABELS, RULE_ALIASES, SEQ_FEATURE_DIM,
                                         SEQ_LEN, STATIC_DIM, SeqFeaturizer, rule_gesture, shape_feature,
                                         static_feature)
+from assist_arm.common.filters import LabelStabilizer
 from assist_arm.common.heartbeat import attach_heartbeat
+
+
+ORT_THREADS = 2        # 2026-11-30: onnxruntime 기본은 코어 수만큼 스레드 → 작은 모델엔 낭비, 같은 노트북 MediaPipe 와 CPU 다툼
+
+
+def ort_session(path):
+    import onnxruntime as ort
+    so = ort.SessionOptions()
+    if ORT_THREADS > 0:
+        so.intra_op_num_threads = ORT_THREADS
+        so.inter_op_num_threads = 1
+    return ort.InferenceSession(path, sess_options=so, providers=['CPUExecutionProvider'])
+
+
+def limit_blas_threads(n):
+    """sklearn MLP 한 샘플 예측에 BLAS 다중 스레드는 오히려 느림 (스레드 깨우는 비용·CPU 다툼)"""
+    try:
+        from threadpoolctl import threadpool_limits
+        threadpool_limits(limits=n)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 class ModelClassifier:
@@ -44,8 +67,7 @@ class ModelClassifier:
         self.version = FEATURE_VERSION
         ext = os.path.splitext(path)[1].lower()
         if ext == '.onnx':
-            import onnxruntime as ort
-            self.sess = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+            self.sess = ort_session(path)
             self.inp = self.sess.get_inputs()[0].name
             self.kind = 'onnx'
         elif ext in ('.joblib', '.pkl'):
@@ -79,10 +101,9 @@ class SeqModel:
     """GRU 시퀀스 ONNX (입력 (1, T, F)) — 최근 T 프레임의 frame_feature 로 '모션' 분류"""
 
     def __init__(self, path, labels, space='image', version=FEATURE_VERSION):
-        import onnxruntime as ort
         self.space = space
         self.version = version
-        self.sess = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+        self.sess = ort_session(path)
         inp = self.sess.get_inputs()[0]
         self.name = inp.name
         shp = inp.shape
@@ -90,11 +111,15 @@ class SeqModel:
         self.F = shp[2] if isinstance(shp[2], int) else SEQ_FEATURE_DIM
         self.labels = labels
         self.bufs = {}               # 카메라 소스별 (webcam / realsense) 최근 T 프레임
+        self.cache = {}              # 소스별 마지막 결과 (새 프레임이 안 들어왔으면 다시 안 돌림)
 
     def push(self, feat, src='webcam'):
         self.bufs.setdefault(src, deque(maxlen=self.T)).append(feat)
+        self.cache.pop(src, None)
 
     def predict(self, src='webcam'):
+        if src in self.cache:
+            return self.cache[src]
         buf = self.bufs.get(src)
         if buf is None or len(buf) < self.T:
             return None, 0.0
@@ -104,7 +129,8 @@ class SeqModel:
             e = np.exp(pr - pr.max())
             pr = e / e.sum()
         i = int(pr.argmax())
-        return self.labels[i], float(pr[i])
+        self.cache[src] = (self.labels[i], float(pr[i]))
+        return self.cache[src]
 
 
 class KnnStore:
@@ -175,7 +201,25 @@ class GestureNode(Node):
         p('knn_reject_dist', 1.5)
         p('register_default_sec', 5.0)
         p('palm_sign', 1.0)             # stop(손바닥) / push(손등) 가 뒤바뀌면 -1.0
+        # ---- 2026-11-30 지연·안정화 (예전 동작: confirm_mode frames, seq_hz 0, stabilize false)
+        p('seq_hz', 15.0)               # 움직임 모델 입력은 학습 때처럼 초당 15프레임만 (카메라가 30fps 여도). 0 = 들어오는 대로
+        p('confirm_mode', 'time')       # time: 확정을 '초'로 (fps 와 상관없음) / frames: 예전 (프레임 수)
+        p('confirm_sec_static', 0.45)   # 예전 8프레임@15fps 와 같음
+        p('confirm_sec_static_seq', 0.9)
+        p('confirm_sec_motion', 0.9)    # 예전 15프레임@15fps 와 같음
+        p('stabilize', True)            # 히스테리시스 + 다수결 (한 프레임 튐에 확정이 끊기거나 엉뚱한 확정 방지)
+        p('stab_enter_conf', 0.8)       # 다른 동작으로 바뀌려면 이 확신도 이상
+        p('stab_exit_conf', 0.6)        # 지금 동작은 이 이상이면 유지
+        p('stab_vote', 3)
+        p('stab_hold', 2)               # 다른 동작이 애매하게 나와도 이 프레임까지는 지금 동작 유지
+        p('stab_fast_labels', ['stop']) # 안전: 바로 들어감 (exit_conf 만 넘으면, 다수결 없음)
+        p('perf_topic', '/gesture/perf')
+        p('model_threads', 2)           # onnxruntime 스레드 (0 = 기본: 코어 수) / BLAS(sklearn) 는 1
         g = lambda n: self.get_parameter(n).value  # noqa: E731
+        global ORT_THREADS
+        ORT_THREADS = int(g('model_threads'))
+        if ORT_THREADS > 0:
+            limit_blas_threads(1)
 
         labels = list(DEFAULT_LABELS)
         if g('labels_path') and os.path.exists(os.path.expanduser(g('labels_path'))):
@@ -207,6 +251,12 @@ class GestureNode(Node):
 
         self.hist = {'webcam': deque(maxlen=int(g('confirm_frames'))),
                      'realsense': deque(maxlen=int(g('confirm_frames')))}
+        self.thist = {'webcam': deque(maxlen=300), 'realsense': deque(maxlen=300)}   # confirm_mode time: (t, 라벨)
+        mk = lambda: LabelStabilizer(g('stab_enter_conf'), g('stab_exit_conf'), g('stab_vote'),  # noqa: E731
+                                     g('stab_hold'), g('stab_fast_labels'))
+        self.stab = {'webcam': mk(), 'realsense': mk()}
+        self.seq_t = {}                 # (소스, 버전) → 마지막으로 움직임 모델 버퍼에 넣은 시각
+        self.perf = deque(maxlen=200)
         self.observing, self.busy, self.rs_t = False, False, -1e9
         self.featurizers = {}      # 카메라별 SeqFeaturizer (속도 계산용 이전 프레임)
         self.min_conf = float(g('min_confidence'))
@@ -225,7 +275,26 @@ class GestureNode(Node):
         self.create_subscription(String, '/assist/state', self.on_state, 10, callback_group=cbg)
         self.create_service(RegisterGesture, '/gesture/register', self.on_register,
                             callback_group=cbg)
+        if g('perf_topic'):
+            self.perf_pub = self.create_publisher(String, g('perf_topic'), 10)
+            self.create_timer(1.0, self.publish_perf, callback_group=cbg)
         attach_heartbeat(self)
+
+    def publish_perf(self):
+        rows = [r for r in self.perf if r['src'] == 'realsense'] or list(self.perf)
+        if not rows:
+            return
+        out = {'node': 'gesture', 'src': rows[-1]['src'], 'n': len(rows)}
+        for k in ('age_in', 'classify', 'age_out'):
+            v = [r[k] for r in rows if r.get(k) is not None]
+            if v:
+                out[k + '_ms'] = {'med': round(float(np.median(v)), 1), 'p90': round(float(np.percentile(v, 90)), 1)}
+        self.perf_pub.publish(String(data=json.dumps(out)))
+        self.perf.clear()
+
+    def _stamp_age_ms(self, stamp):
+        age = (self.get_clock().now().nanoseconds - (stamp.sec * 10**9 + stamp.nanosec)) * 1e-6
+        return age if -1000 < age < 5000 else None
 
     def load_seq(self, sp, sl, version):
         sp, sl = os.path.expanduser(sp), os.path.expanduser(sl)
@@ -310,10 +379,17 @@ class GestureNode(Node):
         hd = msg.handedness or 'Right'
         cam = (np.asarray(msg.hand_cam, np.float32).reshape(21, 3)       # RealSense 깊이 3D (mm), v2.3 G1
                if msg.hand_valid and msg.hand_cam_valid and len(msg.hand_cam) == 63 else None)
+        age_in = self._stamp_age_ms(msg.header.stamp)
+        t_cls = time.monotonic()
         _, seq = self.models_for(src)
         if seq is not None:
-            fz = self.featurizers.setdefault((src, seq.version), SeqFeaturizer(seq.version))
-            seq.push(fz.step(pts, hd, world, now, cam), src)
+            key = (src, seq.version)
+            hz = float(self.get_parameter('seq_hz').value)
+            # 학습 데이터는 약 15fps → 더 빨리 들어와도 1/15초 간격으로만 넣음 (조금 이르면 허용: 0.8)
+            if hz <= 0 or now - self.seq_t.get(key, -1e9) >= 0.8 / hz:
+                self.seq_t[key] = now
+                fz = self.featurizers.setdefault(key, SeqFeaturizer(seq.version))
+                seq.push(fz.step(pts, hd, world, now, cam), src)
         feats = {'world': None, 'image': None, 'canonical': None, 'canonical3': None}
         if pts is not None:
             feats['canonical'] = static_feature(pts, hd, world)       # 손 기준 좌표 (버전 2, 카메라 무관)
@@ -334,18 +410,43 @@ class GestureNode(Node):
             out.source += '+depth'
         if stop_only and out.label != 'stop':
             out.label, out.confidence = 'idle', 1.0        # 이동 중/RealSense 담당 중 웹캠은 '멈춰'만
-        lab = out.label if out.confidence >= self.min_conf else 'idle'
-        hist = self.hist[src]
-        hist.append(lab)
-        if lab in self.get_parameter('motion_labels').value:
-            need = hist.maxlen
-        elif out.source.startswith('seq'):
-            need = min(hist.maxlen, int(self.get_parameter('confirm_frames_static_seq').value))
+        if self.get_parameter('stabilize').value:
+            raw = out.label if out.confidence >= self.min_conf else 'idle'
+            lab = self.stab[src].update(out.label, out.confidence)
+            if lab != raw and lab != 'idle':
+                out.label = lab                      # 히스테리시스로 유지한 동작 (확신도는 이번 프레임 값 그대로)
         else:
-            need = min(hist.maxlen, int(self.get_parameter('confirm_frames_static').value))
-        recent = list(hist)[-need:]
-        out.confirmed = (len(recent) == need and len(set(recent)) == 1 and lab != 'idle')
+            lab = out.label if out.confidence >= self.min_conf else 'idle'
+        is_motion = lab in self.get_parameter('motion_labels').value
+        if self.get_parameter('confirm_mode').value == 'time':
+            th = self.thist[src]
+            th.append((now, lab))
+            if is_motion:
+                need_s = float(self.get_parameter('confirm_sec_motion').value)
+            elif out.source.startswith('seq'):
+                need_s = float(self.get_parameter('confirm_sec_static_seq').value)
+            else:
+                need_s = float(self.get_parameter('confirm_sec_static').value)
+            first, t_next = None, now                    # 지금 라벨이 끊김 없이 이어진 가장 이른 시각
+            for t_i, l_i in reversed(th):
+                if l_i != lab or t_next - t_i > 0.3:     # 다른 라벨이거나 0.3초 넘게 끊겼으면 (관찰 자세 벗어남 등)
+                    break
+                first, t_next = t_i, t_i
+            out.confirmed = lab != 'idle' and first is not None and now - first >= need_s - 1e-3
+        else:
+            hist = self.hist[src]
+            hist.append(lab)
+            if is_motion:
+                need = hist.maxlen
+            elif out.source.startswith('seq'):
+                need = min(hist.maxlen, int(self.get_parameter('confirm_frames_static_seq').value))
+            else:
+                need = min(hist.maxlen, int(self.get_parameter('confirm_frames_static').value))
+            recent = list(hist)[-need:]
+            out.confirmed = (len(recent) == need and len(set(recent)) == 1 and lab != 'idle')
         out.source = f'{out.source}@{src}'
+        self.perf.append({'src': src, 'age_in': age_in, 'classify': (time.monotonic() - t_cls) * 1e3,
+                          'age_out': self._stamp_age_ms(msg.header.stamp)})
         if src == 'webcam' and rs_active and lab == 'idle':
             return          # RealSense 가 담당 중이면 웹캠의 idle 은 내보내지 않음 (확정 판정 섞이지 않게)
         self.pub.publish(out)

@@ -32,7 +32,7 @@ from rclpy.node import Node
 from std_msgs.msg import Bool
 
 from assist_arm_msgs.msg import Gesture, HandTable, UserLandmarks
-from assist_arm.common.features import INDEX_TIP, PALM_IDS, PointHint
+from assist_arm.common.features import INDEX_TIP, PALM_IDS, TIP, PointHint
 from assist_arm.common.heartbeat import attach_heartbeat
 
 ARM_IDS = (13, 14, 15, 16)   # 왼/오른 팔꿈치, 왼/오른 손목 (MediaPipe Pose)
@@ -144,7 +144,7 @@ class FingerPointer(Node):
             self.hand_pub.publish(out)
             return
         n_point = self.hint.n_point(hand)
-        tip = xy[INDEX_TIP]
+        tip = xy[TIP['middle'] if n_point == 3 else INDEX_TIP]     # 세 손가락(중지·약지·새끼) = 중지 끝
         out.fingertip = self._pt(tip)
         out.palm = self._pt(xy[PALM_IDS].mean(axis=0))
         out.gesture_hint = {1: 'pointing', 2: 'pointing2', 3: 'pointing3'}.get(n_point, 'other')

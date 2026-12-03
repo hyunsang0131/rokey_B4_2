@@ -8,6 +8,7 @@ from cv_bridge import CvBridge
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
+from std_msgs.msg import Bool
 
 from assist_arm_msgs.msg import UserLandmarks
 from assist_arm.common.heartbeat import attach_heartbeat
@@ -29,6 +30,8 @@ class PoseNode(Node):
         p('min_hand_presence_confidence', 0.5)
         p('min_hand_tracking_confidence', 0.5)
         p('max_rate_hz', 15.0)
+        p('observing_rate_hz', 8.0)     # 관찰 자세(RealSense 가 주 인식)일 때 웹캠은 '멈춰'·안전만 → 줄여서 CPU 를 rs_hand 에
+                                        # (같은 프로세스). 0 또는 max_rate_hz 와 같게 = 예전처럼
         p('hand_task_model', '~/data/assist_arm/models/hand_landmarker.task')   # mediapipe 1.x (Tasks API)
         p('pose_task_model', '~/data/assist_arm/models/pose_landmarker_lite.task')
         p('show_debug', False)
@@ -44,6 +47,10 @@ class PoseNode(Node):
                                 task_model_path=g('pose_task_model')) if g('enable_pose') else None
         self.show = g('show_debug')
         self.min_dt = 1.0 / max(1e-3, float(g('max_rate_hz')))
+        obs_hz = float(g('observing_rate_hz'))
+        self.min_dt_obs = 1.0 / obs_hz if obs_hz > 0 else self.min_dt
+        self.observing = False
+        self.create_subscription(Bool, '/assist/observing', lambda m: setattr(self, 'observing', m.data), 10)
         self.last_t = 0.0
         self.bridge = CvBridge()
         topic = g('image_topic') or ('/camera/color/image_raw' if g('source') == 'realsense' else '/webcam/image_raw')
@@ -54,7 +61,7 @@ class PoseNode(Node):
 
     def on_image(self, msg):
         now = self.get_clock().now().nanoseconds * 1e-9
-        if now - self.last_t < self.min_dt:
+        if now - self.last_t < (max(self.min_dt, self.min_dt_obs) if self.observing else self.min_dt):
             return
         self.last_t = now
         bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')

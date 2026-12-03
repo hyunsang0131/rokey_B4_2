@@ -7,10 +7,13 @@
   /assist/request_text 키보드/테스트용 (음성과 같은 규칙)
 
 규칙 (손동작은 2026-11-27 새 구성, common/features.py 표)
-  검지 콕(/user/poke) = 그릇 선택 → poke_followup_sec 동안 후속 대기 (콕만 하면 아무것도 안 함: poke_default none)
-      · 두 손가락 콕(/user/poke2)          → move_dish {from, to}  (그 그릇을 여기로 옮기기)
+  [선택→옮기기 한 동작] 검지 콕(/user/poke) = 그릇 선택 → poke_followup_sec(10초) 동안 '옮길 곳' 대기
+      · 두 손가락 콕(/user/poke2)          → move_dish {from, to}  (그 그릇을 여기로 옮기기) — 이 동작의 끝
+      · 다시 검지 콕                        → 선택 바꾸기 (repoke: reselect. bring_dish 면 같은 곳 두 번 = 내 앞으로)
+      · 엄지 척(stop) / '그만·취소' / 시간 초과 → 선택 취소
       · '치워' 음성                         → clear_dish {point}
-      · '줘/가져와' 음성 또는 같은 곳 다시 콕 → bring_dish {point}
+      · '줘/가져와' 음성                    → bring_dish {point}
+      상태는 /assist/select_state (String JSON {state: idle|selected, point, left_sec}) 로 발행 → gesture_viewer 표시
   세 손가락 콕(/user/poke_seat) 여러 번 → 마지막 콕 뒤 seat_done_sec 지나면 seat_setting ('N명이야' 뒤면 N번 세기)
   V자(clear_all) 또는 '다 먹었어'               → clear_all
   손등 흔들기(wipe) 또는 '닦아/얼룩/흘렸'        → wipe_table
@@ -48,7 +51,7 @@ W = {  # 음성 키워드 (공백 무시 비교)
     'clear_all': ['다먹었', '잘먹었', '식사끝', '다치워'],
     'clear': ['치워', '정리', '빼줘'],
     'give': ['줘', '가져와', '갖다줘', '주세요'],
-    'water': ['물줘', '물좀', '물따라', '목말라'],
+    'water': ['물줘', '물좀', '물따라', '목말라', '물달라', '물주세요', '물한잔', '물마시'],
     'wipe': ['닦아', '얼룩', '흘렸'],
     'music': ['노래', '음악', '춤', '율동'],
 }
@@ -66,7 +69,8 @@ class RequestRouter(Node):
         p = self.declare_parameter
         p('table_layout_file', '')
         p('music_library_file', '')
-        p('poke_followup_sec', 3.0)
+        p('poke_followup_sec', 10.0)        # 콕(선택) 뒤 두 손가락(옮길 곳)까지 기다리는 시간
+        p('repoke', 'reselect')              # 선택 중 다시 콕: reselect / bring_dish(같은 곳 두 번 = 내 앞으로)
         p('water_gesture_alone', True)
         p('seat_done_sec', 4.0)      # 새끼손가락 자리 콕: 마지막 콕 뒤 이만큼 없으면 끝
         p('poke_default', 'none')            # 콕만 하고 끝나면: none(선택만, 2026-11-27) / bring_dish(내 앞으로)
@@ -94,6 +98,7 @@ class RequestRouter(Node):
         self.unmatched_pub = self.create_publisher(String, '/assist/unmatched_text', 10)
         self.create_subscription(Bool, '/assist/offer_active', lambda m: setattr(self, 'offer_active', m.data), 10)
         self.announce = self.create_publisher(String, '/assist/announce', 10)
+        self.state_pub = self.create_publisher(String, '/assist/select_state', 10)
         self.create_subscription(Gesture, '/user/gesture', self.on_gesture, 10)
         self.create_subscription(String, '/voice/command', lambda m: self.on_text(m.data, 'voice'), 10)
         self.create_subscription(String, '/assist/request_text', lambda m: self.on_text(m.data, 'manual'), 10)
@@ -151,12 +156,19 @@ class RequestRouter(Node):
             return
         if self.pending_poke is not None:
             d = sum((a - b) ** 2 for a, b in zip(pt[:2], self.pending_poke[1][:2])) ** 0.5
-            if d < self.get_parameter('same_poke_mm').value:
+            same = d < self.get_parameter('same_poke_mm').value
+            if same and self.get_parameter('repoke').value == 'bring_dish':
                 self.emit('bring_dish', {'point': self.pending_poke[1]}, 'poke', 'double_poke')
                 self.pending_poke = None
                 return
+            if same:                                   # 같은 그릇 다시 콕 → 대기 시간만 다시
+                self.pending_poke = (now, self.pending_poke[1])
+                return
+            self.pending_poke = (now, pt)
+            self.say('이걸로 바꿀게요. 옮길 곳을 두 손가락으로 짚어 주세요')
+            return
         self.pending_poke = (now, pt)
-        self.say('이거요?')
+        self.say('이거요? 옮길 곳을 두 손가락으로 짚어 주세요')
 
     def on_poke_seat(self, m):
         """세 손가락 콕 = 자리 하나. 'N명이야' 중이면 거기에 세고, 아니면 모았다가 seat_done_sec 뒤 세팅"""
@@ -184,6 +196,10 @@ class RequestRouter(Node):
         if self.pending_poke is not None and m.label in ('point2', 'point3'):
             self.pending_poke = (time.monotonic(), self.pending_poke[1])   # 손가락 바꾸는 중 → 콕 대기 연장
         if not m.confirmed:
+            return
+        if m.label == 'stop' and self.pending_poke is not None:   # 엄지 척: 선택 취소 (로봇 정지는 safety_monitor)
+            self.pending_poke = None
+            self.say('선택 취소했어요')
             return
         if self.offer_active and m.label in ('push', 'thumbs_up'):
             return                    # 제안에 대한 승낙/거절 → decision_node 가 처리
@@ -291,10 +307,17 @@ class RequestRouter(Node):
 
     def tick(self):
         now = time.monotonic()
-        if self.pending_poke is not None and now - self.pending_poke[0] > self.get_parameter('poke_followup_sec').value:
+        wait = self.get_parameter('poke_followup_sec').value
+        if self.pending_poke is not None and now - self.pending_poke[0] > wait:
             if self.get_parameter('poke_default').value == 'bring_dish':
                 self.emit('bring_dish', {'point': self.pending_poke[1]}, 'poke', 'poke')
+            else:
+                self.say('옮길 곳이 없어서 선택 취소했어요')
             self.pending_poke = None
+        st = {'state': 'idle'} if self.pending_poke is None else {
+            'state': 'selected', 'point': self.pending_poke[1],
+            'left_sec': round(max(0.0, wait - (now - self.pending_poke[0])), 1)}
+        self.state_pub.publish(String(data=json.dumps(st)))
         if self.seat_free is not None and now - self.seat_free['t'] > self.get_parameter('seat_done_sec').value:
             seats = self.seat_free['seats']
             self.seat_free = None
