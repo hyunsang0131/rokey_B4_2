@@ -16,11 +16,18 @@ LOG=~/data/integ_1130/logs/real_$(date +%m%d_%H%M%S)_${1:-move}.log
 ln -sf $LOG ~/data/integ_1130/logs/latest.log
 ARG=""
 [ "$1" = dry ] && ARG="dry_run:=true"
-# 12-03: 시스템 protobuf 가 5 이상이면 mediapipe(0.10.21, protobuf 4)가 시스템 파이썬에서 안 뜸 → 손 인식만 venv 파이썬으로
-MP_VENV=${ASSIST_MP_VENV:-$HOME/venvs/assist_mp}
-if [ -x $MP_VENV/bin/python ] && python3 -c "import google.protobuf as p,sys; sys.exit(int(p.__version__.split('.')[0]) < 5)" 2>/dev/null; then
-  MPARG="mp_python:=$MP_VENV/bin/python"; echo "[실행] 손 인식은 $MP_VENV 파이썬으로 (시스템 protobuf 5 이상)"
+# 12-03: 손 인식은 ho 노트북과 같은 mediapipe 1.2.3(Tasks API) venv 파이썬으로.
+#   0.10.21(legacy API)은 왼손/오른손 판정이 Tasks 와 정반대 → 손동작 특징이 좌우로 뒤집혀 손바닥(휴지)↔손등(닦기)이 바뀜
+MP_VENV=${ASSIST_MP_VENV:-$HOME/venvs/assist_mp12}
+if [ -x $MP_VENV/bin/python ] && $MP_VENV/bin/python -c "import mediapipe as m,sys; sys.exit(hasattr(m,'solutions'))" 2>/dev/null; then
+  MPARG="mp_python:=$MP_VENV/bin/python"; echo "[실행] 손 인식은 $MP_VENV 파이썬으로 (mediapipe Tasks API)"
+else
+  echo "[경고] $MP_VENV 에 mediapipe 1.x(Tasks API)가 없어요 → 손바닥/손등이 뒤바뀔 수 있음"
+  echo "       python3 -m venv --system-site-packages ~/venvs/assist_mp12 && ~/venvs/assist_mp12/bin/pip install mediapipe==1.2.3 'numpy<2'"
 fi
+# 12-03: 비전 노드에 pts_cam_m(마스크 3D 점) 패치가 없으면 매직블록 방향(짧은 쪽 집기)·그릇 테두리 중심 보정이 안 됨
+RIMV3=$HOME/data/vision_ultra/Real_Ultra_Choijong/cobot2_tableware_vision_v23/ros_debug/tableware_seg_depth_rim_v3.py
+grep -q pts_cam_m $RIMV3 2>/dev/null || echo "[경고] 비전 rim_v3 에 pts_cam_m 패치 없음 → cp $(dirname $(dirname $(readlink -f $0)))/vision/tableware_seg_depth_rim_v3.py $RIMV3"
 EXTRA=$(printf '%s ' "$@" | tr ' ' '\n' | grep ':=' | tr '\n' ' ')   # 12-03: launch 인자 그대로 (예: use_voice:=true voice_mic:=false)
 if [ "$1" = noscan ]; then          # 12-01 형님: 스캔 안 하고 지난 스캔 결과(logs/last_scan.json)로 동작만 다시 시험
   ARG="scan_on_start:=false"; export SPECIAL_REUSE_SCAN=1

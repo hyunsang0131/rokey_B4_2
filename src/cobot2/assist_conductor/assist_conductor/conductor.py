@@ -198,16 +198,25 @@ class Conductor(Node):
         if not self.cam_cli.wait_for_services(timeout_sec=3.0):
             self.get_logger().warn(f"카메라 노드 {self.g('camera_node')} 파라미터 서비스 없음")
             return False
-        fut = self.cam_cli.set_parameters([Parameter('rgb_camera.color_profile', value=color),
-                                           Parameter('depth_module.depth_profile', value=depth)])
-        done = threading.Event()
-        fut.add_done_callback(lambda _f: done.set())
-        if not done.wait(10.0) or fut.result() is None:
-            return False
-        bad = [r.reason for r in fut.result().results if not r.successful]
-        if bad:
-            self.get_logger().warn(f'카메라 해상도 변경 거부: {bad}')
-        return not bad
+        # realsense2_camera 4.59: 프로필만 바꾸면 're-enable the stream for the change to take effect' 경고만 내고
+        # 그대로 640x480 으로 나옴 (12-03 실물: RL 이 640x480 15fps 로 돌았음) → 스트림을 껐다 켜야 새 해상도로 열림
+        steps = [[Parameter('enable_color', value=False), Parameter('enable_depth', value=False)],
+                 [Parameter('rgb_camera.color_profile', value=color),
+                  Parameter('depth_module.depth_profile', value=depth)],
+                 [Parameter('enable_color', value=True), Parameter('enable_depth', value=True)]]
+        for params in steps:
+            fut = self.cam_cli.set_parameters(params)
+            done = threading.Event()
+            fut.add_done_callback(lambda _f: done.set())
+            if not done.wait(10.0) or fut.result() is None:
+                self.get_logger().warn(f'카메라 파라미터 응답 없음: {[p.name for p in params]}')
+                return False
+            bad = [r.reason for r in fut.result().results if not r.successful]
+            if bad:
+                self.get_logger().warn(f'카메라 파라미터 거부 {[p.name for p in params]}: {bad}')
+                return False
+            time.sleep(0.5)
+        return True
 
     def _docker(self, verb, name):
         r = subprocess.run(['docker', verb, name], capture_output=True, text=True, check=False)
