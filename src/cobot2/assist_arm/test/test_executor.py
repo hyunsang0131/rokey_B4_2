@@ -1412,3 +1412,41 @@ def test_clear_looks_at_shelf_every_command_12_03(db):
         tm.detect_shelf = lambda classes, view: looks.append(view) or []
         run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}})
     assert looks.count('shelf_top') == 2
+
+
+def test_held_tilt_is_levelled_by_wrist_when_placing_12_03():
+    """12-03 실물 실측: 밥그릇·접시는 벽이 벌어져 쥔 반대쪽이 내려간 채 들림 (밥 11/60 mm → 10.6°, 접시 56/215 mm
+    → 15.1°). 놓을 때 쥔 점(손끝)은 그대로 두고 손목을 돌려 식기 아래 축을 수직으로. 국그릇은 보정 없음."""
+    from scipy.spatial.transform import Rotation
+    from assist_arm.execution.robot_io import held_tilt_normal
+    io = _grip_io(True)
+    io.place_hold_rotation = lambda item, xy, off, ori, rim, z, lift: (off, ori)
+    for item, deg in (('rice_bowl', 10.6), ('plate', 15.1)):
+        off = np.array([-float(CURRENT['items'][item]['rim']['radius_mm']), 0.0])     # 로봇 쪽(−x) 테두리를 쥠
+        io.held_rim, io.holding = (off, [0.0, 180.0, 0.0]), item
+        tgt, pre = RobotIO.place_pose(io, item, [500.0, 0.0])
+        r = Rotation.from_euler('ZYZ', tgt[3:], degrees=True)
+        n_tool = Rotation.from_euler('ZYZ', [0.0, 180.0, 0.0], degrees=True).inv().apply(held_tilt_normal(off, deg))
+        assert np.allclose(r.apply(n_tool), [0, 0, -1], atol=1e-6)                   # 식기 아래 축이 수직
+        tip = np.array(tgt[:3]) + r.apply([0, 0, 72.0])
+        assert tip[0] == pytest.approx(500.0 + off[0]) and tip[1] == pytest.approx(0.0)   # 쥔 점 그대로 (처짐 xy 보정 없음)
+        assert np.degrees(r.inv().apply([0, 0, -1])[2] * 0 + np.arccos(-r.apply([0, 0, 1])[2])) == pytest.approx(deg, abs=0.05)
+        assert pre[2] - tgt[2] == pytest.approx(float(CURRENT['items'][item].get('pre_lift', 120.0)))
+    io.held_rim, io.holding = (np.array([-69.5, 0.0]), [0.0, 180.0, 0.0]), 'soup_bowl'
+    tgt, _ = RobotIO.place_pose(io, 'soup_bowl', [500.0, 0.0])
+    assert tgt[3:] == [0.0, 180.0, 0.0]                                              # 국그릇: 그대로
+
+
+def test_far_side_goes_up_when_levelling_12_03():
+    """쥔 반대쪽(가운데 쪽)이 내려가 있었으니, 손목을 돌리면 가운데 쪽 점이 올라가야 한다."""
+    from scipy.spatial.transform import Rotation
+    from assist_arm.execution.robot_io import held_tilt_normal, level_place_pose
+    off = np.array([-55.0, 0.0])                                   # 쥔 점은 가운데보다 −x
+    ori = [0.0, 180.0, 0.0]
+    r0 = Rotation.from_euler('ZYZ', ori, degrees=True)
+    tilt = Rotation.from_rotvec(np.radians(10.6) * np.array([0.0, 1.0, 0.0]))      # 가운데(+x) 쪽이 내려가게
+    far_tool = r0.inv().apply(tilt.apply([110.0, 0.0, 0.0]))       # 쥔 점 기준 먼 쪽 끝 (툴 좌표, 기울어진 채)
+    assert r0.apply(far_tool)[2] < 0                               # 처음엔 먼 쪽이 낮음
+    pose = level_place_pose([0.0, 0.0, 0.0], ori, held_tilt_normal(off, 10.6), 72.0)
+    r = Rotation.from_euler('ZYZ', pose[3:], degrees=True)
+    assert abs(r.apply(far_tool)[2]) < 0.5                         # 수평이 됨

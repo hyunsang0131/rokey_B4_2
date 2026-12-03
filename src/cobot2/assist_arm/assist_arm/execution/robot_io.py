@@ -44,6 +44,8 @@ def held_tilt_shift(rim, offset, layout=None):
     닿은 끝이 미끄러지지 않으면 평평해질 때 가운데가 쥔 쪽으로 2r(1 − cosθ) 당겨진다 (마찰 없이 미끄러지면 0).
     → 그만큼(× place_tilt_slide_ratio, 0~1) 쥔 곳에서 가운데 쪽으로 더 가서 놓는다. offset = 쥔 점 − 가운데."""
     rim = rim or {}
+    if float(rim.get('hold_tilt_deg', 0.0)) > 0.0 and (layout or {}).get('hold_tilt_compensation', True):
+        return np.zeros(2)                             # 12-03: 손목으로 수평을 맞추면 처짐 xy 보정은 안 함
     sag = float(rim.get('hold_sag_mm', 0.0))
     off = np.asarray(offset, float)
     n = float(np.linalg.norm(off))
@@ -53,6 +55,32 @@ def held_tilt_shift(rim, offset, layout=None):
     theta = np.arcsin(min(1.0, sag / (2.0 * r)))
     ratio = float((layout or {}).get('place_tilt_slide_ratio', 0.5))
     return -off / n * ratio * 2.0 * r * (1.0 - np.cos(theta))
+
+
+def held_tilt_normal(offset, tilt_deg):
+    """12-03: 테두리 한쪽을 쥔 식기의 '아래쪽' 축 (베이스, 손목이 수직일 때). 벽이 벌어져 쥔 반대쪽(가운데 쪽)이
+    tilt_deg 만큼 내려간다 → 아래 축은 수직에서 쥔 쪽으로 기운다. offset = 쥔 점 − 가운데 (xy)."""
+    off = np.asarray(offset, float)[:2]
+    u = off / max(float(np.linalg.norm(off)), 1e-9)   # 가운데 → 쥔 점
+    t = np.radians(float(tilt_deg))
+    return np.array([u[0] * np.sin(t), u[1] * np.sin(t), -np.cos(t)])
+
+
+def level_place_pose(tip, orientation, normal_base, tip_below_tcp):
+    """12-03: 손 안에서 기운 식기(아래 축 normal_base: 손목이 orientation 일 때 베이스 방향)가 수평이 되도록 손목을
+    돌린 TCP 자세. 손끝(쥔 점) tip 은 그대로 (최소 회전 — 툴 z 둘레 비틀림 없음). → [x, y, z, a, b, c] (ZYZ °)."""
+    r_nom = Rotation.from_euler('ZYZ', orientation, degrees=True)
+    n = r_nom.inv().apply(np.asarray(normal_base, float))     # 툴 좌표
+    n = n / max(float(np.linalg.norm(n)), 1e-9)
+    axis = np.cross(n, [0.0, 0.0, 1.0])
+    s_ = float(np.linalg.norm(axis))
+    r_fix = Rotation.from_rotvec(axis / s_ * float(np.arctan2(s_, float(n[2])))) if s_ > 1e-9 else Rotation.identity()
+    r = r_nom * r_fix
+    tcp = np.asarray(tip, float) - r.apply([0.0, 0.0, float(tip_below_tcp)])
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', message='Gimbal lock detected.*', category=UserWarning)
+        euler = r.as_euler('ZYZ', degrees=True)
+    return [*tcp.tolist(), *[float(v) for v in euler]]
 
 
 def neighbor_gap(p, n):
@@ -787,7 +815,13 @@ class RobotIO:
         else:
             orientation = self.slot_orientation(item, xy)
         tgt = [*xy, z] + orientation
-        pre = tgt[:2] + [z + float(c.get('pre_lift', 120.0))] + tgt[3:]
+        deg = float((rim or {}).get('hold_tilt_deg', 0.0))
+        if held_rim and deg > 0.0 and self.layout.get('hold_tilt_compensation', True):
+            # 12-03 실물: 밥그릇·접시는 벽이 벌어져 수직 손가락으로 쥐면 쥔 반대쪽이 내려간 채 들려(실측 바닥 굽 끝 높이 차
+            # 밥 11/60 mm → 10.6°, 접시 56/215 mm → 15.1°) 기울어 놓였다 → 쥔 점은 그대로 두고 손목을 그만큼 돌려 수평으로
+            tgt = level_place_pose([*xy, tip_z], orientation, held_tilt_normal(offset, deg),
+                                   float(self.layout.get('tip_below_tcp_mm', 72.0)))
+        pre = tgt[:2] + [tgt[2] + float(c.get('pre_lift', 120.0))] + tgt[3:]
         return tgt, pre
 
     def place_hold_rotation(self, item, xy, offset, orientation, rim, z, lift):

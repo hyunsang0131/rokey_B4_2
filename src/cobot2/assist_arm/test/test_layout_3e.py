@@ -41,11 +41,15 @@ def test_rim_pick_and_place_preserve_the_item_center():
     assert moves[1] == pytest.approx([480, -362, 66.2, 0, 180, 90])   # 선반 면 −10.8 + 림 22 − 깊이 17 + 72
     assert grips[0] == (False, 190)                    # 11-30 미리 좁힘: 테두리 3 + 여유 8×2
     io.place('plate', [400, 0])
-    # 12-02: 한쪽을 쥐어 처진 접시는 쥔 곳에서 가운데 쪽으로 2r(1 − cosθ) × 비율만큼 더 가서 놓는다 (θ = asin(75 / 228))
+    # 12-03: 접시는 쥔 반대쪽이 15.1° 내려간 채 들림 → 처짐 xy 보정 대신 쥔 점(손끝)은 그대로 두고 손목을 돌려 수평으로
+    import numpy as np
+    from scipy.spatial.transform import Rotation
     shift = held_tilt_shift(LAYOUT['items']['plate']['rim'], held_offset, LAYOUT)
-    assert shift[1] < 0 and abs(shift[0]) < 1e-9
-    assert list(moves[4][:2] - held_offset - shift) == pytest.approx([400, 0])
-    assert moves[4] == pytest.approx([400, 115 + shift[1], 74.2, 0, 180, 90])   # 식탁 −2.8 (11-29 네오프렌) + 22 − 17 + 72
+    assert list(shift) == [0.0, 0.0]
+    r = Rotation.from_euler('ZYZ', moves[4][3:], degrees=True)
+    tip = np.asarray(moves[4][:3]) + r.apply([0.0, 0.0, 72.0])
+    assert tip == pytest.approx([400, 115, 2.2])                 # 식탁 −2.8 (11-29 네오프렌) + 22 − 17
+    assert np.degrees(np.arccos(-r.apply([0, 0, 1])[2])) == pytest.approx(15.1, abs=0.05)
     table_offset, _ = io.rim_pose([400, 0], LAYOUT['items']['plate']['rim'])
     assert list(table_offset) == [-114.0, 0]   # 11-29 접시 지름 실측 228
 
@@ -148,6 +152,7 @@ def test_place_rotates_hold_away_from_neighbor_dish_12_02():
     io.holding, io.held_rim = 'rice_bowl', (offset, ori)
     rice, soup = [600.0, -90.0], {'xy': [600.0, 45.0], 'radius': LAYOUT['items']['soup_bowl']['rim']['radius_mm']}
     io.place_neighbors = None
+    io.layout = {**io.layout, 'hold_tilt_compensation': False}   # 12-03 손목 기울기 보정은 따로 시험 (여기는 돌림만)
     tgt0, _ = io.place_pose('rice_bowl', rice)
     assert neighbor_gap(tgt0[:2], soup) < 20.0                  # 그대로면 닿음 (10 mm)
     io.place_neighbors = [soup]
