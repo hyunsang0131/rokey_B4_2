@@ -64,6 +64,7 @@ class Conductor(Node):
         self.rl_pub = self.create_publisher(TaskRequest, '/rl/request', 10)
         self.say_pub = self.create_publisher(String, '/assist/announce', 10)
         self.phase_pub = self.create_publisher(String, '/conductor/phase', 10)
+        self.done_pub = self.create_publisher(String, '/assist/task_done', 10)   # world_bridge action_log 닫기 (RL 작업)
         self.create_subscription(TaskRequest, '/assist/request', self.on_request, 10, callback_group=cbg)
         self.create_subscription(String, '/rl/status', self.on_rl_status, 10, callback_group=cbg)
         self.create_subscription(String, '/assist/state', self.on_gesture_state, 10, callback_group=cbg)
@@ -157,6 +158,8 @@ class Conductor(Node):
             else:
                 state, msg = self.rl_result.get('state'), self.rl_result.get('msg', '')
             self.get_logger().info(f'RL {task} → {state} {msg}')
+            self.done_pub.publish(String(data=json.dumps({'task': task, 'ok': state == 'done', 'reason': msg},
+                                                         ensure_ascii=False)))
             if state == 'failed' and msg and msg != 'timeout':
                 self.say(msg)                          # rl_service 는 실패 이유를 말하지 않음 (예: '목적지 근처에 다른 물체가 있어요')
             elif state == 'failed':
