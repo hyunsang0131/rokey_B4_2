@@ -4,12 +4,12 @@
 #   코드: 이 작업공간 src/cobot2/yolo_container (assist_yolo, od_msg) → /ros2_ws/src
 #   모델: merged_v2 best.pt (손동작 비전과 같은 파일) → /yolo_train/merged_v2/best.pt
 # 다시 빌드만: scripts/rl_vision_container.sh build
-# GPU(RTX) 사용: 기본 켬. 끄려면 GPU=0 (12-03: CPU 682 ms → GPU 7 ms / 장)
+# GPU(RTX) 사용: 기본 끔 (RL 결과 바뀌지 않게). 켜려면 GPU=1 (12-03: CPU 682 ms → GPU 7 ms / 장)
 set -e
 NAME=${NAME:-yolo-detection-rl}
 IMAGE=${IMAGE:-yolo-detection-snap:1130}
 WS=$(cd "$(dirname "$0")/.." && pwd)
-GPU=${GPU:-1}
+GPU=${GPU:-0}
 MODEL_DIR=${MODEL_DIR:-$HOME/data/vision_ultra/Real_Ultra_Choijong/cobot2_tableware_vision_v23/runs/merged_v2/weights}
 [ -f "$MODEL_DIR/best.pt" ] || { echo "모델 없음: $MODEL_DIR/best.pt (MODEL_DIR=... 로 지정)"; exit 1; }
 if [ "$1" != build ] && ! docker inspect "$NAME" >/dev/null 2>&1; then
