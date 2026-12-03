@@ -41,6 +41,8 @@ class Conductor(Node):
         super().__init__('conductor')
         p = self.declare_parameter
         p('start_phase', R.READY)
+        p('voice_only_tasks', ['pour_water'])    # 손동작으로 오면 무시 (물은 음성으로만)
+        p('after_done_tasks', ['wipe_table'])    # 정리 끝(DONE) 뒤에도 받는 작업
         p('allow_gesture_any_phase', False)   # true: 상차림 없이도 손동작 작업 허용 (손동작만 시험할 때)
         p('seat_presets_json', '{"1": [400.0, -265.0], "2": [400.0, 265.0], "3": [670.0, 0.0]}')
         p('switch_camera', True)
@@ -49,8 +51,8 @@ class Conductor(Node):
         p('camera_info_topic', '/camera/color/camera_info')
         p('depth_info_topic', '/camera/aligned_depth_to_color/camera_info')   # 깊이까지 나와야 준비 끝
         p('camera_ready_sec', 20.0)
-        p('rl_color_profile', '1280x720x30')
-        p('rl_depth_profile', '848x480x30')
+        p('rl_color_profile', '1280x720x15')
+        p('rl_depth_profile', '848x480x15')
         p('gesture_color_profile', '640x480x15')
         p('gesture_depth_profile', '640x480x15')
         p('camera_settle_sec', 2.0)
@@ -118,14 +120,15 @@ class Conductor(Node):
 
     # ------------------------------------------------------------------ 요청
     def on_request(self, m):
-        target, why = R.route(m.task, self.phase, self.g('allow_gesture_any_phase'))
+        target, why = R.route(m.task, self.phase, self.g('allow_gesture_any_phase'), m.source,
+                              list(self.g('voice_only_tasks') or []), list(self.g('after_done_tasks') or []))
         if target == 'both':
             self.rl_pub.publish(m)
             self.gesture_pub.publish(m)
             return
         if target == 'reject':
             self.get_logger().info(f'거절 {m.task} ({m.source}) 단계 {self.phase}: {why}')
-            if m.source != 'gesture':                 # 손동작 오인식마다 말하지 않음 (음성·텍스트만 대답)
+            if m.source != 'gesture' and why:         # 손동작 오인식마다 말하지 않음 (음성·텍스트만 대답)
                 self.say(why)
             return
         with self.lock:

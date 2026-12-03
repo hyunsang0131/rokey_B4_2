@@ -50,3 +50,11 @@ def test_gesture_busy():
     assert not R.gesture_busy('SAFETY_STOP — reset')
     assert R.gesture_busy('POUR_WATER {} (gesture)')
     assert not R.gesture_busy('')
+
+
+def test_voice_only_and_after_done():
+    vo, ad = ['pour_water'], ['wipe_table']
+    assert R.route('pour_water', R.MEAL, False, 'gesture', vo, ad)[0] == 'reject'
+    assert R.route('pour_water', R.MEAL, False, 'voice', vo, ad)[0] == 'gesture'
+    assert R.route('wipe_table', R.DONE, False, 'gesture', vo, ad)[0] == 'gesture'
+    assert R.route('bring_tissue', R.DONE, False, 'gesture', vo, ad)[0] == 'reject'

@@ -2,6 +2,8 @@
 conductor:
   ros__parameters:
     start_phase: READY                  # READY: 상차림부터 / MEAL: 상차림 건너뛰고 식사 단계부터 (손동작만 시험)
+    voice_only_tasks: [pour_water]      # 12-03: 손동작(🤙)으로 온 물은 무시 — 물은 음성 "N번 자리에 물 놔줘" 로만 (오인식으로 물을 또 따랐음)
+    after_done_tasks: [wipe_table]      # 12-03: 정리 끝(DONE) 뒤에도 식탁 닦기는 받음
     allow_gesture_any_phase: false      # true 면 단계와 관계없이 손동작 작업 허용
     # RL_final table_layout.yaml seat_presets 와 같아야 함 (손동작 세 손가락 콕 → 가까운 자리 번호)
     seat_presets_json: '{"1": [400.0, -265.0], "2": [400.0, 265.0], "3": [670.0, 0.0]}'
@@ -11,8 +13,8 @@ conductor:
     depth_info_topic: /camera/aligned_depth_to_color/camera_info
     camera_ready_sec: 20.0
     camera_node: /camera                # real_gesture 의 rs_launch (camera_namespace:=/, camera_name 기본 camera)
-    rl_color_profile: 1280x720x30       # RL_final rl_test.launch.py 와 같음
-    rl_depth_profile: 848x480x30
+    rl_color_profile: 1280x720x15       # 해상도는 RL_final 과 같게. 12-03: 30 fps 에선 정리 중 영상(정렬 깊이)이 끊김 → 15 fps
+    rl_depth_profile: 848x480x15
     gesture_color_profile: 640x480x15   # ho_final real_gesture.launch.py 와 같음 (손동작 학습·특수동작 스캔 기준)
     gesture_depth_profile: 640x480x15
     camera_settle_sec: 2.0

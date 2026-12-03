@@ -19,8 +19,12 @@ RL_TASKS = ('seat_setting', 'clear_all', 'move_dish')
 PASS_ANY_PHASE = ('cancel', 'resume')
 
 
-def route(task, phase, allow_gesture_any_phase=False):
-    """→ (대상, 이유). 대상: 'rl' | 'gesture' | 'both' | 'reject'. 이유는 reject 일 때 사람에게 할 말"""
+def route(task, phase, allow_gesture_any_phase=False, source='', voice_only=(), after_done=()):
+    """→ (대상, 이유). 대상: 'rl' | 'gesture' | 'both' | 'reject'. 이유는 reject 일 때 사람에게 할 말
+    voice_only: 손동작으로 오면 무시할 작업 (12-03: 물은 음성 "N번 자리에 물 놔줘" 로만 — 🤙 오인식으로 물을 또 따랐음)
+    after_done: 정리 끝(DONE) 뒤에도 받을 손동작 작업 (12-03: 다 치운 뒤 식탁 닦기)"""
+    if task in voice_only and source == 'gesture':
+        return 'reject', ''
     if task == 'cancel':
         return 'both', ''
     if task in PASS_ANY_PHASE:
@@ -37,6 +41,8 @@ def route(task, phase, allow_gesture_any_phase=False):
         return 'reject', '아직 차린 상이 없어요' if phase == READY else '이미 치웠어요'
     if phase == MEAL or allow_gesture_any_phase:
         return ('rl' if task == 'move_dish' else 'gesture'), ''
+    if phase == DONE and task in after_done:
+        return 'gesture', ''
     return 'reject', '먼저 상을 차려 주세요' if phase == READY else '오늘 식사는 끝났어요'
 
 
