@@ -36,6 +36,7 @@ setup(
             # 결정·실행층
             'task_manager = assist_arm.execution.task_manager:main',
             'rl_table_test = assist_arm.execution.rl_table_test:main',   # 12-02 RL 실물 시험 (rl_test.launch.py)
+            'rl_service = assist_arm.execution.rl_service:main',         # 12-03 통합: 지휘자 요청(/rl/request)만 실행 (rl_stack.launch.py)
             'decision_node = assist_arm.execution.decision_node:main',
             'music_node = assist_arm.execution.music_node:main',
             # 안전층

@@ -188,7 +188,7 @@ class RobotIO:
         import rclpy
         import DR_init
         robot_id = self.g('robot_id')
-        self.dsr_node = rclpy.create_node('assist_task_dsr', namespace=robot_id)
+        self.dsr_node = rclpy.create_node(os.environ.get('ASSIST_DSR_NODE', 'assist_task_dsr'), namespace=robot_id)   # 12-03 통합: 두 실행기가 같이 뜰 때 이름 충돌 방지
         # 클래스 메서드에서 __dsr__* 속성에 직접 대입하면 파이썬이 이름을 바꾼다.
         setattr(DR_init, '__dsr__id', robot_id)
         setattr(DR_init, '__dsr__model', self.g('robot_model'))
