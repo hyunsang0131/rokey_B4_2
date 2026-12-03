@@ -20,17 +20,18 @@ END_QUIET = 8                      # 640 ms 조용하면 한 마디 끝
 MIN_SPEECH = 4                     # 320 ms 보다 짧으면 버림 (기침·딸깍)
 MAX_FRAMES = 75                    # 6 s 넘으면 자름
 
-# Whisper 가 '자비스' 를 적는 여러 모양 (문장 맨 앞만 봄)
-WAKE_RE = re.compile(r'^\W*(자\s*비\s*[스쓰즈]|쟈\s*비\s*[스쓰]|[차짜하사샤]\s*비\s*[스쓰]|자\s*빗\s*스|jarvis|jervis)\W*', re.I)
+# Whisper 가 '자비스' 를 적는 여러 모양. 12-03 밤: 시끄러운 방에선 대화가 이어져 한 마디가 6 초로 잘리고 자비스가
+#   문장 중간·끝에 옴 ('…그래 자비스', '자 미쓰') → 문장 어디든 찾고, 마지막 자비스 뒤를 명령으로
+WAKE_RE = re.compile(r'(자\s*[비미삐]\s*[스쓰즈]|쟈\s*[비미]\s*[스쓰즈]|[차짜]\s*비\s*[스쓰]|jarvis|jervis|javis)', re.I)
 HANGUL = re.compile(r'[가-힣]')
 
 
 def split_wake(text):
-    """'자비스, 다 치워줘' → (True, '다 치워줘'). 자비스로 시작 안 하면 (False, '')"""
-    m = WAKE_RE.match(text or '')
-    if not m:
+    """'…그래 자비스, 다 치워줘' → (True, '다 치워줘'). 자비스가 없으면 (False, '')"""
+    hits = list(WAKE_RE.finditer(text or ''))
+    if not hits:
         return False, ''
-    rest = text[m.end():].strip()
+    rest = re.sub(r'^\W+', '', text[hits[-1].end():]).strip()
     return True, rest if len(HANGUL.findall(rest)) >= 2 else ''
 
 

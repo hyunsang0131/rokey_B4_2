@@ -11,6 +11,14 @@ def test_split_wake():
     assert split_wake('다 치워줘')[0] is False
     assert split_wake('MBC 뉴스 이덕영입니다.')[0] is False
     assert split_wake('') == (False, '')
+    # 12-03 밤 실물: 시끄러운 방에서 자비스가 문장 중간·끝
+    assert split_wake('내 아래 내 아래 그래 자비스') == (True, '')
+    assert split_wake('자 미쓰') == (True, '')
+    assert split_wake('우리집 개가 너보다 말 잘듣겠다 자비쓰')[0] is True
+    assert split_wake('왜 안되는데 자비스 자비스') == (True, '')
+    assert split_wake('아까 그거 말이야 자비스 다 치워줘') == (True, '다 치워줘')
+    assert split_wake('서비스 좋네요')[0] is False
+    assert split_wake('자비로운 사람')[0] is False
 
 
 def _frames(rms_list, seed=0):
