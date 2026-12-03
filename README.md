@@ -928,7 +928,7 @@ flowchart LR
 flowchart TD
     subgraph P["인식층"]
         HP["hand_perception<br/>RealSense 손 21점"]
-        VB["voice_dev_bridge (use_voice)<br/>마이크 → STT 원문"]
+        VB["voice_dev_bridge (use_voice)<br/>voice.py 호출어 + STT 원문"]
     end
     subgraph I["해석층"]
         IN["intent_node<br/>gesture_node · finger_pointer · request_router"]
@@ -944,17 +944,18 @@ flowchart TD
     VG -->|"/assist/request<br/>source=voice"| TM
     IN -.->|"/user/gesture, /assist/select_state"| VG
     TM -.->|"/assist/state"| VG
-    VG -->|"/voice/command (원문)"| SM["safety_monitor<br/>'멈춰' 정지 · '계속' 재개"]
+    VG -->|"/voice/command (안전 단어 문장만)"| SM["safety_monitor<br/>'멈춰' 정지 · '계속' 재개"]
 ```
 
 | 음성 (`assist_voice/config/voice_commands.yaml`) | 요청 (`/assist/request`) | 같은 손동작 |
 |---|---|---|
-| `table_full_setup`: 전체 세팅 / 테이블 세팅 / 상 차려줘 | `seat_setting {seats}` (world DB 자리 → 없으면 `seats_file`) | 세 손가락 콕 |
+| `table_full_setup`: 전체 세팅 / 테이블 세팅 / 상 차려줘 / 식사 준비 / "N명 준비해 줘" | `seat_setting {people_count: N, target_seats: [1..N]}` (번호 상차림, 좌표는 `table_layout.yaml` `numbered_seating`) | 세 손가락 콕은 `seat_setting {seats}` (자리 확인만) |
 | `table_full_clear`: 전체 치우기 / 다 치워줘 / 정리해줘 | `clear_all {}` | V |
 
 - 동작 로직은 실행층 하나에만 있습니다. 음성은 손동작과 같은 입구로 요청만 보냅니다. RL 정책(현상 님)이 `seat_setting`·`clear_all` 에 들어오면 음성도 그대로 그 동작을 씁니다.
 - **지금 상태**
-  - `seat_setting` 은 `SPECIAL_SEAT_CONFIRM_ONLY=true` 라 자리 확인만 하고 로봇은 움직이지 않습니다.
+  - 음성 번호 상차림(상엽 님 e1d1162a): 1명 → 1번, 2명 → 1·2번, 3명 → 1·2·3번 자리에 밥그릇·국그릇·숟가락·포크를 사진 좌표대로 놓습니다. 인원을 안 말하면 "몇 명 준비할까요?" 를 묻습니다. 좌표가 `calibrated: false` 인 동안은 `dry_run:=true` 에서만 되고 실물은 실행기가 거부합니다.
+  - 세 손가락 콕 `seat_setting {seats}` 은 `SPECIAL_SEAT_CONFIRM_ONLY=true` 라 자리 확인만 하고 로봇은 움직이지 않습니다.
   - `clear_all` 은 규칙 기반 정리(`planner_mode: rule`)가 실제로 움직이고, 끝나면 마무리합니다. V 와 같습니다.
 - **충돌 규칙**(`voice_gate`)
   - 손동작 확정이나 손동작 요청 뒤 2 s 동안은 음성을 거부합니다.
@@ -963,7 +964,7 @@ flowchart TD
   - 실행기가 `OBSERVING/IDLE/HOME` 이 아니면 거부합니다. 큐에 쌓지 않고 `/voice/gate_log` 와 로그에만 남깁니다.
 - **신뢰도**: 문구 일치 점수(×STT 신뢰도)가 `min_confidence` 0.75 보다 낮거나, 부정("치우지 마")이거나, 두 명령이 섞이면 실행하지 않습니다.
 - **확인 단계**: `voice_confirm:=true` 면 실행 전에 "…할까요?" 를 묻고, '네' 를 들어야 실행합니다(8 s).
-- **안전 단어**: "멈춰/정지/스톱"은 명령으로 실행하지 않습니다. 원문을 `/voice/command` 로 넘기고 기존 safety_monitor 가 정지합니다.
+- **안전 단어**: "멈춰/정지/스톱"은 명령으로 실행하지 않습니다. 안전 단어가 든 문장만 `/voice/command` 로 넘기고 기존 safety_monitor 가 정지합니다. 다른 문장은 넘기지 않습니다(router 도 `/voice/command` 를 해석해서 두 번 나가지 않게).
 
 ### 14.2 실행·시험
 
@@ -974,10 +975,11 @@ ros2 launch assist_special real_gesture.launch.py use_voice:=true voice_mic:=fal
 #   voice_confirm:=true  voice_min_confidence:=0.8
 ros2 launch assist_voice voice.launch.py mic:=false                                # 음성 gate 만 (로봇·카메라 없음)
 
-ros2 topic pub --once /voice/text_in std_msgs/msg/String "{data: '전체 세팅'}"
+ros2 topic pub --once /voice/text_in std_msgs/msg/String "{data: '두 명 준비해 줘'}"
+ros2 topic pub --once /voice/text_in std_msgs/msg/String "{data: '전체 세팅'}"   # → "몇 명 준비할까요?" → '세 명'
 ros2 topic pub --once /voice/text_in std_msgs/msg/String "{data: '전체 치우기'}"
 ros2 topic echo /assist/request      # task: seat_setting / clear_all, source: voice
 ros2 topic echo /voice/gate_log      # 실행/거부 이유
 ```
 
-마이크를 쓰려면 저장소 루트에 voice_dev 가상환경 `.venv`, `OPENAI_API_KEY`, 마이크·Vosk 모델 경로(`voice_dev/config/voice_config.yaml`)가 필요합니다. 자세한 내용은 `docs/VOICE_README.md` 를 보세요. `intent_node` 안의 `voice_command_node` 는 `enabled: false` 그대로 둡니다(마이크는 `voice_dev_bridge` 하나만).
+마이크는 voice 브랜치 `voice.py`(voice_processing 호출어 + STT, `share/voice_processing/resource/.env` 의 `OPENAI_API_KEY`)를 씁니다. `voice_dev/` 는 독립 음성 시험용입니다(`docs/VOICE_README.md`). 번호 상차림 좌표 보정은 `docs/VOICE_MEAL_INTEGRATION.md` 를 보세요. `intent_node` 안의 `voice_command_node` 는 `enabled: false` 그대로 둡니다(마이크는 `voice_dev_bridge` 하나만).

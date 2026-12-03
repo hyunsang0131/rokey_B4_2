@@ -9,12 +9,35 @@ import re
 from dataclasses import dataclass, field
 
 _STRIP = re.compile(r"[\s.,!?~·…\"'“”‘’()\[\]{}:;\-]+")
-RESERVED = {'tasks', 'long_actions', 'negation_words', 'stop_words', 'confirm_yes', 'confirm_no'}
+RESERVED = {'tasks', 'long_actions', 'negation_words', 'stop_words', 'confirm_yes', 'confirm_no',
+            'max_people', 'setup_count_verbs', 'safety_words'}
 DEFAULT_TASKS = {'table_full_setup': 'seat_setting', 'table_full_clear': 'clear_all'}
+
+# 인원 (상엽 님 번호 상차림과 같게: N명 → 자리 1..N)
+_NUM_WORD = {'한': 1, '하나': 1, '일': 1, '두': 2, '둘': 2, '이': 2, '세': 3, '셋': 3, '삼': 3,
+             '네': 4, '넷': 4, '사': 4, '다섯': 5, '오': 5}
+_PEOPLE = re.compile(r'(\d+|다섯|하나|한|두|둘|세|셋|네|넷|일|이|삼|사|오)(?:명|사람|분)')
+_BARE_COUNT = {'하나': 1, '한': 1, '둘': 2, '두': 2, '셋': 3, '세': 3, '넷': 4,
+               '1': 1, '2': 2, '3': 3, '4': 4}
 
 
 def norm(text):
     return _STRIP.sub('', str(text or '')).lower()
+
+
+def _num(tok):
+    return int(tok) if tok.isdigit() else _NUM_WORD.get(tok)
+
+
+def parse_people(text, bare=False):
+    """'두 명', '3명', '세 분' → 인원 수. bare=True 면 대답으로 온 '둘'·'2' 만 있어도 인정 (몇 명? 질문의 대답)"""
+    t = norm(text)
+    m = _PEOPLE.search(t)
+    if m:
+        return _num(m.group(1))
+    if bare and t in _BARE_COUNT:
+        return _BARE_COUNT[t]
+    return None
 
 
 def phrase_score(text_n, phrase_n):
@@ -63,6 +86,8 @@ class CommandMatcher:
         self.stop = [norm(w) for w in cfg.get('stop_words') or [] if norm(w)]
         self.yes = [norm(w) for w in cfg.get('confirm_yes') or [] if norm(w)]
         self.no = [norm(w) for w in cfg.get('confirm_no') or [] if norm(w)]
+        # "두 명 준비해 줘" 처럼 인원 + 이 말이 있으면 table_full_setup 으로 본다
+        self.count_verbs = [norm(w) for w in cfg.get('setup_count_verbs') or [] if norm(w)]
 
     @staticmethod
     def _has(text_n, words):
@@ -88,6 +113,9 @@ class CommandMatcher:
             return MatchResult(reason='stop_word')
         scores = {name: max((phrase_score(t, p) for p in c['norm']), default=0.0)
                   for name, c in self.commands.items()}
+        if ('table_full_setup' in scores and self._has(t, self.count_verbs)
+                and parse_people(t) is not None):
+            scores['table_full_setup'] = 1.0
         ranked = sorted(scores.items(), key=lambda kv: -kv[1])
         name, top = ranked[0]
         conf = round(top * max(0.0, min(1.0, float(stt_confidence))), 3)

@@ -1,15 +1,22 @@
 # 음성 명령 매핑 (assist_voice/voice_gate). voice 는 보조: 이 두 명령만 실행한다.
 #   명령이름: [인식 문구, ...]   — 공백·문장부호는 무시하고 비교, 문구가 문장 안에 들어 있으면 일치(신뢰도 1.0)
 #   비슷한 발음(오인식)은 문자열 유사도로 점수를 매기고 min_confidence(파라미터) 미만이면 실행하지 않는다.
-table_full_setup: ["전체 세팅", "테이블 세팅", "상 차려줘"]
+table_full_setup: ["전체 세팅", "테이블 세팅", "상 차려줘", "식사 준비"]
 table_full_clear: ["전체 치우기", "다 치워줘", "정리해줘"]
 
 # 명령 → 실행기 작업 (gesture 와 같은 /assist/request TaskRequest.task)
-#   table_full_setup = 세 손가락 자리 세팅과 같은 seat_setting (자리 좌표는 world DB / seats.yaml 에서)
+#   table_full_setup = seat_setting {people_count, target_seats} (번호 상차림, 좌표는 table_layout.yaml numbered_seating)
 #   table_full_clear = V 손동작과 같은 clear_all (끝나면 오늘 작업 마무리)
 tasks:
   table_full_setup: seat_setting
   table_full_clear: clear_all
+
+# ---- 테이블 세팅 인원 (상엽 님 번호 상차림: 1명 → 1번, 2명 → 1·2번, 3명 → 1·2·3번)
+# voice_gate 는 seat_setting {people_count, target_seats} 만 보낸다. 자리·식기 좌표는 실행기가
+# assist_arm/config/table_layout.yaml 의 numbered_seating(사진 환산 좌표, calibrated: true 여야 실물 동작)에서 읽는다.
+max_people: 3
+# "두 명 준비해 줘" — 인원 + 이 말이 있으면 table_full_setup
+setup_count_verbs: ["준비", "세팅", "차려"]
 
 # require_confirmation:=true 일 때 실행 전에 '네/아니오' 를 묻는 긴 동작
 long_actions: [table_full_setup, table_full_clear]
@@ -19,6 +26,9 @@ negation_words: ["말고", "지마", "지 마", "안돼", "안 돼", "취소", "
 
 # 안전 단어: 명령으로 실행하지 않고 대기 중인 확인도 취소. 실제 정지는 safety_monitor 가 /voice/command 로 처리
 stop_words: ["멈춰", "정지", "스톱", "stop"]
+# 이 말이 든 STT 문장만 /voice/command 로 넘긴다 (safety_monitor stop_words + resume_words).
+# 다른 문장은 넘기지 않는다: request_router 도 /voice/command 를 해석해서 같은 명령이 두 번 나가기 때문
+safety_words: ["멈춰", "정지", "스톱", "stop", "계속", "이어서", "다시 해", "괜찮아", "잘못"]
 
 # 확인 질문에 대한 대답
 confirm_yes: ["네", "예", "응", "그래", "좋아", "해줘", "해 줘"]

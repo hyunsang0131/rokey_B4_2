@@ -10,8 +10,9 @@ Doosan M0609 + OnRobot RG2 + 손목 RealSense D435i. **손동작(gesture)이 메
 |---|---|
 | `integrate/gesture-voice` | 통합 작업 브랜치 (ho_final 기준 + voice merge --no-ff) |
 | `origin/ho_final` (726acc1a) | 비전·손동작 최종본 (12-02). 수정 금지 |
-| `origin/feat/voice-stabilization` (0a4a22eb) | 음성 안정화. 수정 금지 |
+| `origin/feat/voice-stabilization` (e1d1162a) | 음성 안정화 + 사진 좌표 번호 상차림(12-03 12:51). 수정 금지. 0a4a22eb 까지 1차 merge, e1d1162a 를 2차 merge |
 | `backup/ho_final-20261203`, `backup/voice-stabilization-20261203` + 같은 이름의 `backup-*` 태그 | 통합 전 백업 (로컬) |
+| 태그 `backup-integrate-before-voice2-20261203` | 2차 merge 직전 통합 브랜치 |
 
 두 브랜치는 **공통 조상이 없다**(ho_final = Initial commit 위 스냅샷). voice 의 실제 출발점 `4d6ec454`(feat/v2.2-planner-db)를 기준으로 파일마다 3-way 판정해 merge 했다 (merge 커밋 메시지 참고).
 push 는 사람이 요청할 때만. force push·reset --hard·브랜치 삭제 금지.
@@ -37,9 +38,14 @@ push 는 사람이 요청할 때만. force push·reset --hard·브랜치 삭제 
 ```
 - 입력 종류(voice/gesture)는 인식층에서 서로 다른 노드가 받는다. 해석층을 거친 뒤에는 `TaskRequest.source` 로 구분한다.
 - 동작 로직은 **실행층 하나에만** 있다. 음성 쪽에 로봇 동작 코드를 만들지 말 것.
-- 같은 작업 이름: `table_full_setup` → `seat_setting {seats}` (세 손가락), `table_full_clear` → `clear_all {}` (V).
+- 같은 작업 이름: `table_full_clear` → `clear_all {}` (V 와 같음).
+- `table_full_setup` → `seat_setting {people_count: N, target_seats: [1..N]}` = 상엽 님 **번호 상차림** (e1d1162a).
+  - 1명 → 1번, 2명 → 1·2번, 3명 → 1·2·3번. 인원을 안 말하면 "몇 명 준비할까요?" 를 묻는다.
+  - 자리·식기 좌표는 실행기가 `assist_arm/config/table_layout.yaml` 의 `numbered_seating`(사진 환산 좌표)에서 읽는다. 음성 쪽에는 좌표가 없다.
+  - `calibrated: false` 면 실물(`dry_run:=false`)에서 실행기가 "번호별 상차림 좌표를 먼저 보정해 주세요" 로 거부한다. 현장 실측 후 `true`.
+  - 세 손가락 콕(`seat_setting {seats}`)은 그대로 자리 확인만 한다 (`SPECIAL_SEAT_CONFIRM_ONLY=true`). `seat_confirm_only` 는 seats 없이 people_count/target_seats 가 온 요청만 원래 seat_setting 으로 보내고 끝나면 쉬는 자세로 간다.
 - `seat_setting`·`clear_all` 의 실제 동작은 현상 님 **RL 정책**으로 바뀔 예정이다(아직 없음). 음성은 요청만 보내므로 RL 이 들어와도 고칠 것이 없다.
-  - 지금 `seat_setting` = 자리 확인만 한다 (`SPECIAL_SEAT_CONFIRM_ONLY=true`, 로봇 안 움직임).
+  - 지금 번호 상차림은 규칙 순서(1번 자리 식기를 다 놓고 2번)로 놓는다 (`table_planner._next_set` numbered).
   - 지금 `clear_all` = 규칙 기반 정리(`planner_mode: rule`)라 **로봇이 움직인다**. 끝나면 세션을 마무리한다.
 
 ## 5. voice_gate 규칙 (`assist_voice/voice_gate.py`)
@@ -54,17 +60,20 @@ push 는 사람이 요청할 때만. force push·reset --hard·브랜치 삭제 
   - 두 명령 점수 차가 `ambiguity_margin` 미만
   - 같은 명령이 3 s 안에 다시 들어옴
 - `require_confirmation:=true` 면 `long_actions` 는 "…할까요?" 를 묻고, '네' 를 들은 뒤에만 실행한다(`confirm_timeout_sec` 8).
-- 안전 단어("멈춰/정지/스톱")는 명령이 아니다. STT 원문을 `/voice/command` 로 넘기고(`forward_to_safety`), `safety_monitor` 가 기존대로 정지하거나 '계속' 으로 재개한다.
-- voice_dev 자체 의도(LLM) 결과는 `/voice/intent_request` 로 remap 해 로그만 남긴다. 브릿지는 `enable_llm: false` 로 실행한다.
-- `request_router` 의 `voice_legacy_routing`(기본 false)이라 `/voice/command` 원문은 router 가 해석하지 않는다. 음성 명령 입구는 voice_gate 하나다.
+- 안전 단어("멈춰/정지/스톱")는 명령이 아니다. **안전 단어(`safety_words`)가 든 STT 문장만** `/voice/command` 로 넘기고(`forward_to_safety`), `safety_monitor` 가 기존대로 정지하거나 '계속' 으로 재개한다.
+  - 다른 문장은 넘기지 않는다. e1d1162a 에서 `request_router` 가 `/voice/command` 를 다시 해석하게(식사 준비·다 먹었어 …) 바뀌어, 넘기면 같은 명령이 router 와 gate 에서 두 번 나간다.
+- 마이크: e1d1162a 의 `voice.py` 는 voice_processing 호출어 + STT → `/voice/command` 원문이다(voice_dev 서브프로세스 아님). `voice_dev_bridge` 가 이걸 그대로 띄우고 launch 가 `/voice/stt_text` 로 remap 한다. `voice_dev/` 는 독립 시험용.
+- `request_router` 의 `voice_legacy_routing` 은 e1d1162a 에서 없어졌다. router 는 `/voice/command` 를 해석하지만, use_voice 경로에서는 그 토픽에 안전 단어 문장만 오므로 음성 명령 입구는 voice_gate 하나다. (팀원 경로: intent_node 의 voice_command_node 를 켜면 router 가 "식사 준비" 를 받아 같은 `seat_setting {people_count, target_seats}` 를 낸다 — 마이크는 둘 중 하나만.)
 
 ## 6. 빌드·실행·시험
 ```bash
 cd ~/cobot2_integrate_ws
 scripts/cleanenv.sh "colcon build --symlink-install"          # ws_dsr 섞이지 않은 셸 (jazzy 만, ROS_DOMAIN_ID=177)
 scripts/cleanenv.sh "cd src/cobot2/assist_special && python3 -m pytest -q -p no:cacheprovider test"   # 31 passed
-scripts/cleanenv.sh "cd src/cobot2/assist_voice && python3 -m pytest -q -p no:cacheprovider test"     # 22 passed
-# assist_arm 테스트는 7 failed / 71 passed — ho_final 에서도 똑같이 실패 (기존 문제, test_table_planner·test_executor)
+scripts/cleanenv.sh "cd src/cobot2/assist_voice && python3 -m pytest -q -p no:cacheprovider test"     # 34 passed
+# assist_arm 테스트는 10 failed / 71 passed
+#   7개 = ho_final 에서도 똑같이 실패 (기존 문제, test_table_planner·test_executor 의 FakeTM 이 실행기보다 오래됨)
+#   3개 = 팀원 test_numbered_seating_uses_photo_slots_in_order[1-3]: ho_final initial_inventory 의 U3·U6 가 빈 칸이라 시험 준비에서 IndexError
 
 ros2 launch assist_special real_gesture.launch.py [use_voice:=true] [voice_mic:=false] [voice_confirm:=true] [voice_min_confidence:=0.8]
 ros2 launch assist_voice voice.launch.py mic:=false            # 로봇·카메라 없이 gate 만
@@ -88,8 +97,10 @@ ros2 topic echo /assist/request ; ros2 topic echo /voice/gate_log
 - `.gitignore`: voice 의 모델·오디오 무시 규칙은 `voice_dev/` 로 한정했다(손동작 모델 `assist_arm/models/*.onnx`, YOLO `*.pt` 가 가려지지 않게).
 
 ## 8. 남은 이슈
-- RL 정책 연동 전: 음성 "전체 세팅"은 자리 확인만 하고, "전체 치우기"는 규칙 기반 정리로 실제로 움직인다.
-- 마이크 실물 미검증: 루트 `.venv`(`pip install -r voice_dev/requirements.txt`), `OPENAI_API_KEY`, C270 마이크·Vosk 모델 경로가 필요하다. 없으면 브릿지가 로그를 남기고 음성만 꺼진다.
-- 음성 "전체 세팅"은 저장된 자리(world DB seats / `~/data/assist_arm/seats.yaml`)가 있어야 한다. 없으면 "먼저 세 손가락으로 자리를 알려 주세요" 로 거부한다.
+- RL 정책 연동 전: 음성 "N명 준비"는 번호 상차림(규칙), "전체 치우기"는 규칙 기반 정리로 실제로 움직인다.
+- 번호 상차림 좌표(`numbered_seating`)는 사진 환산 초깃값이고 `calibrated: false` 다 → 실물은 거부, `dry_run:=true` 만 된다. 현장 실측 후 true.
+  - 12-03 확인(가짜 실행기, dry_run): 1→2→3번 순서로 사진 좌표에 놓는다. 단 1번 rice_bowl(310, -195)·2번 fork(228, 245)는 ho_final 의 임시 칸(temp) 금지 영역과 겹쳐 건너뛴다("일부는 임시 칸과 겹쳐 세팅하지 못했어요"). 실측 때 좌표를 옮기거나 temp 칸 위치를 확인할 것.
+  - 3명 세팅은 숟가락·포크 3개씩 필요한데 ho_final 초기 재고는 U3·U6 가 비어 있다(2개씩).
+- 마이크 실물 미검증: e1d1162a voice.py 는 `voice_processing` 패키지(호출어 + STT, `share/voice_processing/resource/.env` 의 `OPENAI_API_KEY`)를 쓴다. 없으면 브릿지가 로그를 남기고 음성만 꺼진다.
 - `assist_arm` 테스트 7개 실패, `cobot2_hri` README 누락(문서만 추가함) — 둘 다 ho_final 기존 문제다.
 - voice_dev 의 STT 는 숫자 신뢰도를 내지 않는다. 그래서 신뢰도는 문구 일치 점수다. `/voice/text_in` JSON `confidence` 로 STT 신뢰도를 흉내 낼 수 있다.

@@ -3,7 +3,7 @@ import os
 import pytest
 import yaml
 
-from assist_voice.matcher import CommandMatcher, norm, phrase_score
+from assist_voice.matcher import CommandMatcher, norm, parse_people, phrase_score
 
 CFG = os.path.join(os.path.dirname(__file__), '..', 'config', 'voice_commands.yaml')
 
@@ -75,3 +75,29 @@ def test_norm_and_score():
 def test_missing_task_raises():
     with pytest.raises(ValueError):
         CommandMatcher({'foo': ['bar']})
+
+
+@pytest.mark.parametrize(('text', 'n'), [
+    ('한 명 준비해 줘', 1), ('2명 준비해줘', 2), ('세 분 세팅', 3), ('두 사람', 2), ('전체 세팅', None)])
+def test_parse_people(text, n):
+    assert parse_people(text) == n
+
+
+def test_parse_people_bare_answer():
+    assert parse_people('둘', bare=True) == 2
+    assert parse_people('3', bare=True) == 3
+    assert parse_people('네', bare=True) is None     # '네' 는 대답(예), 4명 아님
+    assert parse_people('둘') is None
+
+
+@pytest.mark.parametrize('text', ['두 명 준비해 줘', '1명 준비해줘', '3명 세팅', '식사 준비해 줘',
+                                  '세 사람 상 차려줘'])
+def test_people_phrases_are_setup(m, text):
+    r = m.match(text, 1.0, 0.15, 0.75)
+    assert r.reason == '' and r.command == 'table_full_setup' and r.confidence == 1.0
+
+
+def test_unrelated_prepare_is_not_setup(m):
+    r = m.match('물 준비해줘', 1.0, 0.15, 0.75)
+    assert r.command != 'table_full_setup' or r.confidence < 0.75
+    assert r.confidence < 0.75

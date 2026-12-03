@@ -10,19 +10,12 @@ voice_gate:
     voice_hold_sec: 0.5             # 음성 일치 후 기다림 (그 사이 손동작이 오면 손동작 우선)
     duplicate_window_sec: 3.0
     idle_states: ['OBSERVING', 'IDLE', 'HOME']
-    forward_to_safety: true         # 마이크 원문을 /voice/command 로 → safety_monitor '멈춰' 정지 / '계속' 재개
-    seats_file: ~/data/assist_arm/seats.yaml   # world DB 자리가 없을 때 (실행기 seats_file 과 같은 파일)
+    default_people: 0               # 세팅 인원을 말하지 않으면 (0 = "몇 명 준비할까요?" 묻기)
+    forward_to_safety: true         # 안전 단어(safety_words) 든 마이크 문장만 /voice/command 로 → safety_monitor 정지/재개
     stt_topic: /voice/stt_text
     text_in_topic: /voice/text_in
 
 voice_dev_bridge:
   ros__parameters:
     enabled: true                   # 마이크 사용 (intent_node 안 voice_command_node 는 enabled: false 유지)
-    voice_dev_root: ''              # 비우면 voice_dev/main.py 가 있는 워크스페이스 루트 자동 탐색 (.venv 필요)
-    input_name: ''                  # 비우면 voice_dev 설정 기본값 (C270)
-    tts_device: ''
-    enable_stop_detector: true
-    experimental_korean_stop: true
-    enable_tts: true                # /assist/announce 안내를 말로
-    enable_llm: false               # 통합: 명령은 voice_gate 의 YAML 매핑으로만 정함 (LLM 해석 경로 안 씀)
-    debug: false
+    record_sec: 3                   # 호출어 뒤 녹음 길이 (voice 브랜치 e1d1162a 의 voice.py: voice_processing 호출어 + STT)

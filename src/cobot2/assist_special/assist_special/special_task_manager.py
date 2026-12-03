@@ -131,7 +131,14 @@ def _final_clear(fn):
 
 def seat_confirm_only(tm, args):
     """세 손가락 자리 콕 → 자리 수·좌표 확인만 (로봇 안 움직임). 자리는 world DB seats 에 저장.
-    세팅(RL)이 준비되면 SPECIAL_SEAT_CONFIRM_ONLY=false 로 원래 seat_setting."""
+    세팅(RL)이 준비되면 SPECIAL_SEAT_CONFIRM_ONLY=false 로 원래 seat_setting.
+    예외 — 음성 번호 상차림(seats 없이 people_count/target_seats, voice 브랜치 e1d1162a)은 원래 seat_setting 으로 보낸다.
+    좌표는 table_layout.yaml numbered_seating, 실물은 calibrated: true 일 때만 움직인다(아니면 실행기가 거부).
+    seat_setting 은 NO_HOME(확인 모드)이라 끝나면 여기서 쉬는 자세로 돌아간다."""
+    if not args.get('seats') and (args.get('people_count') is not None or args.get('target_seats')):
+        _ORIGINAL['seat_setting'](tm, args)
+        tm.go_rest()
+        return
     seats = [list(map(float, s[:2])) for s in (args.get('seats') or [])]
     tm.get_logger().info(f'세 손가락 자리 확인: {len(seats)}개 ' + ', '.join(f'({x:.0f}, {y:.0f})' for x, y in seats))
     if getattr(tm, 'world', None) is not None and seats:
