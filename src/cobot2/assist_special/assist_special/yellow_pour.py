@@ -334,7 +334,16 @@ def pour_yellow(tm, args):
                 meas = BT.measure_grip(tm)          # 12-02: 든 직후 depth 로 실제 축·입구 → 따르기 계산에
                 if meas:
                     res['grip_meas'] = {k: round(float(v), 1) for k, v in meas.items()}
-                res.update(BT.pour(tm, p1, up, bottle_home, spot, vf, meas=meas))
+                try:
+                    res.update(BT.pour(tm, p1, up, bottle_home, spot, vf, meas=meas))
+                except BT.PourNotReachable as e:
+                    # 12-03 실물: 물통을 든 채 멈췄음 → 물통 기둥 위에 있으니 제자리에 내려놓고 실패로 끝냄
+                    tm.get_logger().warn(f'[pour] {e} → 물통 제자리에 내려놓기')
+                    tm.say('팔이 닿지 않아서 물통을 다시 놓을게요')
+                    res['stage'] = 'return_bottle_unreachable'
+                    BT.place_back(tm, p1, vf)
+                    S.world_move(tm, 'bottle', bottle_home, np.r_[bottle_home, tm.table_z], 'bottle_home')
+                    raise
                 res['stage'] = 'return_bottle'
                 BT.place_back(tm, p1, vf)
             finally:

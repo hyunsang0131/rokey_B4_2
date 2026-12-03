@@ -437,6 +437,10 @@ def pour_plan(tm, p1, bottle_xy, cup_xy, sign, meas=None):
     return out, tcp_xy, z_start, lip
 
 
+class PourNotReachable(TaskFailed):
+    """물통을 든 채 물통 자리 위에서 컵 쪽으로 못 감 (아직 물통 기둥 위) → 호출한 쪽이 제자리에 내려놓을 수 있음"""
+
+
 def pour_ok(tm, bottle_xy, cup_xy):
     """이 컵 자리에서 (물통 잡기 → 세운 채 옮기기 → 기울이기) 가 팔이 닿는지 미리 계산 (컵·물통 안 건드림).
     → True / False / None(IK 서비스 없음 = 모름)"""
@@ -476,18 +480,27 @@ def pour(tm, p1, up, bottle_xy, cup_xy, vel, meas=None):
         except ValueError as e:
             err.append(str(e))
             continue
-        ok = [SV.ik_ok(tm, p) for _, p in pl]
+        # 12-03: 실제로 잰 물통 축(meas)·다시 본 컵 자리로 세운 채 옮기는 자세도 검사 (pour_ok 는 잡기 전 설정값으로 봤음)
+        cz = max(z0, float(up[2])) + float(c.get('carry_extra_mm', 20.0))
+        carry = [np.r_[up[:2], cz, up[3:]], np.r_[(up[:2] + tcp_xy) / 2, cz, up[3:]], np.r_[tcp_xy, cz, up[3:]]]
+        ok = [SV.ik_ok(tm, p) for p in carry] + [SV.ik_ok(tm, p) for _, p in pl]
         if all(o is not False for o in ok):
             plan = (pl, tcp_xy, z0, sign)
             break
-        err.append(f'방향 {sign:+d}: 팔이 안 닿는 각도 있음')
+        err.append(f'방향 {sign:+d}: 팔이 안 닿는 자세 있음')
     if plan is None:
-        raise TaskFailed('따르는 자세가 안 나옴: ' + '; '.join(err))
+        raise PourNotReachable('따르는 자세가 안 나옴: ' + '; '.join(err))
     pl, tcp_xy, z0, sign = plan
     carry_z = max(z0, float(up[2])) + float(c.get('carry_extra_mm', 20.0))
     _act(tm, f'물통 세운 채로 컵 옆 {np.round(tcp_xy, 0).tolist()} 로 (높이 {carry_z:.0f})')
     _raw_mv(tm, np.r_[up[:2], carry_z, up[3:]], vel * 0.5)
-    _raw_mv(tm, np.r_[tcp_xy, carry_z, up[3:]], vel * 0.5)
+    try:
+        _raw_mv(tm, np.r_[tcp_xy, carry_z, up[3:]], vel * 0.5)
+    except TaskFailed as e:
+        cur = np.asarray(tm.posx(), float)
+        if np.linalg.norm(cur[:2] - np.asarray(up[:2], float)) < 15.0:   # 컨트롤러가 거부해 안 움직임 → 아직 물통 자리 위
+            raise PourNotReachable(f'컵 옆으로 못 감: {e}') from e
+        raise
     _raw_mv(tm, pl[0][1], vel * 0.4)
     tv = float(c.get('tilt_vel_mms', 30.0))
     for th, p in pl[1:]:

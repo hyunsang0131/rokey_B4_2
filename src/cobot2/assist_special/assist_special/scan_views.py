@@ -557,7 +557,7 @@ def tilt_toward(p, pitch_deg, tip_mm=72.0):
 
 def ik_ok(tm, p):
     """두산 컨트롤러 ikin/fkin 서비스로 자세가 닿는지 (실물·가상 컨트롤러 둘 다. 서비스 없으면 None = 모름).
-    해 공간 0~7 중 하나라도 fkin 이 1 mm 안, |J5| ≥ 10, |J3| ≤ 150 이면 닿음"""
+    해 공간 0~7 중 하나라도 fkin 이 1 mm 안, |J5| ≥ 10, |J3| ≤ common.ik_max_j3_deg(133) 이면 닿음"""
     from dsr_msgs2.srv import Fkin, Ikin
     if not hasattr(tm, '_ik_cli'):
         pre = f"/{tm.g('robot_id')}/dsr_controller2/motion/"
@@ -572,6 +572,8 @@ def ik_ok(tm, p):
         f = c.call_async(req)
         _r.spin_until_future_complete(node, f, timeout_sec=1.5)
         return f.result()
+    # 12-03 실물: J3 135.6° 자세를 컨트롤러가 'NOT REACHABLE' 로 거부 (123° 는 됨) → 한계를 설정값으로 (기본 133)
+    j3max = float(((getattr(tm, 'sp', {}) or {}).get('common', {}) or {}).get('ik_max_j3_deg', 133.0))
     for k, sol in enumerate((2, 3, 0, 1, 4, 5, 6, 7)):
         r = call(ik, Ikin.Request(pos=[float(v) for v in p[:6]], sol_space=sol, ref=0))
         if r is None and k == 0:
@@ -581,7 +583,7 @@ def ik_ok(tm, p):
         q = np.asarray(r.conv_posj, float)
         f = call(fk, Fkin.Request(pos=q.tolist(), ref=0))
         if f is not None and np.linalg.norm(np.asarray(f.conv_posx[:3]) - np.asarray(p[:3], float)) < 1.0 \
-                and abs(q[4]) >= 10.0 and abs(q[2]) <= 150.0:
+                and abs(q[4]) >= 10.0 and abs(q[2]) <= j3max:
             return True
     return False
 

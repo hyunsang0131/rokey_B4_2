@@ -9,6 +9,7 @@ common:
   transit_tip_z: 150.0                    # 이동할 때 손끝 높이
   log_jsonl: ~/data/assist_arm/special_log.jsonl
   use_world_db: true                      # assist_world 가 있으면 결과·이동을 world_state.db 에 기록
+  ik_max_j3_deg: 133.0                    # 12-03 실물: J3 135.6° 를 컨트롤러가 NOT REACHABLE 로 거부 → 닿는지 미리 볼 때 이 안쪽만
 
 # ---------------------------------------------------------------- 1. 물 따르기 (돌멩이)
 pour:
