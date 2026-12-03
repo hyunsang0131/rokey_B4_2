@@ -11,6 +11,8 @@
 두 실행기가 같은 로봇을 동시에 움직이지 않게 한 번에 하나만 보낸다. 안전 정지(/safety/stop)는 두 실행기가 직접 받는다.
 """
 import json
+import os
+import signal
 import subprocess
 import threading
 import time
@@ -20,6 +22,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from sensor_msgs.msg import CameraInfo
 from std_msgs.msg import String
 
 from assist_arm_msgs.msg import TaskRequest
@@ -42,6 +45,9 @@ class Conductor(Node):
         p('seat_presets_json', '{"1": [400.0, -265.0], "2": [400.0, 265.0], "3": [670.0, 0.0]}')
         p('switch_camera', True)
         p('camera_node', '/camera')
+        p('own_camera', True)                 # 지휘자가 RealSense 프로세스를 직접 띄우고, 해상도는 껐다 다시 띄워서 바꿈
+        p('camera_info_topic', '/camera/color/camera_info')
+        p('camera_ready_sec', 20.0)
         p('rl_color_profile', '1280x720x30')
         p('rl_depth_profile', '848x480x30')
         p('gesture_color_profile', '640x480x15')
@@ -69,8 +75,13 @@ class Conductor(Node):
         self.create_subscription(String, '/rl/status', self.on_rl_status, 10, callback_group=cbg)
         self.create_subscription(String, '/assist/state', self.on_gesture_state, 10, callback_group=cbg)
         self.create_timer(1.0, self.publish_phase, callback_group=cbg)
+        self.cam_proc, self.cam_info, self.cam_lock = None, (0, 0, 0.0), threading.Lock()
+        self.create_subscription(CameraInfo, g('camera_info_topic'), self.on_cam_info, 5, callback_group=cbg)
         self.cam_cli = (AsyncParameterClient(self, g('camera_node'), callback_group=cbg)
-                        if AsyncParameterClient and g('switch_camera') else None)
+                        if AsyncParameterClient and g('switch_camera') and not g('own_camera') else None)
+        if g('own_camera'):
+            threading.Thread(target=self._start_camera, args=(g('gesture_color_profile'), g('gesture_depth_profile')),
+                             daemon=True).start()
         self.get_logger().info(f'지휘자 시작: 단계 {self.phase}')
 
     # ------------------------------------------------------------------ 상태
@@ -183,9 +194,13 @@ class Conductor(Node):
         g = self.g
         if g('pause_vision') and mode == 'rl':
             self._docker('pause', g('vision_container'))
-        if self.cam_cli is not None:
-            color, depth = ((g('rl_color_profile'), g('rl_depth_profile')) if mode == 'rl'
-                            else (g('gesture_color_profile'), g('gesture_depth_profile')))
+        color, depth = ((g('rl_color_profile'), g('rl_depth_profile')) if mode == 'rl'
+                        else (g('gesture_color_profile'), g('gesture_depth_profile')))
+        if g('switch_camera') and g('own_camera'):
+            ok = self._restart_camera(color, depth)
+            self.get_logger().info(f'RealSense → {mode} ({color} / {depth}) ' + ('완료' if ok else '실패'))
+            time.sleep(float(g('camera_settle_sec')))          # 자동 노출 자리 잡을 틈
+        elif self.cam_cli is not None:
             ok = self._set_camera(color, depth)
             self.get_logger().info(f'RealSense → {mode} ({color} / {depth}) ' + ('완료' if ok else '실패 — 해상도 그대로'))
             time.sleep(float(g('camera_settle_sec')))
@@ -193,6 +208,63 @@ class Conductor(Node):
         if g('pause_vision') and mode == 'gesture':
             self._docker('unpause', g('vision_container'))
         self.publish_phase()
+
+    # ---- 카메라 프로세스 (12-03 실물: 실행 중 enable_color/depth 를 껐다 켜면 realsense2_camera 가
+    #      'Depth stream start failure' 뒤 멈춤(영상·파라미터 응답 없음) → 프로세스를 끄고 새 해상도로 다시 띄움)
+    def on_cam_info(self, m):
+        self.cam_info = (int(m.width), int(m.height), time.monotonic())
+
+    @staticmethod
+    def _wh(profile):
+        w, h, f = (int(v) for v in str(profile).replace(',', 'x').split('x'))
+        return w, h, f
+
+    def _start_camera(self, color, depth):
+        with self.cam_lock:
+            cw, ch, cf = self._wh(color)
+            dw, dh, df = self._wh(depth)
+            cmd = ['ros2', 'launch', 'realsense2_camera', 'rs_launch.py', 'camera_namespace:=/',
+                   'align_depth.enable:=true', 'enable_sync:=true',
+                   f'rgb_camera.color_profile:={cw},{ch},{cf}', f'depth_module.depth_profile:={dw},{dh},{df}']
+            self.get_logger().info(f'RealSense 켜기 {color} / {depth}')
+            t0 = time.monotonic()
+            self.cam_proc = subprocess.Popen(cmd, start_new_session=True)
+            deadline = t0 + float(self.g('camera_ready_sec'))
+            while time.monotonic() < deadline:
+                w, h, t = self.cam_info
+                if t > t0 and (w, h) == (cw, ch):
+                    self.get_logger().info(f'RealSense 영상 {w}x{h} 확인 ({time.monotonic() - t0:.1f} s)')
+                    return True
+                if self.cam_proc.poll() is not None:
+                    break
+                time.sleep(0.2)
+            self.get_logger().error(f'RealSense {cw}x{ch} 영상이 안 나옴 (마지막 {self.cam_info[0]}x{self.cam_info[1]})')
+            return False
+
+    def _stop_camera(self):
+        with self.cam_lock:
+            p, self.cam_proc = self.cam_proc, None
+            if p is None or p.poll() is not None:
+                return
+            for sig, wait in ((signal.SIGINT, 8.0), (signal.SIGTERM, 4.0), (signal.SIGKILL, 2.0)):
+                try:
+                    os.killpg(p.pid, sig)
+                except ProcessLookupError:
+                    return
+                try:
+                    p.wait(wait)
+                    break
+                except subprocess.TimeoutExpired:
+                    self.get_logger().warn(f'RealSense 가 안 꺼짐 → {sig.name}')
+            time.sleep(1.0)                                  # USB 장치 닫힐 틈
+
+    def _restart_camera(self, color, depth):
+        for attempt in (1, 2):
+            self._stop_camera()
+            if self._start_camera(color, depth):
+                return True
+            self.get_logger().warn(f'RealSense 다시 켜기 실패 ({attempt}/2)')
+        return False
 
     def _set_camera(self, color, depth):
         if not self.cam_cli.wait_for_services(timeout_sec=3.0):
@@ -234,5 +306,6 @@ def main(args=None):
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        node._stop_camera()
         ex.shutdown()
         node.destroy_node()

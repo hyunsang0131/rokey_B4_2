@@ -11,7 +11,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 PASS = {'dry_run': 'false', 'realsense': 'true', 'vision': 'true', 'world': 'true', 'scan_on_start': '',
@@ -26,8 +26,11 @@ def generate_launch_description():
     args += [DeclareLaunchArgument('conductor_config', default_value=cfg),
              DeclareLaunchArgument('start_phase', default_value='READY')]
     inc = IncludeLaunchDescription(PythonLaunchDescriptionSource(gesture), launch_arguments={
-        **{k: LaunchConfiguration(k) for k in PASS}, 'task_request_topic': '/gesture/request'}.items())
+        **{k: LaunchConfiguration(k) for k in PASS}, 'task_request_topic': '/gesture/request',
+        # 12-03: RealSense 는 지휘자가 직접 띄움 (해상도 바꿀 때 프로세스를 다시 띄우려고). realsense:=false 면 아무도 안 띄움
+        'realsense': 'false'}.items())
     cond = Node(package='assist_conductor', executable='conductor', name='conductor', output='screen',
                 parameters=[LaunchConfiguration('conductor_config'),
-                            {'start_phase': LaunchConfiguration('start_phase')}])
+                            {'start_phase': LaunchConfiguration('start_phase'),
+                             'own_camera': PythonExpression(["'", LaunchConfiguration('realsense'), "'.lower() in ('1', 'true', 'yes', 'on')"])}])
     return LaunchDescription(args + [inc, cond])

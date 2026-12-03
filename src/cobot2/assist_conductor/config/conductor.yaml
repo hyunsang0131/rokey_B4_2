@@ -6,6 +6,9 @@ conductor:
     # RL_final table_layout.yaml seat_presets 와 같아야 함 (손동작 세 손가락 콕 → 가까운 자리 번호)
     seat_presets_json: '{"1": [400.0, -265.0], "2": [400.0, 265.0], "3": [670.0, 0.0]}'
     switch_camera: true
+    own_camera: true                    # 지휘자가 RealSense 를 띄우고, 해상도는 프로세스를 다시 띄워 바꿈 (12-03: 실행 중 바꾸면 카메라 멈춤)
+    camera_info_topic: /camera/color/camera_info
+    camera_ready_sec: 20.0
     camera_node: /camera                # real_gesture 의 rs_launch (camera_namespace:=/, camera_name 기본 camera)
     rl_color_profile: 1280x720x30       # RL_final rl_test.launch.py 와 같음
     rl_depth_profile: 848x480x30
