@@ -107,6 +107,20 @@ center_pull_max_mm: 300.0            #   자리 중앙에서 이 반경 안을 2
 center_min_base_mm: 300.0            # 로봇 받침 위에 접시를 두지 않음 (받침판 ±150 + 접시 반경 112.5 + 여유)
 table_edge_y_mm: -324.0              # 선반 쪽 식탁 가장자리 (선반 안쪽 −328, 틈 4)
 
+# 사진의 식탁 좌표를 mm로 환산한 초깃값. 실측값 입력 후 calibrated를 true로 설정.
+numbered_seating:
+  calibrated: false
+  seats:
+    1:
+      center: [400.0, -265.0]
+      slots: {rice_bowl: [310.0, -195.0], soup_bowl: [445.0, -195.0], spoon: [533.0, -240.0], fork: [572.0, -240.0]}
+    2:
+      center: [400.0, 265.0]
+      slots: {rice_bowl: [490.0, 195.0], soup_bowl: [355.0, 195.0], spoon: [267.0, 245.0], fork: [228.0, 245.0]}
+    3:
+      center: [650.0, 0.0]
+      slots: {rice_bowl: [580.0, -90.0], soup_bowl: [580.0, 45.0], spoon: [630.0, 134.0], fork: [630.0, 172.0]}
+
 foods:                               # 음식 그릇 ("<음식> 줘", 자리 세팅). source: fixed(pos) | detect(detect_class)
   kimchi:   {keywords: [김치], class: side_dish, source: fixed, pos: [450.0, 350.0, 0.0]}
   rice:     {keywords: [밥, 공기밥], class: rice_bowl, source: fixed, pos: [450.0, 300.0, 0.0]}

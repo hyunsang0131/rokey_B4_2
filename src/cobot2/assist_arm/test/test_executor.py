@@ -5,14 +5,16 @@ robot_io 가 geometry_msgs·od_msg 를 import 하므로 ROS 환경을 불러온 
 """
 import os
 import sys
+from unittest.mock import Mock
 
 import pytest
 import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from assist_arm.common.datadb import DataDB  # noqa: E402
-from assist_arm.execution.executor import run_plan  # noqa: E402
+from assist_arm.execution.executor import load_seats, run_plan  # noqa: E402
 from assist_arm.execution.robot_io import SafetyAbort, TaskFailed  # noqa: E402
+from assist_arm.execution.skills import seat_setting  # noqa: E402
 from assist_arm.execution.table_planner import TablePlanner, seat_slots  # noqa: E402
 
 CFG = os.path.join(os.path.dirname(__file__), '..', 'config')
@@ -77,6 +79,23 @@ def det(i, cls, xy):
 @pytest.fixture
 def db(tmp_path):
     return DataDB(str(tmp_path / 'x.db'), quiet=True)
+
+
+@pytest.mark.parametrize('count', [1, 2, 3])
+def test_numbered_seating_uses_photo_slots_in_order(db, tmp_path, count):
+    tm = FakeTM(db, [])
+    tm.get_logger = Mock()
+    tm.params.update(seats_file=str(tmp_path / 'seats.yaml'), dry_run=True, use_planner=True)
+    for name, items in LAYOUT['initial_inventory'].items():
+        db.inventory_set(name, [items[0]] * 3)
+
+    seat_setting(tm, {'people_count': count, 'target_seats': list(range(1, count + 1))})
+
+    photo = LAYOUT['numbered_seating']['seats']
+    expected = [(item, tuple(xy)) for i in range(1, count + 1) for item, xy in photo[i]['slots'].items()]
+    assert [(move[1], move[2]) for move in tm.moves if move[0] == 'place'] == expected
+    assert list(load_seats(tm)) == list(range(1, count + 1))
+    assert load_seats(tm)[1]['slots'] == photo[1]['slots']
 
 
 def test_clear_stacks_by_type_and_logs(db):

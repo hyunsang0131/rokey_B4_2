@@ -97,8 +97,11 @@ def seat_frame(seat_xy, layout=None):
     return s, u, np.array([-u[1], u[0]])
 
 
-def seat_slots(layout, seat_xy, rack_only=True):
-    """자리 템플릿 → [(종류, [x, y])]. 기본은 보관 재고로 세팅하는 항목만."""
+def seat_slots(layout, seat_xy, rack_only=True, fixed_slots=None):
+    """자리 템플릿 → [(종류, [x, y])]. 기본은 보관 재고로 세팅하는 항목만.
+    fixed_slots(음성 번호 상차림, table_layout.numbered_seating) 가 있으면 그 식기별 고정 좌표를 그대로 쓴다."""
+    if fixed_slots is not None:
+        return list(fixed_slots.items())
     s, u, v = seat_frame(seat_xy, layout)
     out = []
     for it in layout.get('seat_layout', []):
@@ -456,7 +459,7 @@ class TablePlanner:
             return cls
         p, best, best_d = _xy(det), UNKNOWN_BOWL, self.radius
         for k in seats or {}:
-            for item, xy in seat_slots(self.layout, seats[k]['xy']):
+            for item, xy in seat_slots(self.layout, seats[k]['xy'], fixed_slots=seats[k].get('slots')):
                 if item in BOWL_TYPES:
                     d = float(np.linalg.norm(np.array(xy) - p))
                     if d <= best_d:
@@ -796,9 +799,10 @@ class TablePlanner:
 
     def table_slots(self, seats, rack_only=True):
         """[(자리 키, 종류, [x, y] 또는 None)] — 자리 번호별 템플릿 + 'center' 공용 식기"""
-        out = [(k, item, xy) for k in seats for item, xy in seat_slots(self.layout, seats[k]['xy'], rack_only)]
+        out = [(k, item, xy) for k in seats
+               for item, xy in seat_slots(self.layout, seats[k]['xy'], rack_only, seats[k].get('slots'))]
         center = self.layout.get('center_layout', []) or []
-        if center and seats:
+        if center and seats and not any('slots' in seat for seat in seats.values()):
             xy = self.center_xy(seats)
             out += [('center', it['item'], xy) for it in center]
         return out
@@ -847,11 +851,14 @@ class TablePlanner:
         return out
 
     def _next_set(self, dets, storage, seats, history, use_policy=True):
+        numbered = any('slots' in seat for seat in seats.values())   # 음성 번호 상차림 (자리 번호 순서·고정 좌표)
         # 먼 자리부터 놓는다 (놓인 그릇 위로 팔이 지나가지 않게, docs 7장)
-        order = sorted(seats, key=lambda k: -float(np.linalg.norm(np.array(seats[k]['xy'][:2], float))))
+        order = sorted(seats) if numbered else sorted(
+            seats, key=lambda k: -float(np.linalg.norm(np.array(seats[k]['xy'][:2], float)))
+        )
         ok = self.storable()
         occupied = self.seat_occupancy(dets, seats)
-        order = order + ['center']                   # 가운데 공용 식기는 자리 식기를 다 놓은 뒤
+        order = order + ([] if numbered else ['center'])   # 가운데 공용 식기는 자리 식기를 다 놓은 뒤 (번호 상차림은 없음)
         slots = {}
         table_slots = self.table_slots(seats)
         for k, item, xy in table_slots:
@@ -859,7 +866,7 @@ class TablePlanner:
         need, why, obstacles = [], [], []
         for k in order:
             for item, xy in slots.get(k, []):
-                if item not in ok or (k, item) in history.placed:
+                if (not numbered and item not in ok) or (k, item) in history.placed:
                     continue
                 if xy is None:                       # 가운데 자리를 못 찾음 (자리 식기와 겹치거나 닿지 않음)
                     why.append(f'{k}:{item}:no_space')
@@ -883,6 +890,8 @@ class TablePlanner:
         if not need:
             obs = self._policy_obs('set_table', dets, storage, seats, history, table_slots, occupied)
             return PlanResult(ACT, self._choose(obstacle_cands, obs, use_policy))
+        if numbered and need:                        # 번호 상차림: 앞 번호 자리를 다 놓은 뒤 다음 자리
+            need = [slot for slot in need if slot[0] == need[0][0]]
         if self.utensil_slots_unconfirmed({item for _, item, _ in need}, storage):
             return PlanResult(BLOCKED, reason='utensil_slots_unconfirmed')
         ranked = {}
@@ -933,5 +942,7 @@ class TablePlanner:
         if not ranked and not obstacle_cands:
             return PlanResult(BLOCKED, reason=';'.join(why))
         cands = [action for _, action in sorted(ranked.values(), key=lambda pair: pair[0])] + obstacle_cands
+        if numbered:                                 # 번호 상차림은 규칙 순서 (voice 브랜치 e1d1162a)
+            return PlanResult(ACT, cands[0])
         obs = self._policy_obs('set_table', dets, storage, seats, history, table_slots, occupied)
         return PlanResult(ACT, self._choose(cands, obs, use_policy))

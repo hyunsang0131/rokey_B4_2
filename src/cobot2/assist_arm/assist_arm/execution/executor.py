@@ -36,13 +36,16 @@ def load_seats(tm, done=None):
     path = os.path.expanduser(tm.g('seats_file'))
     try:
         with open(path) as f:
-            pts = (yaml.safe_load(f) or {}).get('seats', [])
+            data = yaml.safe_load(f) or {}
     except OSError:
-        pts = []
+        data = {}
+    numbered = tm.layout.get('numbered_seating', {}).get('seats', {}) if data.get('numbered') else {}
     out = {}
-    for i, xy in enumerate(pts, start=1):
+    for i, xy in enumerate(data.get('seats', []), start=1):
         state = SEAT_DONE if done is None or i in done else EATING
         out[i] = {'xy': [float(v) for v in xy[:2]], 'state': state}
+        if i in numbered:
+            out[i]['slots'] = numbered[i]['slots']
     return out
 
 
@@ -413,7 +416,8 @@ def run_plan(tm, mode, seats=None, target_xy=None, max_actions=None):
     seats = seats if seats is not None else load_seats(tm)
     if mode == 'set_table' and hasattr(tm.planner, 'fit_seat') and tm.layout.get('table_rect_mm'):
         for seat in seats.values():                    # 콕 찍은 자리 → 식기가 식탁 안·팔 닿는 곳이 되도록 안쪽으로
-            seat['xy'] = tm.planner.fit_seat(seat['xy'])
+            if 'slots' not in seat:                    # 음성 번호 상차림(numbered_seating)은 보정한 고정 좌표 그대로
+                seat['xy'] = tm.planner.fit_seat(seat['xy'])
     ep = tm.db.start_episode(mode, planner_kind, people=len(seats) or None)
     ex = Executor(tm, mode, ep)
     try:

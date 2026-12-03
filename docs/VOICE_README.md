@@ -2,15 +2,15 @@
 
 > 통합 브랜치 메모: 이 문서는 `feat/voice-stabilization` 의 루트 README 를 옮긴 것입니다 (링크 경로만 docs/ 기준으로 수정). 통합 뒤 실제 실행 경로(음성은 "테이블 전체 세팅"·"전체 치우기"만)는 저장소 루트 README 의 `음성(보조) 연동` 절과 CLAUDE.md 를 보세요.
 
-한국어 음성으로 식사 준비, 물 따르기, 식탁 정리, 얼룩 닦기, 휴지 전달, 물체 선택·이동을 요청하는 협동로봇 프로젝트입니다. Python 음성 파이프라인은 명령을 전사하고 구조화하며, ROS 2 어댑터는 검증된 명령을 작업 요청으로 변환합니다.
+독립 음성 시험은 저장소 루트에서 `voice_dev/main.py`를 실행합니다. ROS 2의 미디어파이프 통합 경로는 `assist_arm`의 음성 입력과 요청 라우터를 사용합니다.
 
 ## 음성 처리 흐름
 
 1. 마이크에서 16 kHz 모노 PCM을 읽습니다. Vosk가 호출어 `자비스` 또는 `jarvis`를 감지하고 Silero VAD가 일반 명령 발화 구간을 찾습니다. 세션과 작업 상태가 허용하면 호출어 없이 후속 명령을 받을 수 있습니다.
 2. OpenAI STT가 일반 명령을 한국어로 전사합니다. 로컬 규칙이 알려진 문장과 정확한 정지 표현을 처리하며, LLM을 켜면 필요한 요청을 구조화합니다.
-3. 명령 검증기가 인원수·자리·객체 등 필수 정보를 검사합니다. 대화 모듈은 누락된 정보를 묻거나 실행 전 확인을 받습니다. “물 따라줘”는 수위를 다시 묻지 않고 필요한 자리 번호를 받은 뒤 전달을 안내합니다.
-4. 독립 로컬 정지 감지기는 일반 명령 경로와 별도로 마이크를 읽습니다. 전체 정지 `STOP`과 따르기 중지 `STOP_POUR`를 구분합니다. 한국어 Whisper 정지 옵션은 별도 워커에서 동작합니다.
-5. TTS는 질문·복명복창·상태 안내를 재생합니다. ROS 2 연동 시 음성 프로세스의 검증 결과와 정지 이벤트를 어댑터가 전달합니다.
+3. 명령 검증기가 인원수·자리·객체 등 필수 정보를 검사합니다. 대화 모듈은 누락된 정보를 묻거나 실행 전 확인을 받습니다. “물 따라줘”는 “몇 번 자리에 드릴까요?”를 안내하고 1~3번 자리 답변 뒤 물 전달 요청을 냅니다. 기본 따르기 양과 이동 경로는 작업 실행기가 담당합니다. “휴지 가져와”는 “몇 번 자리에 가져다 드릴까요?”라고 묻고 확인한 자리를 휴지 전달 요청에 담습니다. 물건 없이 “가져다 줘”라고 하면 어떤 물건인지 확인합니다. 물과 휴지의 자리 답변에 “첫 번째”, “두 번째”, “세 번째”를 사용할 수 있고, 식사 준비는 한 명부터 세 명까지 받습니다.
+4. 독립 로컬 정지 감지기는 일반 명령 경로와 별도로 마이크를 읽습니다. 운영 음성 설정에서는 전체 정지 `STOP`을 사용합니다. 한국어 Whisper 정지 옵션은 별도 워커에서 동작합니다.
+5. TTS는 질문·복명복창·상태 안내를 재생합니다. 독립 음성 파이프라인은 검증 결과를 표준 출력으로 전달합니다.
 
 ## 코드 위치
 
@@ -20,19 +20,19 @@
 | [voice_dev/voice_core/](../voice_dev/voice_core/) | 오디오, 호출어, VAD, 명령 스키마·검증, 대화, 정지, TTS |
 | [voice_config.yaml](../voice_dev/config/voice_config.yaml) | 장치, 모델 경로, 언어, 대화 정책 |
 | [object_vocabulary.yaml](../voice_dev/config/object_vocabulary.yaml) | 물체 클래스와 음성 별칭 |
-| [assist_arm/intent/voice.py](../src/cobot2/assist_arm/assist_arm/intent/voice.py) | 음성 서브프로세스 시작 및 ROS 2 메시지 변환 |
+| [assist_arm/intent/voice.py](../src/cobot2/assist_arm/assist_arm/intent/voice.py) | 호출어와 STT를 사용한 ROS 2 텍스트 발행 |
 | [voice_dev/tests/](../voice_dev/tests/) | 음성 파이프라인 단위·회귀 테스트 |
 
 ## ROS 2 인터페이스
 
-| 토픽 | 음성 노드 방향 | 용도 |
-| --- | --- | --- |
-| `/voice/command` | 발행 | 명령 텍스트와 정지 표현 |
-| `/assist/request` | 발행 | `TaskRequest`와 구조화된 작업 인자 |
-| `/assist/announce` | 구독 | 음성 안내 요청 |
-| `/assist/state` | 구독 | 정지 감지기에 전달할 작업 상태 |
+| 토픽 | 용도 |
+| --- | --- |
+| `/voice/command` | 음성 노드가 전사 텍스트를 발행 |
+| `/user/poke` | 미디어파이프 포인터가 식탁 좌표를 발행 |
+| `/assist/request` | 요청 라우터가 작업과 인자를 발행 |
+| `/assist/announce` | 요청 라우터와 실행기가 안내 텍스트를 발행 |
 
-예를 들어 `SET_TABLE`은 `seat_setting`, `POUR`는 `pour_water`로 매핑됩니다. 전체 정지는 `정지`, 따르기 중지는 `그만 따라`로 `/voice/command`에 발행됩니다. ROS 2 음성 노드는 기본적으로 비활성화되어 있습니다.
+ROS 2 음성 노드는 기본적으로 비활성화되어 있습니다. “식사 준비해줘”에 인원이 없으면 라우터가 인원을 묻고, 답변을 받아 1번부터 지정 인원까지 `seat_setting` 요청에 담습니다. 사진 기준 자리와 좌표 보정 방법은 [식사 통합 문서](VOICE_MEAL_INTEGRATION.md)를 참고하세요.
 
 ## 로봇 연결 없이 확인하기
 
@@ -44,6 +44,8 @@ python3 -m venv .venv
 PYTHONPATH=voice_dev PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q voice_dev/tests
 .venv/bin/python voice_dev/main.py run --help
 ```
+
+인원 확인과 같은 음성 대화를 시험하려면 `run`에 `--enable-llm --enable-stop-detector --enable-tts`를 지정합니다.
 
 마이크로 전사 및 명령 분류를 확인하려면 `voice_config.yaml`의 오디오 장치와 Vosk·Silero 모델 경로를 로컬 환경에 맞게 지정하고, 일반 STT에 사용하는 `OPENAI_API_KEY`를 환경 변수 또는 로컬 `.env`에 설정합니다.
 
@@ -90,8 +92,6 @@ STT와 의도 분석 결과에는 세션 식별자가 따라갑니다. 해당 �
 ### 독립 정지와 작업 상태
 
 [stop_audio.py](../voice_dev/voice_core/stop_audio.py)와 [stop_detector.py](../voice_dev/voice_core/stop_detector.py)는 일반 명령 경로와 별도로 마이크 프레임을 처리합니다. [whisper_stop_pipeline.py](../voice_dev/voice_core/whisper_stop_pipeline.py)는 실험용 한국어 정지 경로에서 짧은 후보 발화를 만든 뒤 [whisper_stop_process.py](../voice_dev/voice_core/whisper_stop_process.py)의 로컬 워커에 넘깁니다. 정지 경로는 현재 작업 상태와 전체 발화 판정을 이용해 전체 정지와 따르기 중지의 의미를 구분합니다.
-
-ROS 2에서는 [voice.py](../src/cobot2/assist_arm/assist_arm/intent/voice.py)의 `VoiceCommand`가 `voice_dev/main.py run --stdin-control`을 서브프로세스로 실행합니다. `_parse_virtual_command()`는 구조화된 일반 명령을 `TaskRequest`로 바꿉니다. 정지 이벤트는 텍스트로 발행하고, 반대 방향으로는 `_on_announce()`가 안내를 `say`로, `_on_assist_state()`가 작업 상태를 `op_state`로 서브프로세스에 전달합니다. 이 브랜치에서 음성 모듈의 책임은 요청과 상태를 전달하는 지점까지입니다.
 
 ### 안내음과 모의 작업
 
