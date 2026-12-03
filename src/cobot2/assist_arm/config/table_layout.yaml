@@ -95,6 +95,17 @@ surface_contact_tcp_z_mm: {table: 69.2, shelf: 61.0}  # 닫힌 손끝을 댄 TCP
 shelf_bounds_xy_mm: {min: [-78.0, -627.0], max: [925.0, -328.0]}
 place_orientation: [0.0, 180.0, 0.0] # 기본: 그리퍼 수직 아래
 hold_tilt_compensation: true
+compliant_place:                     # 12-03 사용자 요청: 그릇·접시를 놓을 때 마지막 1 cm 는 순응제어로 내려 닿으면 놓기
+  enabled: true
+  start_above_mm: 10.0               #   놓을 높이 이만큼 위에서 순응제어 시작
+  stiffness: [3000, 3000, 300, 200, 200, 200]   # 베이스 기준 (N/m, Nm/rad). z 만 부드럽게
+  push_n: 6.0                        #   아래로 미는 목표 힘 (베이스 −z). 이 힘으로 천천히 내려감
+  landed_n: 4.0                      #   닿음: 시작 때보다 위쪽 힘이 이만큼 늘고(식기 무게가 빠짐 + 미는 힘) z 가 멈춤
+                                     #   M0609 실측: 멈춰도 1~2 N 남음, 움직이면 3~4 N 잡음 → 정지 4 N (6 N 으로 밀면 닿은 뒤 ~6 N)
+  still_mm: 0.3                      #   z 가 still_sec 동안 이만큼 안에서만 움직이면 멈춘 것
+  still_sec: 0.3
+  max_extra_mm: 15.0                 #   놓을 높이보다 이만큼 더 내려가도 안 닿으면 멈추고 놓음 (경고)
+  timeout_sec: 8.0
 place_tilt_slide_ratio: 0.5          # 12-02 처진 식기의 먼 끝이 닿은 뒤 미끄러지지 않는 비율 (0 = 다 미끄러짐, 1 = 안 미끄러짐). 실측으로 맞춤
 table_rect_mm: {x: [0.0, 900.0], y: [-325.0, 325.0]}   # 식탁 (11-30 사용자 실측: x 로봇 쪽 끝부터 약 900, y 로봇 가운데 ±약 325)
 user_front: [650.0, 0.0]             # 사용자 앞 (자리 저장 전 기본값)
@@ -115,7 +126,7 @@ items:                               # 지지면 위 손끝 높이 mm, RG2 open_
   default:  {grasp_z: 40.0, place_z: 40.0, pre_lift: 120.0}
   bowl:     {grasp_z: 47.0, place_z: 47.0, open_width: 1000, rim: {radius_mm: 70, shelf_grip_radius_mm: 70, height_mm: 55, depth_mm: 8, thickness_mm: 3}}
   rice_bowl: {grasp_z: 50.0, place_z: 50.0, open_width: 1000, rim: {radius_mm: 55, shelf_grip_radius_mm: 55, height_mm: 58, depth_mm: 18, thickness_mm: 3.4, inner_depth_mm: 51, vision_plane_mm: 57, hold_tilt_deg: 10.6}}   # 11-29 실측 높이 58·안쪽 깊이 51·지름 110. depth 18 = 선반 1·2·3단 모두 dz +10 (grasp_calib 20261129_142829)
-  soup_bowl: {grasp_z: 47.0, place_z: 47.0, open_width: 1000, rim: {radius_mm: 69.5, shelf_grip_radius_mm: 65, height_mm: 56, depth_mm: 24, thickness_mm: 4.2, inner_depth_mm: 50, vision_plane_mm: 46}}   # 11-29 실측 높이 56·안쪽 깊이 50·지름 139. depth 는 보정(손끝 지지면 위 32)이 같도록 23→24 (칸 중앙 재시험 dz 0 확인). 선반 잡는 반경 70→65: 1~3단·칸 중앙 재시험 모두 y −5
+  soup_bowl: {grasp_z: 47.0, place_z: 47.0, open_width: 1000, rim: {radius_mm: 69.5, shelf_grip_radius_mm: 65, height_mm: 56, depth_mm: 24, thickness_mm: 4.2, inner_depth_mm: 50, vision_plane_mm: 46, hold_tilt_deg: 8.0}}   # 11-29 실측 높이 56·안쪽 깊이 50·지름 139. depth 는 보정(손끝 지지면 위 32)이 같도록 23→24 (칸 중앙 재시험 dz 0 확인). 선반 잡는 반경 70→65: 1~3단·칸 중앙 재시험 모두 y −5
   side_dish_bowl: {grasp_z: 30.0, place_z: 32.0, open_width: 1000}
   side_dish: {grasp_z: 30.0, place_z: 32.0, open_width: 1000}
   plate:    {grasp_z: 14.0, place_z: 14.0, open_width: 600, pre_lift: 160.0, slow_place: true, rim: {radius_mm: 114, shelf_grip_radius_mm: 115, height_mm: 22, depth_mm: 17, thickness_mm: 3, inner_depth_mm: 18, vision_plane_mm: 12, hold_sag_mm: 75, hold_tilt_deg: 15.1}}      # 11-29 실측 높이 22·안쪽 깊이 18·지름 228. depth 는 보정(손끝 지지면 위 5)이 같도록 15→17. 테두리 한쪽만 잡아 약 20° 기울고 반대쪽 끝이 ~75 mm 처짐 → pre_lift 160 (처진 끝이 지지면 위 ~85 mm. 200 은 도달 반경 706→660 이라 절충, 683), 놓을 때 마지막 하강 저속(slow_place)

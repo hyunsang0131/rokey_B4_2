@@ -815,14 +815,21 @@ class RobotIO:
         else:
             orientation = self.slot_orientation(item, xy)
         tgt = [*xy, z] + orientation
-        deg = float((rim or {}).get('hold_tilt_deg', 0.0))
-        if held_rim and deg > 0.0 and self.layout.get('hold_tilt_compensation', True):
-            # 12-03 실물: 밥그릇·접시는 벽이 벌어져 수직 손가락으로 쥐면 쥔 반대쪽이 내려간 채 들려(실측 바닥 굽 끝 높이 차
-            # 밥 11/60 mm → 10.6°, 접시 56/215 mm → 15.1°) 기울어 놓였다 → 쥔 점은 그대로 두고 손목을 그만큼 돌려 수평으로
-            tgt = level_place_pose([*xy, tip_z], orientation, held_tilt_normal(offset, deg),
-                                   float(self.layout.get('tip_below_tcp_mm', 72.0)))
+        if held_rim:
+            tgt = self._tilted_place_tcp(xy, z, orientation, offset, rim)
         pre = tgt[:2] + [tgt[2] + float(c.get('pre_lift', 120.0))] + tgt[3:]
         return tgt, pre
+
+    def _tilted_place_tcp(self, grip_xy, tcp_z, orientation, offset, rim):
+        """쥔 점 grip_xy·수직 기준 TCP 높이 tcp_z 에 놓을 TCP 자세. 12-03 실물: 밥그릇·접시·국그릇은 벽이 벌어져
+        수직 손가락으로 쥐면 쥔 반대쪽이 내려간 채 들려(실측 바닥 굽 끝 높이 차: 밥 11/60 mm → 10.6°, 접시
+        56/215 mm → 15.1°, 국 8°) 기울어 놓였다 → 쥔 점(손끝)은 그대로 두고 손목을 그만큼 돌려 수평으로."""
+        deg = float((rim or {}).get('hold_tilt_deg', 0.0))
+        if deg <= 0.0 or not self.layout.get('hold_tilt_compensation', True):
+            return [float(grip_xy[0]), float(grip_xy[1]), float(tcp_z), *orientation]
+        tip_below = float(self.layout.get('tip_below_tcp_mm', 72.0))
+        return level_place_pose([float(grip_xy[0]), float(grip_xy[1]), float(tcp_z) - tip_below], orientation,
+                                held_tilt_normal(offset, deg), tip_below)
 
     def place_hold_rotation(self, item, xy, offset, orientation, rim, z, lift):
         """12-02 실물: (1) 선반에서 +y 테두리를 쥔 밥그릇을 자리 3(국그릇이 +y 바로 옆)에 그대로 놓아 그리퍼가 국그릇을 침.
@@ -851,12 +858,14 @@ class RobotIO:
             return min(min(neighbor_gap(g, n) - need, neighbor_gap(g + out_mm * u, n) - out_need) for n in neighbors)
 
         def reach(off, ori):
-            """'' 이면 닿음. 플래너 도달 모델(관절 한계, 로봇 없이도) + 로봇이 있으면 실제 IK."""
+            """'' 이면 닿음. 플래너 도달 모델(관절 한계, 로봇 없이도) + 로봇이 있으면 실제 IK.
+            12-03: 손 안 기울기 보정(손목을 돌림)이 있으면 그 돌린 TCP 자세로 본다."""
             g = xy + off + held_tilt_shift(rim, off, self.layout)
+            pose = self._tilted_place_tcp(g, z, ori, off, rim)
             if planner is not None and getattr(planner, 'reach_model', None) and hasattr(planner, '_ik_reach'):
-                if not all(planner._ik_reach(g, zz) for zz in (z, z + lift)):      # z: TCP 높이 (플래너와 같은 기준)
+                if not all(planner._ik_reach(pose[:2], zz) for zz in (pose[2], pose[2] + lift)):   # TCP 높이 기준
                     return '관절 한계 (도달 모델)'
-            return self._pose_reach([*g, z, *ori], lift)
+            return self._pose_reach(pose, lift)
         if gap(offset) >= 0.0 and not reach(offset, orientation):
             return offset, orientation
         before_gap = gap(offset)
@@ -904,12 +913,75 @@ class RobotIO:
             return self.place_utensil_level(item, xy)  # 3D 축으로 집은 수저: 수평으로 돌려 놓기
         tgt, pre = self.place_pose(item, xy, z_offset)
         v = self.speed('speed_near_human_mms') if slow else self.speed('speed_free_mms')
-        self.move_approach(pre, tgt, v)
         down = self.speed('speed_final_approach_mms') if slow else v * 0.4
         if self.item_cfg(item).get('slow_place'):      # 예: 접시는 들면 기울어 반대쪽 끝이 먼저 닿는다
             down = min(down, self.speed('speed_final_approach_mms'))
-        self.movel(tgt, down)
+        cp = self.layout.get('compliant_place') or {}
+        if (cp.get('enabled', False) and getattr(self, 'dr', None) is not None
+                and (self.item_cfg(item).get('rim') or {}).get('height_mm')):
+            above = list(tgt)
+            above[2] += float(cp.get('start_above_mm', 10.0))
+            self.move_approach(pre, above, v)
+            self.movel(above, down)
+            self.compliant_touchdown(item, tgt)
+        else:
+            self.move_approach(pre, tgt, v)
+            self.movel(tgt, down)
         self.release_then_lift(pre, v)
+
+    def _force_z(self, n=2, dt=0.11):
+        """베이스 z 방향 툴 힘 (N, 0.1 s 갱신이라 dt 간격 n 번 평균)."""
+        vals = []
+        for _ in range(int(n)):
+            time.sleep(dt)
+            f = self.dr.get_tool_force()
+            vals.append(float(f[2]) if isinstance(f, (list, tuple)) and len(f) >= 3 else 0.0)
+        return float(np.mean(vals))
+
+    def compliant_touchdown(self, item, tgt):
+        """12-03 사용자 요청: 놓을 높이 1 cm 위부터 순응제어(베이스 z 부드럽게) + 아래로 push_n 힘으로 내려,
+        닿으면(시작보다 위쪽 힘이 landed_n 이상 늘고 z 가 멈춤) 멈춘다. 그 뒤 놓기는 release_then_lift.
+        놓을 높이보다 max_extra_mm 더 내려가거나 시간이 넘으면 멈추고 경고. → (닿음 여부, 놓은 높이 − 목표 mm)."""
+        cp = self.layout.get('compliant_place') or {}
+        dr = self.dr
+        push, landed_n = float(cp.get('push_n', 6.0)), float(cp.get('landed_n', 4.0))
+        still_mm, still_sec = float(cp.get('still_mm', 0.3)), float(cp.get('still_sec', 0.3))
+        floor = float(tgt[2]) - float(cp.get('max_extra_mm', 15.0))
+        base = self._force_z()
+        landed, why, z = False, '', float(self.posx()[2])
+        hist = []
+        try:
+            dr.set_ref_coord(dr.DR_BASE)
+            dr.task_compliance_ctrl(stx=[float(v) for v in cp.get('stiffness', [3000, 3000, 300, 200, 200, 200])])
+            time.sleep(0.15)
+            dr.set_desired_force(fd=[0.0, 0.0, -push, 0.0, 0.0, 0.0], dir=[0, 0, 1, 0, 0, 0], mod=dr.DR_FC_MOD_REL)
+            t0 = time.monotonic()
+            while True:
+                self.check()
+                now = time.monotonic()
+                z = float(self.posx()[2])
+                fz = self._force_z(n=1)
+                hist = [(t, zz) for t, zz in hist if now - t <= still_sec] + [(now, z)]
+                still = now - t0 > still_sec and max(zz for _, zz in hist) - min(zz for _, zz in hist) <= still_mm
+                # 무게가 빠지는 것과 받치는 힘은 같은 방향으로 바뀐다 → 부호 규약과 상관없이 크기로 본다
+                if abs(fz - base) >= landed_n and still:
+                    landed, why = True, f'힘 변화 {fz - base:+.1f} N'
+                    break
+                if z <= floor:
+                    why = f'놓을 높이보다 {tgt[2] - z:.0f} mm 내려가도 안 닿음'
+                    break
+                if now - t0 > float(cp.get('timeout_sec', 8.0)):
+                    why = f'{cp.get("timeout_sec", 8.0)} s 안에 닿음 판정 안 됨 (힘 +{fz - base:.1f} N)'
+                    break
+        finally:
+            try:
+                dr.release_force()
+                dr.release_compliance_ctrl()
+            except Exception as e:                    # noqa: BLE001
+                self.get_logger().error(f'순응제어 해제 실패: {e}')
+        msg = f'{item} 순응 놓기: ' + ('닿음 ' if landed else '') + f'{why}, 목표 대비 {z - float(tgt[2]):+.1f} mm'
+        (self.get_logger().info if landed else self.get_logger().warn)(msg)
+        return landed, z - float(tgt[2])
 
     def release_then_lift(self, pre, v):
         """12-02 사용자 요청: 놓을 때 그리퍼를 다 벌리면 옆 식기·그릇 벽에 손가락이 닿을 수 있다 → 잡을 때 미리

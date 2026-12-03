@@ -1432,9 +1432,10 @@ def test_held_tilt_is_levelled_by_wrist_when_placing_12_03():
         assert tip[0] == pytest.approx(500.0 + off[0]) and tip[1] == pytest.approx(0.0)   # 쥔 점 그대로 (처짐 xy 보정 없음)
         assert np.degrees(r.inv().apply([0, 0, -1])[2] * 0 + np.arccos(-r.apply([0, 0, 1])[2])) == pytest.approx(deg, abs=0.05)
         assert pre[2] - tgt[2] == pytest.approx(float(CURRENT['items'][item].get('pre_lift', 120.0)))
+    io.layout = {**CURRENT, 'hold_tilt_compensation': False}
     io.held_rim, io.holding = (np.array([-69.5, 0.0]), [0.0, 180.0, 0.0]), 'soup_bowl'
     tgt, _ = RobotIO.place_pose(io, 'soup_bowl', [500.0, 0.0])
-    assert tgt[3:] == [0.0, 180.0, 0.0]                                              # 국그릇: 그대로
+    assert tgt[3:] == [0.0, 180.0, 0.0]                                              # 끄면 그대로
 
 
 def test_far_side_goes_up_when_levelling_12_03():
@@ -1450,3 +1451,73 @@ def test_far_side_goes_up_when_levelling_12_03():
     pose = level_place_pose([0.0, 0.0, 0.0], ori, held_tilt_normal(off, 10.6), 72.0)
     r = Rotation.from_euler('ZYZ', pose[3:], degrees=True)
     assert abs(r.apply(far_tool)[2]) < 0.5                         # 수평이 됨
+
+
+class _FakeDR:
+    """순응 놓기 흉내: 아래로 밀면 1 mm 씩 내려가다 바닥(floor_z)에서 멈추고, 닿으면 위쪽 힘이 생김."""
+    DR_BASE, DR_FC_MOD_REL = 0, 1
+
+    def __init__(self, z0, floor_z, weight=2.5, push=6.0):
+        self.z, self.floor, self.weight, self.push, self.forcing = z0, floor_z, weight, push, False
+        self.calls = []
+
+    def set_ref_coord(self, r):
+        self.calls.append('ref')
+
+    def task_compliance_ctrl(self, stx):
+        self.calls.append(('compliance', stx[2]))
+
+    def set_desired_force(self, fd, dir, mod):
+        self.forcing = True
+        self.calls.append(('force', fd[2]))
+
+    def release_force(self):
+        self.forcing = False
+        self.calls.append('release_force')
+
+    def release_compliance_ctrl(self):
+        self.calls.append('release_compliance')
+
+    def step(self):
+        if self.forcing and self.z > self.floor:
+            self.z = max(self.floor, self.z - 1.0)
+
+    def get_tool_force(self):
+        on = self.z <= self.floor + 1e-9
+        return [0.0, 0.0, (self.push if on else -self.weight)]
+
+
+def _touch_io(dr):
+    io = _grip_io(True)
+    io.dr = dr
+    io.posx = lambda: (dr.step(), [0.0, 0.0, dr.z, 0.0, 180.0, 0.0])[1]
+    io.check = lambda: None
+    logs = []
+    io.get_logger = lambda: SimpleNamespace(info=logs.append, warn=logs.append, error=logs.append)
+    io.logs = logs
+    return io
+
+
+def test_compliant_touchdown_stops_when_dish_lands_12_03(monkeypatch):
+    """12-03 사용자 요청: 놓을 높이 1 cm 위부터 순응제어로 내려 닿으면(힘 +4 N 이상 & z 멈춤) 멈추고 놓는다."""
+    import assist_arm.execution.robot_io as rio
+    monkeypatch.setattr(rio.time, 'sleep', lambda s: None)
+    dr = _FakeDR(z0=110.0, floor_z=103.0)                 # 목표 100 보다 3 mm 위에서 닿음 (더미 높이 오차)
+    io = _touch_io(dr)
+    landed, dz = RobotIO.compliant_touchdown(io, 'rice_bowl', [500.0, 0.0, 100.0, 0.0, 180.0, 0.0])
+    assert landed and dz == pytest.approx(3.0)
+    assert ('force', -6.0) in dr.calls and dr.calls[-2:] == ['release_force', 'release_compliance']
+
+
+def test_compliant_touchdown_gives_up_below_floor_12_03(monkeypatch):
+    import assist_arm.execution.robot_io as rio
+    monkeypatch.setattr(rio.time, 'sleep', lambda s: None)
+    dr = _FakeDR(z0=110.0, floor_z=50.0)                  # 바닥이 훨씬 아래 → 15 mm 더 내려가면 멈춤
+    io = _touch_io(dr)
+    landed, dz = RobotIO.compliant_touchdown(io, 'plate', [500.0, 0.0, 100.0, 0.0, 180.0, 0.0])
+    assert not landed and dz <= -15.0 and '안 닿음' in io.logs[-1]
+    assert dr.calls[-2:] == ['release_force', 'release_compliance']
+
+
+def test_soup_bowl_hold_tilt_is_8_deg_12_03():
+    assert CURRENT['items']['soup_bowl']['rim']['hold_tilt_deg'] == 8.0
