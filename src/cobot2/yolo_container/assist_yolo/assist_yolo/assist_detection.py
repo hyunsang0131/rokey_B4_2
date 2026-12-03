@@ -180,6 +180,18 @@ def depth_near(depth, cx, cy, box, wins=(12, 25, 40)):
 
 
 class AssistDetectionNode(ObjectDetectionNode):
+    # 12-03 통합(rl_gesture): 실행 중에 카메라 해상도를 바꾸면(손동작 640×480 ↔ 식탁 1280×720) 내부값도 바뀐다.
+    # 켤 때 한 번 읽은 값을 쓰면 3D 위치가 틀어지므로, 늘 마지막으로 받은 camera_info 값을 쓴다 (없으면 처음 값)
+    @property
+    def intrinsics(self):
+        img = self.__dict__.get('img_node')
+        cur = img.get_camera_intrinsic() if img is not None else None
+        return cur or self.__dict__.get('_intr0')
+
+    @intrinsics.setter
+    def intrinsics(self, value):
+        self.__dict__['_intr0'] = value
+
     def __init__(self):
         Node.__init__(self, 'assist_detection_node')
         self.declare_parameter('model_path', 'yolov8n.pt')
