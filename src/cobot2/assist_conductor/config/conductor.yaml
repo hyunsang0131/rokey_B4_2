@@ -2,7 +2,7 @@
 conductor:
   ros__parameters:
     start_phase: READY                  # READY: 상차림부터 / MEAL: 상차림 건너뛰고 식사 단계부터 (손동작만 시험)
-    voice_only_tasks: [pour_water]      # 12-03: 손동작(🤙)으로 온 물은 무시 — 물은 음성 "N번 자리에 물 놔줘" 로만 (오인식으로 물을 또 따랐음)
+    voice_only_tasks: ['']              # 손동작으로 오면 무시할 작업. 기본 없음 (손동작 전부 살림). 음성 시연 때 물을 음성으로만: launch gesture_water:=false
     after_done_tasks: [wipe_table]      # 12-03: 정리 끝(DONE) 뒤에도 식탁 닦기는 받음
     allow_gesture_any_phase: false      # true 면 단계와 관계없이 손동작 작업 허용
     # RL_final table_layout.yaml seat_presets 와 같아야 함 (손동작 세 손가락 콕 → 가까운 자리 번호)

@@ -41,7 +41,7 @@ class Conductor(Node):
         super().__init__('conductor')
         p = self.declare_parameter
         p('start_phase', R.READY)
-        p('voice_only_tasks', ['pour_water'])    # 손동작으로 오면 무시 (물은 음성으로만)
+        p('voice_only_tasks', [''])              # 손동작으로 오면 무시할 작업 (기본 없음. gesture_water:=false → [pour_water])
         p('after_done_tasks', ['wipe_table'])    # 정리 끝(DONE) 뒤에도 받는 작업
         p('allow_gesture_any_phase', False)   # true: 상차림 없이도 손동작 작업 허용 (손동작만 시험할 때)
         p('seat_presets_json', '{"1": [400.0, -265.0], "2": [400.0, 265.0], "3": [670.0, 0.0]}')
