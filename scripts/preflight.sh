@@ -20,6 +20,7 @@ pgrep -f "real_gesture.launch.p[y]" >/dev/null || { docker ps --format '{{.Names
 docker ps --format '{{.Names}}' | grep -q dsr01_emulator && { docker stop dsr01_emulator >/dev/null 2>&1; say "시뮬 에뮬레이터 정리 (CPU 확보)"; }
 
 # 4. 디스크
-avail=$(df --output=avail -m /data | tail -1); [ "$avail" -gt 2000 ] && say "디스크 여유 ${avail} MB OK" || bad "디스크 여유 부족 (${avail} MB)"
+disk=/data; [ -d /data ] || disk=$HOME      # 형님 노트북은 /data, 다른 노트북은 홈
+avail=$(df --output=avail -m $disk | tail -1); [ "$avail" -gt 2000 ] && say "디스크 여유 ${avail} MB OK" || bad "디스크 여유 부족 (${avail} MB)"
 
 [ $ok = 1 ] && { say "모두 OK → 시작"; exit 0; } || { echo "[점검] 위 문제를 고친 뒤 다시 실행하세요"; exit 1; }
