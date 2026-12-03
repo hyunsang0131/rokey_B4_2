@@ -3,6 +3,8 @@
   ros2 launch assist_special real_gesture.launch.py                    # 로봇·카메라 실물
   ros2 launch assist_special real_gesture.launch.py dry_run:=true      # 로봇 없이 (카메라·비전·손동작만 실물)
   ros2 launch assist_special real_gesture.launch.py realsense:=false   # 카메라를 따로 켰을 때
+  ros2 launch assist_special real_gesture.launch.py use_voice:=true    # + 음성(보조): '테이블 전체 세팅'·'전체 치우기'
+      voice_mic:=false (마이크 없이 /voice/text_in 시험) voice_confirm:=true (실행 전 '네' 확인) voice_min_confidence:=0.8
 
 띄우는 것
   realsense2_camera     camera_namespace:=/ align_depth → /camera/color/image_raw, /camera/aligned_depth_to_color/image_raw
@@ -90,6 +92,13 @@ def setup(ctx):
     if _b(ctx, 'world'):
         out.append(Node(package='assist_world', executable='world_bridge', output='screen',
                         parameters=[{'apply_task_log': False}]))   # 좌표는 실행기가 직접 기록 (world_recorder)
+    if _b(ctx, 'use_voice'):
+        # 음성(보조): "테이블 전체 세팅"·"전체 치우기" 만 gesture 와 같은 /assist/request 로 (assist_voice/voice_gate).
+        # use_voice:=false(기본)면 이 블록이 없어 통합 전과 똑같은 노드·토픽으로 뜬다.
+        voice = os.path.join(get_package_share_directory('assist_voice'), 'launch', 'voice.launch.py')
+        out.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(voice), launch_arguments={
+            'mic': c['voice_mic'], 'require_confirmation': c['voice_confirm'],
+            'min_confidence': c['voice_min_confidence']}.items()))
     return out
 
 
@@ -98,6 +107,8 @@ def generate_launch_description():
     sp = os.path.join(get_package_share_directory('assist_special'), 'config', 'special_skills.yaml')
     args = {'params_file': cfg, 'special_config': sp, 'dry_run': 'false', 'realsense': 'true', 'vision': 'true',
             'world': 'true', 'wipe_gesture_mirror': 'true', 'scan_on_start': '',
-            'vision_dir': os.path.expanduser('~/data/vision_ultra/Real_Ultra_Choijong'), 'vision_image': 'yolo-detection-snap:1130'}
+            'vision_dir': os.path.expanduser('~/data/vision_ultra/Real_Ultra_Choijong'), 'vision_image': 'yolo-detection-snap:1130',
+            # 음성(보조). use_voice:=true 일 때만 쓰임. voice_mic:=false 면 마이크 없이 /voice/text_in 시험만
+            'use_voice': 'false', 'voice_mic': 'true', 'voice_confirm': 'false', 'voice_min_confidence': ''}
     return LaunchDescription([DeclareLaunchArgument(k, default_value=v) for k, v in args.items()]
                              + [OpaqueFunction(function=setup)])

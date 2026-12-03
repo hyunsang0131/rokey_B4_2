@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>assist_voice</name>
+  <version>0.1.0</version>
+  <description>음성(보조): "테이블 전체 세팅"·"전체 치우기" 두 명령만 gesture 와 같은 /assist/request 로 보낸다 (voice_gate). voice_dev 브릿지(voice_bridge)는 assist_arm/intent/voice.py 를 그대로 재사용</description>
+  <maintainer email="rokey@todo.todo">rokey</maintainer>
+  <license>TODO</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>assist_arm_msgs</exec_depend>
+  <exec_depend>assist_arm</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
