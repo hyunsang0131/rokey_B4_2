@@ -271,14 +271,3 @@ def test_ring_depth_for_outer_bowl_whose_floor_is_hidden_12_02():
     assert stb.floor_depth(d, [490, 250, 790, 550], soup, rice) is None
     assert abs(stb.ring_depth(d, soup, rice) - 0.36) < 1e-6
     assert stb.ring_depth(d, rice, None) is None         # 깊이가 없으면 None
-
-
-def test_held_rim_band_takes_near_outline_of_held_dish_12_03():
-    near, far = _disk(640, 400, 120), _disk(300, 300, 60)
-    d = np.full((H, W), 600.0, np.float32)
-    d[near > 0] = 230.0
-    got = stb.held_rim_band([far, near], d, near_max=420.0)
-    us, vs, z = got
-    r = np.hypot(us - 640, vs - 400)
-    assert np.all(z == 230.0) and r.min() > 100 and r.max() < 120 - 3 + 1                 # 외곽 안쪽 띠만
-    assert stb.held_rim_band([far], d) is None                                          # 먼 식기는 쥔 것 아님

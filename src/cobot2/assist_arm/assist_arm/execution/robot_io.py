@@ -55,44 +55,6 @@ def held_tilt_shift(rim, offset, layout=None):
     return -off / n * ratio * 2.0 * r * (1.0 - np.cos(theta))
 
 
-def fit_rim_tilt(pts_tool, trim_mm=3.0):
-    """12-03: 쥔 식기 테두리 점(툴 좌표 mm) → (테두리 평면 법선(툴 z 쪽), 툴 z 와의 각도 °, 잔차 rms mm).
-    두 번 맞춤: 처음 맞춘 면에서 trim_mm 넘게 떨어진 점(손가락·배경 섞임)을 빼고 다시. 점이 모자라면 None."""
-    p = np.asarray(pts_tool, float).reshape(-1, 3)
-    if len(p) < 30:
-        return None
-    keep = np.ones(len(p), bool)
-    for _ in range(2):
-        q = p[keep]
-        c = q.mean(axis=0)
-        n = np.linalg.svd(q - c)[2][-1]
-        res = (p - c) @ n
-        keep = np.abs(res) <= max(trim_mm, 2.5 * float(np.std(res[keep])))
-        if keep.sum() < 30:
-            return None
-    n = n if n[2] >= 0 else -n
-    ang = float(np.degrees(np.arccos(np.clip(n[2], -1.0, 1.0))))
-    return n, ang, float(np.sqrt(np.mean(res[keep] ** 2)))
-
-
-def level_place_pose(tip, orientation, normal_tool, tip_below_tcp):
-    """12-03: 손 안에서 기운 식기(테두리 법선 normal_tool, 툴 좌표)가 놓을 때 수평이 되도록 손목을 돌린 TCP 자세.
-    손끝(쥔 점) 위치 tip 은 그대로 → 수평이 되면 쥔 점 기준 식기 모양이 '수평으로 쥔' 계산과 같다.
-    → [x, y, z, a, b, c] (ZYZ °)."""
-    r_nom = Rotation.from_euler('ZYZ', orientation, degrees=True)
-    n = np.asarray(normal_tool, float) / max(float(np.linalg.norm(normal_tool)), 1e-9)
-    axis = np.cross(n, [0.0, 0.0, 1.0])                # 법선 → 툴 z 최소 회전 (툴 z 둘레 비틀림 없음)
-    s_ = float(np.linalg.norm(axis))
-    ang = float(np.arctan2(s_, float(n[2])))
-    r_fix = Rotation.from_rotvec(axis / s_ * ang) if s_ > 1e-9 else Rotation.identity()
-    r = r_nom * r_fix
-    tcp = np.asarray(tip, float) - r.apply([0.0, 0.0, float(tip_below_tcp)])
-    with warnings.catch_warnings():
-        warnings.filterwarnings('ignore', message='Gimbal lock detected.*', category=UserWarning)
-        euler = r.as_euler('ZYZ', degrees=True)
-    return [*tcp.tolist(), *[float(v) for v in euler]]
-
-
 def neighbor_gap(p, n):
     """점 p(쥔 점) ↔ 이웃 식기 외곽 거리. n = {'xy', 'radius'} (원) 또는 {'seg': (p0, p1), 'radius'} (수저 중심선)."""
     p = np.asarray(p, float)[:2]
@@ -536,7 +498,6 @@ class RobotIO:
                 self.holding = None               # 여는 명령이 나갔으면 기다리는 중 정지해도 이미 놓은 것
                 self.held_rim = None
                 self.held_utensil = None
-                self.held_tilt = None
             t0 = time.monotonic()
             while self.gripper.get_status()[0] and time.monotonic() - t0 < 5.0:
                 self.check()
@@ -545,7 +506,6 @@ class RobotIO:
             self.holding = None
             self.held_rim = None
             self.held_utensil = None
-            self.held_tilt = None
 
     def home(self):
         self.publish_work_point(None)
@@ -775,10 +735,7 @@ class RobotIO:
             raise
         self._raise_if_empty(item, pre, vf)
         self.holding = item
-        self.held_tilt = None
         self.movel(pre, vf * 0.6)
-        if held_rim is not None:                      # 12-03 들어 올린 뒤 손 안 기울기를 재서 놓을 때 수평 보정
-            self.held_tilt = self.measure_held_tilt(item)
 
     def grasp_check(self):
         """12-02: 닫은 뒤 실제로 쥐었는지. → (True/False, 폭 mm) 또는 (None, None) = 모름 (가상·서비스 그리퍼·연결 안 됨).
@@ -826,54 +783,12 @@ class RobotIO:
             offset, orientation = held_rim
             offset, orientation = self.place_hold_rotation(item, xy, np.asarray(offset, float), list(orientation),
                                                            rim, z, float(c.get('pre_lift', 120.0)))
-            xy = np.asarray(xy, dtype=float) + offset + self._held_shift(rim, offset)
+            xy = np.asarray(xy, dtype=float) + offset + held_tilt_shift(rim, offset, self.layout)
         else:
             orientation = self.slot_orientation(item, xy)
         tgt = [*xy, z] + orientation
-        tilt = getattr(self, 'held_tilt', None) if held_rim else None
-        if tilt is not None:                          # 12-03: 손 안에서 기운 만큼 손목을 돌려 수평으로 놓기
-            tgt = level_place_pose([*xy, tip_z], orientation, tilt['normal'], float(self.layout.get('tip_below_tcp_mm', 72.0)))
-        pre = tgt[:2] + [tgt[2] + float(c.get('pre_lift', 120.0))] + tgt[3:]
+        pre = tgt[:2] + [z + float(c.get('pre_lift', 120.0))] + tgt[3:]
         return tgt, pre
-
-    def _held_shift(self, rim, offset):
-        """처짐 xy 보정 (held_tilt_shift). 손 안 기울기를 재서 손목으로 수평을 맞추면 0."""
-        if getattr(self, 'held_tilt', None) is not None:
-            return np.zeros(2)
-        return held_tilt_shift(rim, offset, self.layout)
-
-    def measure_held_tilt(self, item):
-        """12-03 실물: 그릇·접시 벽이 바깥으로 벌어져 있어 수직 손가락으로 쥐면 벽 기울기만큼 식기가 돌아간 채
-        들리고, 그대로 놓으면 기울어 놓였다 (그리퍼 힘은 충분 — 손 안에서 고정). 들어 올린 자세에서 손목 카메라로
-        쥔 식기 테두리 점을 받아(heldrim:) 테두리 평면을 맞추고, 툴 z 와의 각도를 손 안 기울기로 둔다.
-        → {'normal', 'deg', 'rms', 'n'} 또는 None (못 잼·범위 밖 → 예전처럼 처짐 보정)."""
-        cfg = self.layout.get('held_dish_tilt') or {}
-        if not cfg.get('enabled', True) or getattr(self, 'dr', None) is None or self.use_fake_detections():
-            return None
-        time.sleep(float(self.layout.get('held_settle_sec', 0.3)))
-        try:
-            flat = list(self._call_detect('heldrim:' + item))
-        except TaskFailed as e:
-            self.get_logger().warn(f'쥔 {item} 기울기 재기 실패: {e}')
-            return None
-        if len(flat) < 90 or len(flat) % 3:
-            self.get_logger().info(f'쥔 {item} 기울기: 테두리 점 {len(flat) // 3}개 → 못 잼 (처짐 보정으로)')
-            return None
-        pts = np.asarray(flat, float).reshape(-1, 3)
-        tool = (self.T_g2c @ np.c_[pts, np.ones(len(pts))].T)[:3].T
-        fit = fit_rim_tilt(tool)
-        if fit is None:
-            self.get_logger().info(f'쥔 {item} 기울기: 면을 못 맞춤 ({len(pts)}점) → 처짐 보정으로')
-            return None
-        n, deg, rms = fit
-        if rms > float(cfg.get('max_rms_mm', 3.0)) or deg > float(cfg.get('max_deg', 30.0)):
-            self.get_logger().warn(f'쥔 {item} 기울기 {deg:.1f}° (잔차 {rms:.1f} mm, {len(pts)}점) → 믿기 어려워 안 씀')
-            return None
-        self.get_logger().info(f'쥔 {item} 기울기 {deg:.1f}° (잔차 {rms:.1f} mm, {len(pts)}점)'
-                               + (' → 놓을 때 손목으로 수평 보정' if deg >= float(cfg.get('min_deg', 1.5)) else ' → 보정 안 함'))
-        if deg < float(cfg.get('min_deg', 1.5)):
-            return None
-        return {'normal': n, 'deg': deg, 'rms': rms, 'n': len(pts)}
 
     def place_hold_rotation(self, item, xy, offset, orientation, rim, z, lift):
         """12-02 실물: (1) 선반에서 +y 테두리를 쥔 밥그릇을 자리 3(국그릇이 +y 바로 옆)에 그대로 놓아 그리퍼가 국그릇을 침.
@@ -897,13 +812,13 @@ class RobotIO:
             """필요 간격을 뺀 여유 (≥ 0 이면 통과): 쥔 점 − grip_clearance, 바깥 손가락 끝 − grip_outer_clearance."""
             if not neighbors:
                 return float('inf')
-            g = xy + off + self._held_shift(rim, off)
+            g = xy + off + held_tilt_shift(rim, off, self.layout)
             u = off / max(float(np.linalg.norm(off)), 1e-9)
             return min(min(neighbor_gap(g, n) - need, neighbor_gap(g + out_mm * u, n) - out_need) for n in neighbors)
 
         def reach(off, ori):
             """'' 이면 닿음. 플래너 도달 모델(관절 한계, 로봇 없이도) + 로봇이 있으면 실제 IK."""
-            g = xy + off + self._held_shift(rim, off)
+            g = xy + off + held_tilt_shift(rim, off, self.layout)
             if planner is not None and getattr(planner, 'reach_model', None) and hasattr(planner, '_ik_reach'):
                 if not all(planner._ik_reach(g, zz) for zz in (z, z + lift)):      # z: TCP 높이 (플래너와 같은 기준)
                     return '관절 한계 (도달 모델)'

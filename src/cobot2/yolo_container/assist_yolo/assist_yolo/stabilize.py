@@ -295,29 +295,6 @@ def stable_detections(stable, class_ids, w, h, margin, min_score):
     return out
 
 
-def held_rim_band(masks, depth, near_max=420.0, inset_px=3, band_px=8, min_near_frac=0.3, min_pixels=60):
-    """12-03: 쥔 그릇·접시의 테두리 띠 화소 (us, vs, z mm) — 손목 카메라에서 위로 보이는 외곽선이 테두리라, 마스크를
-    inset 만큼 깎고 그 안쪽 band 폭만 남긴 띠의 깊이(near_max 안). 쥔 식기 = 가까운 화소가 가장 많은 마스크. 없으면 None.
-    로봇은 이 점들로 테두리 평면을 맞춰 손 안에서 식기가 얼마나 기울었는지 잰다 (벽이 벌어져 수직 손가락에 맞춰 돎)."""
-    best, best_n = None, 0
-    k = lambda r: np.ones((2 * r + 1, 2 * r + 1), np.uint8)
-    for m in masks:
-        m = np.asarray(m, np.uint8)
-        inner = cv2.erode(m, k(inset_px)) if inset_px else m
-        core = cv2.erode(inner, k(band_px))
-        band = (inner > 0) & ~(core > 0)
-        vs, us = np.nonzero(band)
-        if len(us) < min_pixels:
-            continue
-        z = np.asarray(depth, float)[vs, us]
-        ok = (z > 0) & (z < near_max)
-        if ok.sum() < min_pixels or ok.mean() < min_near_frac:
-            continue
-        if ok.sum() > best_n:
-            best, best_n = (us[ok], vs[ok], z[ok]), int(ok.sum())
-    return best
-
-
 def ring_depth(depth, own_mask, exclude, min_pixels=30):
     """12-02: 바닥 깊이를 못 잴 때(안에 다른 그릇이 들어 마스크가 테두리 고리뿐) 보이는 마스크 깊이의 중앙값. 없으면 None."""
     if own_mask is None:
