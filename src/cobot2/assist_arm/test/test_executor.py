@@ -1509,14 +1509,26 @@ def test_compliant_touchdown_stops_when_dish_lands_12_03(monkeypatch):
     assert ('force', -6.0) in dr.calls and dr.calls[-2:] == ['release_force', 'release_compliance']
 
 
-def test_compliant_touchdown_gives_up_below_floor_12_03(monkeypatch):
+def test_compliant_touchdown_stops_at_original_place_height_12_03(monkeypatch):
+    """12-03 사용자 요청: 힘이 안 느껴져도 원래 놓던 높이(목표)까지 내려가면 멈추고 놓는다 (더 내려가지 않음)."""
     import assist_arm.execution.robot_io as rio
     monkeypatch.setattr(rio.time, 'sleep', lambda s: None)
-    dr = _FakeDR(z0=110.0, floor_z=50.0)                  # 바닥이 훨씬 아래 → 15 mm 더 내려가면 멈춤
+    dr = _FakeDR(z0=110.0, floor_z=50.0)                  # 바닥이 훨씬 아래 (닿지 않음)
     io = _touch_io(dr)
     landed, dz = RobotIO.compliant_touchdown(io, 'plate', [500.0, 0.0, 100.0, 0.0, 180.0, 0.0])
-    assert not landed and dz <= -15.0 and '안 닿음' in io.logs[-1]
+    assert not landed and dz == pytest.approx(0.0) and '원래 놓던 높이' in io.logs[-1]
     assert dr.calls[-2:] == ['release_force', 'release_compliance']
+
+
+def test_single_force_spike_is_not_landing_12_03(monkeypatch):
+    import assist_arm.execution.robot_io as rio
+    monkeypatch.setattr(rio.time, 'sleep', lambda s: None)
+    dr = _FakeDR(z0=110.0, floor_z=50.0)
+    reads = iter([-2.5, -2.5, 3.0] + [-2.5] * 100)          # 기준 −2.5, 한 번만 +5.5 튐
+    dr.get_tool_force = lambda: [0.0, 0.0, next(reads)]
+    io = _touch_io(dr)
+    landed, dz = RobotIO.compliant_touchdown(io, 'rice_bowl', [500.0, 0.0, 100.0, 0.0, 180.0, 0.0])
+    assert not landed and dz == pytest.approx(0.0)
 
 
 def test_soup_bowl_hold_tilt_is_8_deg_12_03():

@@ -940,16 +940,15 @@ class RobotIO:
 
     def compliant_touchdown(self, item, tgt):
         """12-03 사용자 요청: 놓을 높이 1 cm 위부터 순응제어(베이스 z 부드럽게) + 아래로 push_n 힘으로 내려,
-        닿으면(시작보다 위쪽 힘이 landed_n 이상 늘고 z 가 멈춤) 멈춘다. 그 뒤 놓기는 release_then_lift.
-        놓을 높이보다 max_extra_mm 더 내려가거나 시간이 넘으면 멈추고 경고. → (닿음 여부, 놓은 높이 − 목표 mm)."""
+        (1) 시작 때보다 힘이 landed_n 이상 바뀌거나(연속 landed_reads 번 — 한 번 튀는 잡음 제외) (2) 원래 놓던 높이
+        (tgt z)까지 내려가면 멈춘다. 그 뒤 놓기는 release_then_lift. 시간이 넘어도 멈추고 경고.
+        → (힘으로 닿음 여부, 멈춘 높이 − 목표 mm)."""
         cp = self.layout.get('compliant_place') or {}
         dr = self.dr
         push, landed_n = float(cp.get('push_n', 6.0)), float(cp.get('landed_n', 4.0))
-        still_mm, still_sec = float(cp.get('still_mm', 0.3)), float(cp.get('still_sec', 0.3))
-        floor = float(tgt[2]) - float(cp.get('max_extra_mm', 15.0))
+        need = int(cp.get('landed_reads', 2))
         base = self._force_z()
-        landed, why, z = False, '', float(self.posx()[2])
-        hist = []
+        landed, why, z, hits = False, '', float(self.posx()[2]), 0
         try:
             dr.set_ref_coord(dr.DR_BASE)
             dr.task_compliance_ctrl(stx=[float(v) for v in cp.get('stiffness', [3000, 3000, 300, 200, 200, 200])])
@@ -958,20 +957,18 @@ class RobotIO:
             t0 = time.monotonic()
             while True:
                 self.check()
-                now = time.monotonic()
                 z = float(self.posx()[2])
                 fz = self._force_z(n=1)
-                hist = [(t, zz) for t, zz in hist if now - t <= still_sec] + [(now, z)]
-                still = now - t0 > still_sec and max(zz for _, zz in hist) - min(zz for _, zz in hist) <= still_mm
                 # 무게가 빠지는 것과 받치는 힘은 같은 방향으로 바뀐다 → 부호 규약과 상관없이 크기로 본다
-                if abs(fz - base) >= landed_n and still:
+                hits = hits + 1 if abs(fz - base) >= landed_n else 0
+                if hits >= need:
                     landed, why = True, f'힘 변화 {fz - base:+.1f} N'
                     break
-                if z <= floor:
-                    why = f'놓을 높이보다 {tgt[2] - z:.0f} mm 내려가도 안 닿음'
+                if z <= float(tgt[2]):
+                    why = '원래 놓던 높이 도달'
                     break
-                if now - t0 > float(cp.get('timeout_sec', 8.0)):
-                    why = f'{cp.get("timeout_sec", 8.0)} s 안에 닿음 판정 안 됨 (힘 +{fz - base:.1f} N)'
+                if time.monotonic() - t0 > float(cp.get('timeout_sec', 8.0)):
+                    why = f'{cp.get("timeout_sec", 8.0)} s 안에 닿음·높이 도달 안 됨 (힘 {fz - base:+.1f} N)'
                     break
         finally:
             try:
@@ -980,7 +977,12 @@ class RobotIO:
             except Exception as e:                    # noqa: BLE001
                 self.get_logger().error(f'순응제어 해제 실패: {e}')
         msg = f'{item} 순응 놓기: ' + ('닿음 ' if landed else '') + f'{why}, 목표 대비 {z - float(tgt[2]):+.1f} mm'
-        (self.get_logger().info if landed else self.get_logger().warn)(msg)
+        # 12-03 실물: 한 줄에서 info/warn 을 골라 부르면 rclpy 가 'Logger severity cannot be changed between calls'
+        # 로 예외 → 놓기 도중 정리가 멈춤. 심각도마다 따로 부른다
+        if why.endswith(')'):
+            self.get_logger().warn(msg)
+        else:
+            self.get_logger().info(msg)
         return landed, z - float(tgt[2])
 
     def release_then_lift(self, pre, v):
