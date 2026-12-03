@@ -80,7 +80,9 @@ def setup(ctx):
     out += [
         Node(package='assist_arm', executable='scene_bridge', output='screen',
              parameters=[P, {'max_scene_age_sec': 4.0, 'wait_scene_sec': 6.0}]),   # 12-01: 비전이 CPU 로 ~0.6 장/초 → 1.5 s 면 늘 '오래됨'
-        Node(package='assist_arm', executable='hand_perception', output='screen', parameters=[P]),
+        # 12-03: mp_python:=<venv python> 이면 그 파이썬으로 실행 (시스템 protobuf 가 5 이상이면 mediapipe 0.10.21 이 안 뜸)
+        Node(package='assist_arm', executable='hand_perception', output='screen', parameters=[P],
+             **({'prefix': c['mp_python']} if c['mp_python'] else {})),
         Node(package='assist_arm', executable='intent_node', output='screen', parameters=[P]),
         Node(package='assist_arm', executable='safety_monitor', output='screen',
              parameters=[P, {'auto_resume': True, 'resume_delay_sec': 2.0,   # 12-01 형님: 손이 가까워 일시정지 → 2 초 벗어나 있으면 자동 재개
@@ -113,6 +115,8 @@ def generate_launch_description():
             # 음성(보조). use_voice:=true 일 때만 쓰임. voice_mic:=false 면 마이크 없이 /voice/text_in 시험만
             'use_voice': 'false', 'voice_mic': 'true', 'voice_confirm': 'false', 'voice_min_confidence': '',
             # 실행기가 받는 요청 토픽. 기본은 통합 전과 같음. 지휘자와 같이 띄울 때 /gesture/request
-            'task_request_topic': '/assist/request'}
+            'task_request_topic': '/assist/request',
+            # 손 인식(mediapipe)을 돌릴 파이썬. 비우면 시스템 파이썬 (통합 전과 같음)
+            'mp_python': ''}
     return LaunchDescription([DeclareLaunchArgument(k, default_value=v) for k, v in args.items()]
                              + [OpaqueFunction(function=setup)])

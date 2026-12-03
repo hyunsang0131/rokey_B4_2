@@ -15,7 +15,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 PASS = {'dry_run': 'false', 'realsense': 'true', 'vision': 'true', 'world': 'true', 'scan_on_start': '',
-        'use_voice': 'false', 'voice_mic': 'true', 'voice_confirm': 'false', 'voice_min_confidence': ''}
+        'use_voice': 'false', 'voice_mic': 'true', 'voice_confirm': 'false', 'voice_min_confidence': '',
+        'mp_python': ''}
 
 
 def generate_launch_description():

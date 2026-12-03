@@ -17,6 +17,11 @@ RLLOG=~/data/integ_1130/logs/rl_${STAMP}_${1:-move}.log
 ln -sf $LOG ~/data/integ_1130/logs/latest.log; ln -sf $RLLOG ~/data/integ_1130/logs/latest_rl.log
 ARG=""; RLARG=""
 [ "$1" = dry ] && { ARG="dry_run:=true realsense:=false vision:=false"; RLARG="dry_run:=true"; }
+# 12-03: 시스템 protobuf 가 5 이상이면 mediapipe(0.10.21, protobuf 4)가 시스템 파이썬에서 안 뜸 → 손 인식만 venv 파이썬으로
+MP_VENV=${ASSIST_MP_VENV:-$HOME/venvs/assist_mp}
+if [ -x $MP_VENV/bin/python ] && python3 -c "import google.protobuf as p,sys; sys.exit(int(p.__version__.split('.')[0]) < 5)" 2>/dev/null; then
+  MPARG="mp_python:=$MP_VENV/bin/python"; echo "[실행] 손 인식은 $MP_VENV 파이썬으로 (시스템 protobuf 5 이상)"
+fi
 EXTRA=$(printf '%s ' "$@" | tr ' ' '\n' | grep ':=' | tr '\n' ' ')
 # RL 스택: 별도 셸 (RL 작업공간의 assist_arm 이 손동작 쪽 assist_arm 을 가리지 않게 따로 source)
 bash -c "source /opt/ros/jazzy/setup.bash; source $RL_UNDERLAY/setup.bash; source $RL_WS/install/setup.bash; \
@@ -30,7 +35,7 @@ echo "[실행] RL 로그:     $RLLOG"
 source /opt/ros/jazzy/setup.bash
 [ -f ~/ws_cobot_pjt/ws_dsr/install/setup.bash ] && source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
 source $GESTURE_WS/install/setup.bash
-ros2 launch assist_conductor two_stack.launch.py $ARG $EXTRA 2>&1 | tee -i $LOG \
+ros2 launch assist_conductor two_stack.launch.py $ARG $MPARG $EXTRA 2>&1 | tee -i $LOG \
   | grep --line-buffered -E "\[task_manager\]|\[conductor\]|\[request_router\]|\[voice_gate\]|SAFETY|장면 없음" \
   | grep --line-buffered -vE "^\[special_task_manager-[0-9]+\] (_robot|Start opening|A motion)" \
   | sed -u -E 's/^\[[a-z_]+-[0-9]+\] \[(INFO|WARN|ERROR)\] \[[0-9]+\.[0-9]+\] \[([a-z_]+)\]: /\1 /; s/^INFO //'

@@ -16,6 +16,11 @@ LOG=~/data/integ_1130/logs/real_$(date +%m%d_%H%M%S)_${1:-move}.log
 ln -sf $LOG ~/data/integ_1130/logs/latest.log
 ARG=""
 [ "$1" = dry ] && ARG="dry_run:=true"
+# 12-03: 시스템 protobuf 가 5 이상이면 mediapipe(0.10.21, protobuf 4)가 시스템 파이썬에서 안 뜸 → 손 인식만 venv 파이썬으로
+MP_VENV=${ASSIST_MP_VENV:-$HOME/venvs/assist_mp}
+if [ -x $MP_VENV/bin/python ] && python3 -c "import google.protobuf as p,sys; sys.exit(int(p.__version__.split('.')[0]) < 5)" 2>/dev/null; then
+  MPARG="mp_python:=$MP_VENV/bin/python"; echo "[실행] 손 인식은 $MP_VENV 파이썬으로 (시스템 protobuf 5 이상)"
+fi
 EXTRA=$(printf '%s ' "$@" | tr ' ' '\n' | grep ':=' | tr '\n' ' ')   # 12-03: launch 인자 그대로 (예: use_voice:=true voice_mic:=false)
 if [ "$1" = noscan ]; then          # 12-01 형님: 스캔 안 하고 지난 스캔 결과(logs/last_scan.json)로 동작만 다시 시험
   ARG="scan_on_start:=false"; export SPECIAL_REUSE_SCAN=1
@@ -24,7 +29,7 @@ fi
 echo "[실행] 전체 로그: $LOG"
 echo "[실행] 이 터미널에는 진행만 보여요: 상태·[동작]·찾음/못 찾음·[안내]·안전 정지"
 # 전체는 파일로, 터미널에는 실행기·요청·안전만 짧게 (12-01 형님)
-ros2 launch assist_special real_gesture.launch.py $ARG $EXTRA 2>&1 | tee -i $LOG \
+ros2 launch assist_special real_gesture.launch.py $ARG $MPARG $EXTRA 2>&1 | tee -i $LOG \
   | grep --line-buffered -E "\[task_manager\]|\[request_router\]|\[voice_gate\]|SAFETY|장면 없음" \
   | grep --line-buffered -vE "^\[special_task_manager-[0-9]+\] (_robot|Start opening|A motion)" \
   | sed -u -E 's/^\[[a-z_]+-[0-9]+\] \[(INFO|WARN|ERROR)\] \[[0-9]+\.[0-9]+\] \[([a-z_]+)\]: /\1 /; s/^INFO //'
