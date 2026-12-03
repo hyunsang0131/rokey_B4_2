@@ -103,7 +103,7 @@ STT와 의도 분석 결과에는 세션 식별자가 따라갑니다. 해당 �
 
 ### 안내음과 모의 작업
 
-[tts_router.py](voice_dev/voice_core/tts_router.py)는 검증 상태를 질문이나 복명복창으로 바꾸고, [tts_player.py](voice_dev/voice_core/tts_player.py)는 WAV 재생, 우선순위, 취소, 완료 통지를 처리합니다. 고정 안내 WAV는 [generate_tts_assets.py](voice_dev/tools/generate_tts_assets.py)의 문구로 생성합니다. 입력 가드는 재생 중 들어온 안내음을 일반 호출어와 명령 입력에서 제외하며, 독립 정지 경로는 계속 입력을 받습니다.
+[tts_router.py](voice_dev/voice_core/tts_router.py)는 검증 상태를 질문이나 복명복창으로 바꾸고, [tts_player.py](voice_dev/voice_core/tts_player.py)는 WAV 재생, 우선순위, 취소, 완료 통지를 처리합니다. 배포용 고정 안내 WAV는 [voice_dev/assets/tts](voice_dev/assets/tts/)에 포함되며, 다시 생성할 때는 [generate_tts_assets.py](voice_dev/tools/generate_tts_assets.py)를 사용합니다. 입력 가드는 재생 중 들어온 안내음을 일반 호출어와 명령 입력에서 제외하며, 독립 정지 경로는 계속 입력을 받습니다.
 
 [main.py](voice_dev/main.py)의 모의 워크플로는 시작 안내 요청과 명령을 함께 보관합니다. 요청이 정상 완료되고 대기 중인 정지 판정이 처리된 뒤 모의 작업을 시작합니다. 재생 실패나 취소가 발생하면 이 대기 명령을 무효화합니다. ROS 연동 분기에서는 검증 후 안내를 요청하고 명령을 표준 출력으로 전달하므로, 모의 작업의 재생 완료 조건을 실제 ROS 작업 시작 조건으로 해석하면 안 됩니다.
 

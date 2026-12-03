@@ -52,6 +52,9 @@ models/
 *.safetensors
 *.mp3
 *.wav
+!/voice_dev/assets/tts/*.wav
+!/pour_water_female.mp3
+!/pour_water_male.mp3
 
 # Local experiment output
 /tmp/
