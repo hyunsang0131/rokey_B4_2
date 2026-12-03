@@ -49,6 +49,14 @@ PYTHONPATH=voice_dev PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest
 .venv/bin/python voice_dev/main.py run --command-test --debug
 ```
 
+전사와 분류만 확인할 때는 `[COMMAND TEST]`를 봅니다. 호출어부터 보완 질문과 모의 작업까지 확인하려면 아래처럼 실행한 뒤 “자비스”, “식사 준비해 줘”, “두 명” 순으로 말합니다. 장치와 모델 경로는 현재 환경에 맞게 설정합니다.
+
+```bash
+.venv/bin/python voice_dev/main.py run --enable-llm --enable-tts --enable-stop-detector --mock-workflow --debug
+```
+
+`[VIRTUAL COMMAND]`에서 검증된 명령과 인자를, `[MOCK TASK]`에서 모의 작업 시작을 확인합니다. 터미널에서 `complete` 또는 `fail`로 모의 작업을 끝내고 `quit`으로 종료합니다.
+
 - [식사 음성 통합 설계](docs/VOICE_MEAL_INTEGRATION.md)
 - [로컬 정지 감지](docs/VOICE_PHASE2.md)
 - [TTS 설계](docs/VOICE_TTS_PHASE3E.md)
@@ -91,6 +99,14 @@ ROS 2에서는 [voice.py](src/cobot2/assist_arm/assist_arm/intent/voice.py)의 `
 
 ## 트러블슈팅과 수정 내역
 
+| 증상 | 확인 방법 |
+| --- | --- |
+| 마이크를 열지 못하거나 호출어 감지가 안 됨 | `--preflight --debug`로 입력을 점검합니다. 설정의 장치 이름 기본값은 `C270`입니다. 다른 마이크는 `--input-name`으로 지정하고 호출어 언어에 맞는 Vosk 모델 경로를 확인합니다. |
+| 호출어 반응은 있지만 전사 결과가 없음 | `--command-test --debug`에서 발화 감지와 STT 로그를 확인합니다. STT 인증 오류가 표시되면 실행 환경에 `OPENAI_API_KEY`가 로드됐는지 확인합니다. |
+| 텍스트만 나오고 인원·자리 질문이 들리지 않음 | 모의 대화 명령에서 `--enable-llm --enable-tts`를 확인합니다. 질문 로그는 있는데 소리가 없으면 `--tts-device` 설정과 안내 WAV 경로를 확인합니다. |
+| 입력 오버플로 뒤 명령이 누락됨 | 디버그 로그에서 오버플로 직후의 오디오 경계 복구와 이전 세션의 STT·LLM 결과 폐기 여부를 확인합니다. |
+| 안내 직후 첫 음절 누락 또는 안내 중 정지 오인식 | 안내 직후 누락은 `--tts-input-tail-ms`와 입력 경계 로그를 함께 비교합니다. 안내가 정지 발화에 섞이면 `--tts-gain-db`를 낮춰 본 뒤 정지 판정 로그를 확인합니다. |
+
 ### 1. 입력 오버플로 뒤 오디오 경계가 어긋나고 늦은 전사가 남는 문제
 
 **증상.** C270 시험에서 PortAudio 입력 오버플로 직후 독립 정지 경로에 320샘플 공백이 기록됐습니다. 한 요청은 전사 중, 다른 요청은 의도 분석 결과가 도착하기 직전에 세션이 무효화됐습니다.
@@ -127,7 +143,7 @@ ROS 2에서는 [voice.py](src/cobot2/assist_arm/assist_arm/intent/voice.py)의 `
 
 **증상.** 인원 질문에 “두 명”을 답했을 때 “투명”으로 전사됐고, 짧은 유성 구간은 일반 발화 기준에서 잘리기도 했습니다. 이후 “물 따라줘” 흐름에서는 전달할 자리 외에 수위까지 물어 대화 단계가 늘어났습니다.
 
-**수정.** [dialogue.py](voice_dev/voice_core/dialogue.py)의 `reply_transcription_prompt()`와 `exact_clarification()`이 현재 질문에 맞는 어휘와 답변을 처리하도록 보완했습니다. 보완 질문과 승인에 일반 명령과 별도의 발화 길이 기준을 둡니다. 물컵 전달은 같은 파일의 `_POUR_REQUEST`와 `_POUR_SEAT_REPLY`에서 표현을 확장했습니다. [command_validator.py](voice_dev/voice_core/command_validator.py)는 수위가 없는 일반 물 요청에서는 빠진 자리를 묻고, 명시적인 `TARGET_LEVEL` 요청에서는 수위를 검증합니다. [voice_config.yaml](voice_dev/config/voice_config.yaml)의 `pour_requires_confirmation: false`로 자리 확인 뒤 추가 승인을 생략하며 [tts_router.py](voice_dev/voice_core/tts_router.py)가 수위 유무에 맞는 전달 문장을 만듭니다.
+**수정.** [dialogue.py](voice_dev/voice_core/dialogue.py)의 `reply_transcription_prompt()`와 `exact_clarification()`이 현재 질문에 맞는 어휘와 답변을 처리하도록 보완했습니다. 보완 질문과 승인에 일반 명령과 별도의 발화 길이 기준을 둡니다. 물컵 전달은 같은 파일의 `_POUR_REQUEST`와 `_POUR_SEAT_REPLY`에서 표현을 확장했습니다. [command_validator.py](voice_dev/voice_core/command_validator.py)는 수위가 없는 일반 물 요청에서는 빠진 자리를 묻고, 명시적인 `TARGET_LEVEL` 요청에서는 수위를 검증합니다. [voice_config.yaml](voice_dev/config/voice_config.yaml)의 `pour_requires_confirmation` 설정으로 자리 확인 뒤 추가 승인 여부를 제어하며 [tts_router.py](voice_dev/voice_core/tts_router.py)가 수위 유무에 맞는 전달 문장을 만듭니다.
 
 **검증.** 음성 회귀에서 자리 질문, 한 문장으로 요청한 수위, 승인과 보완 답변 처리를 확인했습니다. 최신 물컵 전달 문구를 포함한 실발화 검증은 남아 있습니다.
 
