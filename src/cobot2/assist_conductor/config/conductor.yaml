@@ -1,0 +1,18 @@
+# 지휘자 (assist_conductor) 파라미터
+conductor:
+  ros__parameters:
+    start_phase: READY                  # READY: 상차림부터 / MEAL: 상차림 건너뛰고 식사 단계부터 (손동작만 시험)
+    allow_gesture_any_phase: false      # true 면 단계와 관계없이 손동작 작업 허용
+    # RL_final table_layout.yaml seat_presets 와 같아야 함 (손동작 세 손가락 콕 → 가까운 자리 번호)
+    seat_presets_json: '{"1": [400.0, -265.0], "2": [400.0, 265.0], "3": [670.0, 0.0]}'
+    switch_camera: true
+    camera_node: /camera                # real_gesture 의 rs_launch (camera_namespace:=/, camera_name 기본 camera)
+    rl_color_profile: 1280x720x30       # RL_final rl_test.launch.py 와 같음
+    rl_depth_profile: 848x480x30
+    gesture_color_profile: 640x480x15   # ho_final real_gesture.launch.py 와 같음 (손동작 학습·특수동작 스캔 기준)
+    gesture_depth_profile: 640x480x15
+    camera_settle_sec: 2.0
+    pause_vision: true                  # RL 작업 동안 vision-final(640 기준 후처리) 컨테이너 docker pause
+    vision_container: vision-final
+    resume_after_rl: true               # RL 작업 뒤 손동작 실행기 resume → 홈 → 손 관찰 자세
+    rl_timeout_sec: 900.0

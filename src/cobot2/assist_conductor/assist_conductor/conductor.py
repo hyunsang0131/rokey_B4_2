@@ -1,0 +1,226 @@
+"""지휘자 노드 (2026-12-03 통합). 손동작 스택과 RL 스택을 한 로봇에서 차례로 쓴다.
+
+  /assist/request  (손동작 router·음성 voice_gate·decision 등이 보내는 요청)  → 여기서만 받는다
+      ├─ RL 작업 (seat_setting·clear_all·move_dish) → RealSense 1280x720 30fps 로 바꾸고 → /rl/request
+      │      끝나면 640x480 15fps 로 되돌리고, 식사 중이면 손동작 실행기에 resume (홈 → 손 관찰 자세)
+      └─ 나머지 → /gesture/request (ho_final 실행기, real_gesture task_request_topic:=/gesture/request)
+  /rl/status       RL 실행기 결과 (assist_arm rl_service)
+  /assist/state    손동작 실행기 상태 (바쁜지)
+  /conductor/phase String JSON {phase, rl_busy, gesture_busy, camera}
+
+두 실행기가 같은 로봇을 동시에 움직이지 않게 한 번에 하나만 보낸다. 안전 정지(/safety/stop)는 두 실행기가 직접 받는다.
+"""
+import json
+import subprocess
+import threading
+import time
+
+import rclpy
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from std_msgs.msg import String
+
+from assist_arm_msgs.msg import TaskRequest
+from assist_conductor import routing as R
+
+try:
+    from rclpy.parameter_client import AsyncParameterClient
+except ImportError:  # pragma: no cover (jazzy 에는 있음)
+    AsyncParameterClient = None
+
+TERMINAL = ('done', 'blocked', 'failed', 'cancelled', 'aborted')
+
+
+class Conductor(Node):
+    def __init__(self):
+        super().__init__('conductor')
+        p = self.declare_parameter
+        p('start_phase', R.READY)
+        p('allow_gesture_any_phase', False)   # true: 상차림 없이도 손동작 작업 허용 (손동작만 시험할 때)
+        p('seat_presets_json', '{"1": [400.0, -265.0], "2": [400.0, 265.0], "3": [670.0, 0.0]}')
+        p('switch_camera', True)
+        p('camera_node', '/camera')
+        p('rl_color_profile', '1280x720x30')
+        p('rl_depth_profile', '848x480x30')
+        p('gesture_color_profile', '640x480x15')
+        p('gesture_depth_profile', '640x480x15')
+        p('camera_settle_sec', 2.0)
+        p('pause_vision', True)               # RL 작업 중 손동작 비전 컨테이너(640 기준 후처리)를 멈춤
+        p('vision_container', 'vision-final')
+        p('resume_after_rl', True)
+        p('rl_timeout_sec', 900.0)
+        g = lambda k: self.get_parameter(k).value  # noqa: E731
+        self.g = g
+        self.phase = g('start_phase')
+        self.presets = {int(k): v for k, v in json.loads(g('seat_presets_json')).items()}
+        self.gesture_state, self.ho_busy, self.rl_busy = '', False, False
+        self.camera_mode = 'gesture'
+        self.rl_event, self.rl_result = threading.Event(), None
+        self.lock = threading.Lock()
+        cbg = ReentrantCallbackGroup()
+        self.gesture_pub = self.create_publisher(TaskRequest, '/gesture/request', 10)
+        self.rl_pub = self.create_publisher(TaskRequest, '/rl/request', 10)
+        self.say_pub = self.create_publisher(String, '/assist/announce', 10)
+        self.phase_pub = self.create_publisher(String, '/conductor/phase', 10)
+        self.create_subscription(TaskRequest, '/assist/request', self.on_request, 10, callback_group=cbg)
+        self.create_subscription(String, '/rl/status', self.on_rl_status, 10, callback_group=cbg)
+        self.create_subscription(String, '/assist/state', self.on_gesture_state, 10, callback_group=cbg)
+        self.create_timer(1.0, self.publish_phase, callback_group=cbg)
+        self.cam_cli = (AsyncParameterClient(self, g('camera_node'), callback_group=cbg)
+                        if AsyncParameterClient and g('switch_camera') else None)
+        self.get_logger().info(f'지휘자 시작: 단계 {self.phase}')
+
+    # ------------------------------------------------------------------ 상태
+    def say(self, text):
+        self.get_logger().info(f'[안내] {text}')
+        self.say_pub.publish(String(data=text))
+
+    def set_phase(self, phase):
+        if phase != self.phase:
+            self.get_logger().info(f'단계 {self.phase} → {phase}')
+            self.phase = phase
+        self.publish_phase()
+
+    def publish_phase(self):
+        self.phase_pub.publish(String(data=json.dumps({
+            'phase': self.phase, 'rl_busy': self.rl_busy, 'gesture_busy': self.ho_busy,
+            'camera': self.camera_mode})))
+
+    def on_gesture_state(self, m):
+        self.gesture_state = m.data
+        self.ho_busy = R.gesture_busy(m.data)
+
+    def on_rl_status(self, m):
+        try:
+            st = json.loads(m.data)
+        except ValueError:
+            return
+        if st.get('state') in TERMINAL:
+            self.rl_result = st
+            self.rl_event.set()
+
+    # ------------------------------------------------------------------ 요청
+    def on_request(self, m):
+        target, why = R.route(m.task, self.phase, self.g('allow_gesture_any_phase'))
+        if target == 'both':
+            self.rl_pub.publish(m)
+            self.gesture_pub.publish(m)
+            return
+        if target == 'reject':
+            self.get_logger().info(f'거절 {m.task} ({m.source}) 단계 {self.phase}: {why}')
+            if m.source != 'gesture':                 # 손동작 오인식마다 말하지 않음 (음성·텍스트만 대답)
+                self.say(why)
+            return
+        with self.lock:
+            busy = self.rl_busy or self.ho_busy        # resume 도 로봇을 움직이므로 바쁠 때는 안 보냄
+            if busy:
+                self.get_logger().info(f'바쁨 → 무시 {m.task} (rl {self.rl_busy}, 손동작 {self.gesture_state!r})')
+                if m.source != 'gesture':
+                    self.say('지금 다른 일을 하고 있어요')
+                return
+            if target == 'gesture':
+                self.ho_busy = True                    # /assist/state 가 오기 전 틈에 두 번 보내지 않게
+                self.gesture_pub.publish(m)
+                return
+            self.rl_busy = True
+        threading.Thread(target=self.run_rl, args=(m,), daemon=True).start()
+
+    def run_rl(self, m):
+        task = m.task
+        try:
+            args = json.loads(m.args or '{}')
+        except ValueError:
+            args = {}
+        if task == 'seat_setting':
+            nums = R.seat_numbers(args, self.presets)
+            if not nums:
+                self.say('몇 명 자리인지 모르겠어요')
+                self.rl_busy = False
+                return
+            args = {'target_seats': nums, 'people_count': len(nums)}
+        prev = self.phase
+        if task == 'seat_setting':
+            self.set_phase(R.SETUP)
+        elif task == 'clear_all':
+            self.set_phase(R.CLEAR)
+        try:
+            self.camera('rl')
+            self.rl_event.clear()
+            self.rl_result = None
+            self.rl_pub.publish(TaskRequest(task=task, args=json.dumps(args), source=m.source, raw=m.raw))
+            if not self.rl_event.wait(float(self.g('rl_timeout_sec'))):
+                self.get_logger().error(f'RL {task} 응답 없음 (rl_timeout_sec) — RL 스택이 떠 있는지 확인')
+                self.rl_pub.publish(TaskRequest(task='cancel', args='{}', source='conductor'))
+                state, msg = 'failed', 'timeout'
+            else:
+                state, msg = self.rl_result.get('state'), self.rl_result.get('msg', '')
+            self.get_logger().info(f'RL {task} → {state} {msg}')
+            if state == 'failed' and msg and msg != 'timeout':
+                self.say(msg)                          # rl_service 는 실패 이유를 말하지 않음 (예: '목적지 근처에 다른 물체가 있어요')
+            elif state == 'failed':
+                self.say('잘 안 됐어요')
+            nxt = R.after_rl(task, state) if not (task == 'move_dish' and prev != R.MEAL) else prev
+            self.set_phase(nxt)
+        finally:
+            self.camera('gesture')
+            self.rl_busy = False
+        if self.phase == R.MEAL and self.g('resume_after_rl'):
+            # RL 이 로봇을 옮겼으므로 손동작 실행기는 홈 → 손 관찰 자세로 다시 (at_observe 갱신, RealSense 손동작 다시 켜짐)
+            self.ho_busy = True
+            self.gesture_pub.publish(TaskRequest(task='resume', args='{}', source='conductor', raw='after_rl'))
+        if self.phase == R.DONE:
+            self.say('오늘 식사 정리를 마쳤어요')
+
+    # ------------------------------------------------------------------ 카메라·비전
+    def camera(self, mode):
+        if mode == self.camera_mode:
+            return
+        g = self.g
+        if g('pause_vision') and mode == 'rl':
+            self._docker('pause', g('vision_container'))
+        if self.cam_cli is not None:
+            color, depth = ((g('rl_color_profile'), g('rl_depth_profile')) if mode == 'rl'
+                            else (g('gesture_color_profile'), g('gesture_depth_profile')))
+            ok = self._set_camera(color, depth)
+            self.get_logger().info(f'RealSense → {mode} ({color} / {depth}) ' + ('완료' if ok else '실패 — 해상도 그대로'))
+            time.sleep(float(g('camera_settle_sec')))
+        self.camera_mode = mode
+        if g('pause_vision') and mode == 'gesture':
+            self._docker('unpause', g('vision_container'))
+        self.publish_phase()
+
+    def _set_camera(self, color, depth):
+        if not self.cam_cli.wait_for_services(timeout_sec=3.0):
+            self.get_logger().warn(f"카메라 노드 {self.g('camera_node')} 파라미터 서비스 없음")
+            return False
+        fut = self.cam_cli.set_parameters([Parameter('rgb_camera.color_profile', value=color),
+                                           Parameter('depth_module.depth_profile', value=depth)])
+        done = threading.Event()
+        fut.add_done_callback(lambda _f: done.set())
+        if not done.wait(10.0) or fut.result() is None:
+            return False
+        bad = [r.reason for r in fut.result().results if not r.successful]
+        if bad:
+            self.get_logger().warn(f'카메라 해상도 변경 거부: {bad}')
+        return not bad
+
+    def _docker(self, verb, name):
+        r = subprocess.run(['docker', verb, name], capture_output=True, text=True, check=False)
+        if r.returncode != 0 and 'not paused' not in r.stderr and 'already paused' not in r.stderr:
+            self.get_logger().warn(f'docker {verb} {name}: {r.stderr.strip()}')
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = Conductor()
+    ex = MultiThreadedExecutor(num_threads=4)
+    ex.add_node(node)
+    try:
+        ex.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        ex.shutdown()
+        node.destroy_node()

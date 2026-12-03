@@ -1,0 +1,32 @@
+"""손동작 스택 + 지휘자 (2026-12-03 통합). RL 스택은 따로 띄운다 (RL 작업공간: rl_stack.launch.py).
+
+  ros2 launch assist_conductor two_stack.launch.py                    # 실물
+  ros2 launch assist_conductor two_stack.launch.py dry_run:=true use_voice:=true voice_mic:=false
+
+real_gesture 를 그대로 띄우되 실행기만 /gesture/request 를 받게 하고(task_request_topic), 지휘자가 /assist/request 를 나눈다.
+"""
+import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+PASS = {'dry_run': 'false', 'realsense': 'true', 'vision': 'true', 'world': 'true', 'scan_on_start': '',
+        'use_voice': 'false', 'voice_mic': 'true', 'voice_confirm': 'false', 'voice_min_confidence': ''}
+
+
+def generate_launch_description():
+    gesture = os.path.join(get_package_share_directory('assist_special'), 'launch', 'real_gesture.launch.py')
+    cfg = os.path.join(get_package_share_directory('assist_conductor'), 'config', 'conductor.yaml')
+    args = [DeclareLaunchArgument(k, default_value=v) for k, v in PASS.items()]
+    args += [DeclareLaunchArgument('conductor_config', default_value=cfg),
+             DeclareLaunchArgument('start_phase', default_value='READY')]
+    inc = IncludeLaunchDescription(PythonLaunchDescriptionSource(gesture), launch_arguments={
+        **{k: LaunchConfiguration(k) for k in PASS}, 'task_request_topic': '/gesture/request'}.items())
+    cond = Node(package='assist_conductor', executable='conductor', name='conductor', output='screen',
+                parameters=[LaunchConfiguration('conductor_config'),
+                            {'start_phase': LaunchConfiguration('start_phase')}])
+    return LaunchDescription(args + [inc, cond])

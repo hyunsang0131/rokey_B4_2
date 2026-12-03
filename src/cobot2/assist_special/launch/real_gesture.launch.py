@@ -87,7 +87,9 @@ def setup(ctx):
                              'heartbeat_timeout': 4.0,      # 12-01: CPU 부하 때 1.5 s 로는 거짓 정지 (webcam·task_manager)
                              'required_nodes': ['pose_node', 'gesture_node', 'finger_pointer', 'task_manager']}]),  # 웹캠은 보조라 빼
         Node(package='assist_special', executable='special_task_manager', name='task_manager', output='screen',
-             parameters=[P, tm], additional_env=env),
+             parameters=[P, tm], additional_env=env,
+             # 12-03 지휘자(assist_conductor) 통합: task_request_topic:=/gesture/request 면 지휘자를 거친 요청만 받음
+             remappings=[('/assist/request', c['task_request_topic'])] if c['task_request_topic'] != '/assist/request' else []),
     ]
     if _b(ctx, 'world'):
         out.append(Node(package='assist_world', executable='world_bridge', output='screen',
@@ -109,6 +111,8 @@ def generate_launch_description():
             'world': 'true', 'wipe_gesture_mirror': 'true', 'scan_on_start': '',
             'vision_dir': os.path.expanduser('~/data/vision_ultra/Real_Ultra_Choijong'), 'vision_image': 'yolo-detection-snap:1130',
             # 음성(보조). use_voice:=true 일 때만 쓰임. voice_mic:=false 면 마이크 없이 /voice/text_in 시험만
-            'use_voice': 'false', 'voice_mic': 'true', 'voice_confirm': 'false', 'voice_min_confidence': ''}
+            'use_voice': 'false', 'voice_mic': 'true', 'voice_confirm': 'false', 'voice_min_confidence': '',
+            # 실행기가 받는 요청 토픽. 기본은 통합 전과 같음. 지휘자와 같이 띄울 때 /gesture/request
+            'task_request_topic': '/assist/request'}
     return LaunchDescription([DeclareLaunchArgument(k, default_value=v) for k, v in args.items()]
                              + [OpaqueFunction(function=setup)])
