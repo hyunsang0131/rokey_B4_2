@@ -9,7 +9,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
@@ -33,4 +33,5 @@ def generate_launch_description():
                 parameters=[LaunchConfiguration('conductor_config'),
                             {'start_phase': LaunchConfiguration('start_phase'),
                              'own_camera': PythonExpression(["'", LaunchConfiguration('realsense'), "'.lower() in ('1', 'true', 'yes', 'on')"])}])
-    return LaunchDescription(args + [inc, cond])
+    # 12-03: include 의 realsense:=false 가 바깥 설정까지 덮어써서 지휘자 own_camera 가 false 가 됐음 → include 를 scoped 그룹으로
+    return LaunchDescription(args + [GroupAction([inc], scoped=True, forwarding=True), cond])
