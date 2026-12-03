@@ -30,6 +30,7 @@ voice 는 보조라 config/voice_commands.yaml 의 명령만 실행한다 (12-03
   4) 실행기가 동작 중이면 거부하고 로그 (큐에 쌓지 않음). 실행기도 같은 규칙으로 한 번 더 거부한다
   5) require_confirmation:=true 면 long_actions 명령은 '네' 대답을 받은 뒤 실행 (confirm_timeout_sec)
 """
+import re
 import json
 import os
 import time
@@ -46,6 +47,9 @@ from assist_voice.matcher import CommandMatcher, parse_people, parse_seat
 
 SPOKEN = {'table_full_setup': '테이블 전체 세팅', 'table_full_clear': '전체 치우기', 'water': '물 따르기'}
 
+
+
+WAKE_RE = re.compile(r'^\s*(자\s*비\s*스|쟈\s*비\s*스|자\s*비|jarvis)[\s,.!?~]*', re.I)
 
 class VoiceGate(Node):
     def __init__(self):
@@ -183,6 +187,8 @@ class VoiceGate(Node):
 
     def on_text(self, raw, origin):
         text, stt_conf = self.parse(raw)
+        if origin == 'stt':                                 # 12-03: 녹음에 섞인 호출어 떼기 ("자비스, 다 치워줘")
+            text = WAKE_RE.sub('', text or '').strip()
         if (origin == 'stt' and self.g('forward_to_safety') and text
                 and any(w in text.lower() for w in self.safety_words)):
             self.safety_pub.publish(String(data=text))     # safety_monitor: stop_words → 정지, resume_words → 재개

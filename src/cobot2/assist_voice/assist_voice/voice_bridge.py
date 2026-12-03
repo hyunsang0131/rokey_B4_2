@@ -22,7 +22,17 @@ def _patch_stt(logger):
     from voice_processing import stt as S
     from voice_processing.audio_device import resolve_input_device
 
+    t = np.arange(int(0.15 * 16000)) / 16000.0
+    beep = (0.3 * np.sin(2 * np.pi * 880 * t)).astype(np.float32)
+
     def speech2text(self):
+        # 호출어는 말이 끝나야(조용해져야) 잡힘 → "자비스" 하고 쉬었다가 '삑' 뒤에 명령 (12-03: 한 번에 말하면 명령이 녹음 밖)
+        logger.info(f'[음성] 호출어 들림 → 삑 소리 뒤 {self.duration}초 안에 말하세요')
+        try:
+            sd.play(beep, 16000)
+            sd.wait()
+        except Exception:  # noqa: BLE001  (스피커 없음)
+            pass
         audio = sd.rec(int(self.duration * self.samplerate), samplerate=self.samplerate, channels=1,
                        dtype='int16', device=resolve_input_device())
         sd.wait()
