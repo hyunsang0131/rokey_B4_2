@@ -5,7 +5,7 @@ rl_table_test(RL 실물 시험 노드)를 그대로 상속한다 — 인식·집
 
   /rl/request  assist_arm_msgs/TaskRequest
       seat_setting {target_seats: [1, 2]}  (또는 people_count: N → 1..N)   RL 상차림 (seat_presets 번호)
-      clear_all    {}                                                     RL 정리 (세팅한 자리)
+      clear_all    {}  (또는 target_seats: [1, 2] → 그 자리를 세팅한 자리로 저장 후 정리, 치우기 연습)   RL 정리
       move_dish    {point: [x,y,z], to_point: [x,y,z]}                    가리킨 그릇을 그 자리로 (RL 쪽 그릇별 잡기)
       home / seed / scan                                                  홈 / 재고 다시 넣기 / 식탁 스냅샷
       cancel                                                              지금 동작 취소
@@ -100,6 +100,8 @@ class RLService(RLTableTest):
         if task == 'seat_setting':
             status = self.set_table(seat_numbers(args, self.presets))
         elif task == 'clear_all':
+            if args.get('target_seats') or args.get('people_count'):   # 치우기 연습: 세팅 없이 이 자리들을 '세팅한 자리' 로
+                self._save_seats(seat_numbers(args, self.presets))
             status = self.clear()
         elif task == 'move_dish':
             skills.move_dish(self, args)                # RL_final 의 move_dish: plan_move_dish 검사 + Executor 그릇별 잡기
@@ -151,6 +153,18 @@ class RLService(RLTableTest):
                 self.show_inventory()
             finally:
                 self.busy = False
+
+    def _save_seats(self, nums):
+        """set_table 과 같은 자리 파일을 써서 clear(load_seats)가 이 자리를 치우게 함 (로봇은 안 움직임)"""
+        import os
+        import yaml
+        path = os.path.expanduser(self.g('seats_file'))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as f:
+            yaml.safe_dump({'seats': [self.presets[n] for n in nums], 'presets': nums,
+                            'saved': time.strftime('%Y-%m-%d %H:%M:%S') + ' (치우기 연습)'}, f)
+        self.chosen = nums
+        self.get_logger().info(f'[RL] 치우기 연습: 자리 {nums} 를 세팅한 자리로 저장')
 
     def _go_home_quietly(self):
         try:
