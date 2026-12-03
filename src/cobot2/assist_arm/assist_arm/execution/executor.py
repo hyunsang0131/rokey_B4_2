@@ -654,9 +654,11 @@ class Executor:
                                       use_policy=not (self.mode == 'clear' and target_xy is not None),
                                       allow_contained=getattr(tm, 'contained_grasp_allowed', False) or utensil_lines,
                                       clear_context=clear_context)
-            # 12-03 실물(통합): 카메라 영상이 끊겨 빈 검출([])이 두 번 → 첫 번째는 'vanished' 로 다시 보기였는데 빈 결과를
-            #   prev_dets 로 덮어써서 두 번째는 '식탁이 비었음' → '다 치웠어요'(그릇은 그대로). 다시 보기(PERCEPTION_FAIL)일 땐 덮지 않음
-            if dets is not None and self.mode == 'clear' and res.status != PERCEPTION_FAIL:
+            # RL 팀 원래 처리 그대로: 다시 보기(PERCEPTION_FAIL) 때도 새 검출로 prev_dets 를 바꿔서, 다음 판단에서 같은 물체를
+            #   또 '사라짐' 으로 보지 않고 진행한다. 예외는 하나 — 검출이 통째로 빈 경우(카메라 영상 끊김)만 덮지 않음
+            #   (12-03: 빈 결과로 덮어 '다 치웠어요' 가 났던 것). 12-03 저녁: 모든 다시 보기에서 안 덮게 했더니
+            #   잘린 숟가락이 매번 vanished → 2번 다시 보고 PERCEPTION_FAIL 로 정리가 멈춤 → 이렇게 좁힘
+            if dets is not None and self.mode == 'clear' and (dets or res.status != PERCEPTION_FAIL):
                 self.history.prev_dets = [dict(d) for d in dets]
             if res.status == ACT:
                 recheck = 0
