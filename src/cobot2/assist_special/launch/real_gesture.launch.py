@@ -102,7 +102,10 @@ def setup(ctx):
         # 음성(보조): "테이블 전체 세팅"·"전체 치우기" 만 gesture 와 같은 /assist/request 로 (assist_voice/voice_gate).
         # use_voice:=false(기본)면 이 블록이 없어 통합 전과 똑같은 노드·토픽으로 뜬다.
         voice = os.path.join(get_package_share_directory('assist_voice'), 'launch', 'voice.launch.py')
+        # params_file 를 꼭 넘김: 안 넘기면 이 launch 의 params_file(assist_arm.yaml)이 새어 들어가
+        # voice_dev_bridge enabled 가 false 로 떠서 마이크가 안 켜짐 (12-03)
         out.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(voice), launch_arguments={
+            'params_file': os.path.join(get_package_share_directory('assist_voice'), 'config', 'voice_gate.yaml'),
             'mic': c['voice_mic'], 'require_confirmation': c['voice_confirm'],
             'min_confidence': c['voice_min_confidence']}.items()))
     return out
