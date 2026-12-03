@@ -1531,8 +1531,8 @@ def test_single_force_spike_is_not_landing_12_03(monkeypatch):
     assert not landed and dz == pytest.approx(0.0)
 
 
-def test_soup_bowl_hold_tilt_is_8_deg_12_03():
-    assert CURRENT['items']['soup_bowl']['rim']['hold_tilt_deg'] == 8.0
+def test_soup_bowl_hold_tilt_is_7_deg_12_03():
+    assert CURRENT['items']['soup_bowl']['rim']['hold_tilt_deg'] == 7.0
 
 
 def test_measured_grip_distance_updates_place_plan_12_03():
