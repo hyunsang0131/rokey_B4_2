@@ -18,4 +18,4 @@ voice_gate:
 voice_dev_bridge:
   ros__parameters:
     enabled: true                   # 마이크 사용 (intent_node 안 voice_command_node 는 enabled: false 유지)
-    record_sec: 3                   # 호출어 뒤 녹음 길이 (voice 브랜치 e1d1162a 의 voice.py: voice_processing 호출어 + STT)
+    record_sec: 4                   # 호출어 뒤 녹음 길이 (voice 브랜치 e1d1162a 의 voice.py: voice_processing 호출어 + STT)

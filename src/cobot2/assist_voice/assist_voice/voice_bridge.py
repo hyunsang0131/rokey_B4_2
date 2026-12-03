@@ -9,11 +9,45 @@ intent_node 안의 voice_command_node 는 assist_arm.yaml 에서 enabled: false 
 import rclpy
 from rclpy.executors import ExternalShutdownException
 
+# 12-03: whisper-1 에 언어를 안 주면 짧은/작은 소리를 "Okay." 같은 영어로 지어냄 → 한국어 고정.
+# 명령 문장 prompt 는 일부러 안 씀 (조용할 때 prompt 를 그대로 베껴 '물 놔줘' 가 저절로 실행될 위험)
+MIN_RMS = 150.0     # 이보다 작으면 말소리 없음 → STT 안 보냄 (int16)
+
+
+def _patch_stt(logger):
+    import numpy as np
+    import scipy.io.wavfile as wav
+    import sounddevice as sd
+    import tempfile
+    from voice_processing import stt as S
+    from voice_processing.audio_device import resolve_input_device
+
+    def speech2text(self):
+        audio = sd.rec(int(self.duration * self.samplerate), samplerate=self.samplerate, channels=1,
+                       dtype='int16', device=resolve_input_device())
+        sd.wait()
+        rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))
+        if rms < MIN_RMS:
+            logger.info(f'[음성] 소리가 작아요 (rms {rms:.0f} < {MIN_RMS:.0f}) → 무시. 마이크 가까이서 다시')
+            return ''
+        with tempfile.NamedTemporaryFile(suffix='.wav') as f:
+            wav.write(f.name, self.samplerate, audio)
+            with open(f.name, 'rb') as fh:
+                text = self.client.audio.transcriptions.create(
+                    model='whisper-1', file=fh, language='ko', temperature=0).text
+        logger.info(f'[음성] 들은 말: {text!r} (rms {rms:.0f})')
+        return text
+    S.STT.speech2text = speech2text
+
 
 def main(args=None):
     rclpy.init(args=args)
     from assist_arm.intent.voice import VoiceCommand
     node = VoiceCommand()
+    try:
+        _patch_stt(node.get_logger())
+    except Exception as e:  # noqa: BLE001
+        node.get_logger().warn(f'STT 한국어 고정 실패 (원래 방식으로): {e}')
     if node.get_parameter('enabled').value:
         if not node.start():
             node.get_logger().warn('음성 입력을 못 켰어요 → 마이크 음성 꺼짐. /voice/text_in 시험 입력은 계속 쓸 수 있음')
