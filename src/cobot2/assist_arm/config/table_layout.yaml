@@ -97,7 +97,7 @@ place_orientation: [0.0, 180.0, 0.0] # 기본: 그리퍼 수직 아래
 hold_tilt_compensation: true
 compliant_place:                     # 12-03 사용자 요청: 그릇·접시를 놓을 때 마지막 1 cm 는 순응제어로 내려, 기준 힘이 느껴지거나 원래 놓던 높이에 오면 놓기
   enabled: true
-  start_above_mm: 10.0               #   놓을 높이 이만큼 위에서 순응제어 시작
+  start_above_mm: 5.0                #   놓을 높이 이만큼 위에서 순응제어 시작 (12-03 사용자 요청 10 → 5)
   stiffness: [3000, 3000, 300, 200, 200, 200]   # 베이스 기준 (N/m, Nm/rad). z 만 부드럽게
   push_n: 6.0                        #   아래로 미는 목표 힘 (베이스 −z). 이 힘으로 천천히 내려감
   landed_n: 4.0                      #   닿음: 시작 때보다 힘이 이만큼 바뀜(식기 무게가 빠짐 + 받치는 힘)이 landed_reads 번 연속
