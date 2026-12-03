@@ -1366,3 +1366,49 @@ def test_grip_check_skipped_without_real_gripper_12_02():
     assert RobotIO.grasp_check(io) == (None, None)
     RobotIO.pick(io, 'soup_bowl', [500.0, 0.0, 0.0])
     assert io.holding == 'soup_bowl'
+
+
+def _temp_tm(db, stack_b, dets):
+    for loc, items in CURRENT['initial_inventory'].items():
+        db.inventory_set(loc, list(items))
+    db.inventory_set('stack_B', list(stack_b))
+    db.inventory_set('temp_2', ['rice_bowl'])
+    tm = PushTM(db, dets)
+    tm.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
+    return tm
+
+
+def test_dish_in_temp_slot_is_not_cleared_again_12_03(db):
+    """12-03 실물: temp_2 에 둔 밥그릇을 '자리 2 밥그릇'으로 보고 temp_1 로, 또 자리가 없어 멈춤.
+    DB 에 임시 칸 재고로 있는 식기가 그 자리에서 보이면 식탁 물체로 치우지 않는다."""
+    t2 = CURRENT['storage']['temp_slots']['temp_2']['pos']
+    tm = _temp_tm(db, ['rice_bowl'] * 3, [det(1, 'rice_bowl', [t2[0] + 3.0, t2[1] - 2.0])])   # 더미 B 가득
+    db.inventory_set('stack_A', ['soup_bowl'] * 4)                                          # 국 더미도 가득
+    assert run_plan(tm, 'clear', seats={2: {'xy': [400.0, 265.0], 'state': 'DONE'}}) == 'DONE'
+    assert not tm.moves and db.inventory('temp_2') == ['rice_bowl']
+
+
+def test_temp_slot_dish_moves_to_stack_when_room_12_03(db):
+    t2 = CURRENT['storage']['temp_slots']['temp_2']['pos']
+    tm = _temp_tm(db, ['rice_bowl'], [det(1, 'rice_bowl', [t2[0], t2[1]])])
+    db.inventory_set('stack_A', ['soup_bowl'] * 4)
+    base = FakeTM.detect_all
+    tm.detect_all = lambda classes: base(tm, classes) if db.inventory('temp_2') else []      # 옮기면 안 보임
+    assert run_plan(tm, 'clear', seats={2: {'xy': [400.0, 265.0], 'state': 'DONE'}}) == 'DONE'
+    assert db.inventory('temp_2') == [] and db.inventory('stack_B') == ['rice_bowl', 'rice_bowl']
+
+
+def test_clear_looks_at_shelf_every_command_12_03(db):
+    """12-03 실물: 같은 실행의 두 번째 정리는 선반을 안 봐 DB 가 낡음. 정리도 명령마다 처음에 선반을 본다."""
+    for loc, items in CURRENT['rl_test_inventory'].items():
+        db.inventory_set(loc, list(items))
+    looks = []
+    for _ in range(2):
+        tm = PushTM(db, [])
+        tm.params.update(shelf_perception=True)
+        tm.wp = {'shelf_detect_view': 'shelf_top'}
+        tm.get_logger = lambda: SimpleNamespace(info=lambda *_: None, warn=lambda *_: None)
+        tm.shelf_db_synced = True                                  # 이미 한 번 맞췄어도
+        tm.detect_shelf = lambda classes, view: looks.append(view) or []
+        run_plan(tm, 'clear', seats={1: {'xy': [670.0, 0.0], 'state': 'DONE'}})
+    assert looks.count('shelf_top') == 2

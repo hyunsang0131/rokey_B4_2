@@ -22,7 +22,7 @@ from assist_arm.execution.perception_v2 import (STACK_TOP, assign_shelf_utensils
                                                 utensil_segment,
                                                 needs_reobserve, utensil_grip_point)
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed, neighbor_gap
-from assist_arm.execution.table_planner import (ACT, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
+from assist_arm.execution.table_planner import (ACT, Action, BLOCKED, DONE, EATING, PERCEPTION_FAIL, SEAT_DONE,
                                                 CONTAINABLE, CONTAINERS, CONTAINED_NOTICE, CONTAINED_UNCALIBRATED, History,
                                                 STACK_UNMEASURED_NOTICE)
 
@@ -599,8 +599,10 @@ class Executor:
                 tm.recover_holding()
             # 12-02: 정리도, 이번 실행에서 선반을 아직 본 적이 없으면(예: 켜자마자 clear) 먼저 선반을 보고 DB 재고를 맞춘다.
             #   (실물: 시작 재고를 U1~U6 가득으로 넣은 채 정리 → DB 상 수저 칸이 다 차서 숟가락을 임시 칸으로 보냄)
+            # 12-03 실물: 같은 실행에서 두 번째 정리는 선반을 안 봐 DB 상 더미 B 가 가득(사람이 그새 손으로 다시 차림)
+            #   → 밥그릇을 임시 칸으로 보냄. 정리도 세팅처럼 명령마다 처음에 선반을 본다
             sync_now = (self.mode == 'set_table' and (not shelf_synced or self.shelf_dirty)) or \
-                (self.mode == 'clear' and not shelf_synced and not getattr(tm, 'shelf_db_synced', False))
+                (self.mode == 'clear' and not shelf_synced)
             if sync_now and _flag(tm, 'shelf_perception'):
                 reason = self._sync_shelf(stack_check=not shelf_synced)
                 shelf_synced, self.shelf_dirty = True, False
@@ -637,6 +639,8 @@ class Executor:
             inventory = tm.db.inventory(with_confirmed_empty=planner.fixed_utensil_slots)
             planner.allow_unmeasured_stack = bool(getattr(tm, 'unmeasured_stack_grasp_allowed', False))
             planner.nest_by_size = True                # 12-02: 다른 종류 그릇 포갬은 작은 쪽이 위 (실물 검출 z 로는 못 가림)
+            if self.mode == 'clear' and dets:
+                dets = self._drop_temp_stored(dets, inventory)
             self.dets = dets
             # 12-03 실물: 끝내 다시 못 본 잘린 포크(애매, 집지 않음 — 3D 축 없음)까지 세어 '수저 3D 축이 다 있지 않음'
             # → 그릇 안 수저 잡기를 막음. 집을 수 있는(애매하지 않은) 수저만 본다
@@ -673,8 +677,62 @@ class Executor:
                 continue
             if res.status == BLOCKED and self.shelf_blocked and 'out_of_stock' in res.reason:
                 return self._finish(res.status, res.reason, '선반 수저가 겹쳐 있어요. 겹친 수저를 떼어 주세요')
+            if res.status == DONE and self.mode == 'clear' and target_xy is None:
+                try:
+                    moved = self._temp_to_storage(inventory)
+                except TaskFailed as e:
+                    if hasattr(tm, 'get_logger'):
+                        tm.get_logger().warn(f'임시 칸 식기를 보관 자리로 못 옮김: {e}')
+                    moved = False
+                if moved:
+                    continue
             return self._finish(res.status, res.reason)
         return self._finish(BLOCKED, 'max_steps', '너무 오래 걸려서 멈출게요')
+
+    def _temp_slot_items(self, inventory):
+        """DB 상 식기가 든 임시 칸 → [(이름, 종류, xy)]."""
+        out = []
+        for name, cfg in ((self.tm.layout.get('storage') or {}).get('temp_slots') or {}).items():
+            inv = list(inventory.get(name, []) or [])
+            if inv:
+                out.append((name, inv[-1], [float(v) for v in cfg['pos'][:2]]))
+        return out
+
+    def _drop_temp_stored(self, dets, inventory):
+        """12-03 실물: 정리 중 임시 칸(temp_2)에 둔 밥그릇을 다음 단계에서 '식탁 자리 2 밥그릇'으로 보고 temp_1 로,
+        또 그것을 자리 1 밥그릇으로 보고 자리가 없어 멈춤. DB 에 그 임시 칸 재고로 있는 식기가 그 자리에서 보이면
+        식탁 물체가 아니라 보관 재고로 보고 계획에서 뺀다 (보관 더미에 자리가 나면 _temp_to_storage 가 옮김)."""
+        items = (self.tm.layout.get('items') or {})
+        out, used = list(dets), set()
+        for name, item, xy in self._temp_slot_items(inventory):
+            r = float(((items.get(item) or {}).get('rim') or {}).get('radius_mm', 40.0)) + 30.0
+            near = [(float(np.hypot(*(np.asarray(d['xyz'][:2], float) - xy))), i) for i, d in enumerate(out)
+                    if i not in used and 'xyz' in d and (d['cls'] == item or (d['cls'] in CONTAINERS and item in CONTAINERS))]
+            near = [t for t in near if t[0] < r]
+            if near:
+                used.add(min(near)[1])
+                if name not in getattr(self, '_temp_noted', set()) and hasattr(self.tm, 'get_logger'):
+                    self.tm.get_logger().info(f'{name} 의 {item} 은 임시 칸 재고 → 식탁 물체에서 뺌')
+                    self.__dict__.setdefault('_temp_noted', set()).add(name)
+        return [d for i, d in enumerate(out) if i not in used]
+
+    def _temp_to_storage(self, inventory):
+        """식탁을 다 치운 뒤 임시 칸 식기를 자리가 난 보관 더미·수저 칸으로 옮긴다 (임시 칸끼리는 안 옮김).
+        → 하나 옮겼으면 True."""
+        planner = self.tm.planner
+        for name, item, xy in self._temp_slot_items(inventory):
+            dsts = [d for d in planner.destinations(item, inventory, exclude=name) if d[1] != 'temp']
+            if not dsts:
+                continue
+            dst = dsts[0]
+            a = Action(item=item, src=name, src_xy=list(xy), dst=dst[0], dst_xy=list(dst[2]), dst_site=dst[1],
+                       dst_count=dst[3], dst_top_type=dst[4])
+            if hasattr(self.tm, 'get_logger'):
+                self.tm.get_logger().info(f'임시 칸 {name} 의 {item} → {dst[0]} (자리가 남)')
+            self.execute(a)
+            self.n_ok += 1
+            return True
+        return False
 
     def _sync_shelf(self, stack_check):
         """세팅 전 선반 확인. 수저: 선반 관찰 자세(waypoints.shelf_detect_view, 기본 교시 shelf_top)에서 3D 축으로 보고
