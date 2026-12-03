@@ -915,3 +915,69 @@ flowchart LR
 - 콕 옮기기 새 흐름 실물 시험. 두 보기 자세 IK 미확인 (roboton 꺼져 있었음, 비슷한 (615, 100, 227) 은 8/8 닿음).
 - 현상 님 RL 연동 4조건: ① 진짜 `planner_policy.py` ② `assist_arm/policies/*.npz` ③ launch 의 `planner_mode: 'rule'` → `'rl'` ④ `SPECIAL_SEAT_CONFIRM_ONLY=false`. move_dish 는 RL 안 씀.
 - 현상 님 docs/env-robot-spec 9b47bcc 의 나머지 (놓기 쥔 방향 돌리기, release_then_lift, 관절 한계 J2 95·J3 135, 새 자리 좌표, table_detect_adaptive) 는 안 가져옴.
+
+---
+
+## 14. 음성(보조) 연동 — 통합 브랜치 `integrate/gesture-voice` (12-03)
+
+손동작이 메인이고, 음성은 **"테이블 전체 세팅"·"전체 치우기" 두 명령만** 맡습니다. `use_voice:=false`(기본)면 launch 가 띄우는 것이 통합 전 ho_final 과 같습니다(노드·파라미터·환경변수·도커 명령 비교로 확인).
+
+### 14.1 층 구조 (입력 종류는 인식층에서 갈리고, 실행은 하나)
+
+```mermaid
+flowchart TD
+    subgraph P["인식층"]
+        HP["hand_perception<br/>RealSense 손 21점"]
+        VB["voice_dev_bridge (use_voice)<br/>마이크 → STT 원문"]
+    end
+    subgraph I["해석층"]
+        IN["intent_node<br/>gesture_node · finger_pointer · request_router"]
+        VG["voice_gate (use_voice)<br/>YAML 두 명령 · gesture 우선 · 신뢰도 · 확인"]
+    end
+    subgraph E["실행층"]
+        TM["task_manager (special_task_manager)<br/>seat_setting / clear_all 특수 동작"]
+    end
+    HP -->|"/rs/landmarks, /rs/hand_table"| IN
+    VB -->|"/voice/stt_text"| VG
+    T["시험: /voice/text_in"] --> VG
+    IN -->|"/assist/request<br/>source=gesture/poke/combo"| TM
+    VG -->|"/assist/request<br/>source=voice"| TM
+    IN -.->|"/user/gesture, /assist/select_state"| VG
+    TM -.->|"/assist/state"| VG
+    VG -->|"/voice/command (원문)"| SM["safety_monitor<br/>'멈춰' 정지 · '계속' 재개"]
+```
+
+| 음성 (`assist_voice/config/voice_commands.yaml`) | 요청 (`/assist/request`) | 같은 손동작 |
+|---|---|---|
+| `table_full_setup`: 전체 세팅 / 테이블 세팅 / 상 차려줘 | `seat_setting {seats}` (world DB 자리 → 없으면 `seats_file`) | 세 손가락 콕 |
+| `table_full_clear`: 전체 치우기 / 다 치워줘 / 정리해줘 | `clear_all {}` | V |
+
+- 동작 로직은 실행층 하나에만 있습니다. 음성은 손동작과 같은 입구로 요청만 보냅니다. RL 정책(현상 님)이 `seat_setting`·`clear_all` 에 들어오면 음성도 그대로 그 동작을 씁니다.
+- **지금 상태**
+  - `seat_setting` 은 `SPECIAL_SEAT_CONFIRM_ONLY=true` 라 자리 확인만 하고 로봇은 움직이지 않습니다.
+  - `clear_all` 은 규칙 기반 정리(`planner_mode: rule`)가 실제로 움직이고, 끝나면 마무리합니다. V 와 같습니다.
+- **충돌 규칙**(`voice_gate`)
+  - 손동작 확정이나 손동작 요청 뒤 2 s 동안은 음성을 거부합니다.
+  - 콕으로 고르는 중이면 거부합니다.
+  - 음성이 일치해도 0.5 s 기다리고, 그 사이 손동작이 오면 음성을 취소합니다.
+  - 실행기가 `OBSERVING/IDLE/HOME` 이 아니면 거부합니다. 큐에 쌓지 않고 `/voice/gate_log` 와 로그에만 남깁니다.
+- **신뢰도**: 문구 일치 점수(×STT 신뢰도)가 `min_confidence` 0.75 보다 낮거나, 부정("치우지 마")이거나, 두 명령이 섞이면 실행하지 않습니다.
+- **확인 단계**: `voice_confirm:=true` 면 실행 전에 "…할까요?" 를 묻고, '네' 를 들어야 실행합니다(8 s).
+- **안전 단어**: "멈춰/정지/스톱"은 명령으로 실행하지 않습니다. 원문을 `/voice/command` 로 넘기고 기존 safety_monitor 가 정지합니다.
+
+### 14.2 실행·시험
+
+```bash
+ros2 launch assist_special real_gesture.launch.py                                  # 손동작만 (통합 전과 같음)
+ros2 launch assist_special real_gesture.launch.py use_voice:=true                  # + 음성 (마이크)
+ros2 launch assist_special real_gesture.launch.py use_voice:=true voice_mic:=false # + 음성 (마이크 없이 텍스트)
+#   voice_confirm:=true  voice_min_confidence:=0.8
+ros2 launch assist_voice voice.launch.py mic:=false                                # 음성 gate 만 (로봇·카메라 없음)
+
+ros2 topic pub --once /voice/text_in std_msgs/msg/String "{data: '전체 세팅'}"
+ros2 topic pub --once /voice/text_in std_msgs/msg/String "{data: '전체 치우기'}"
+ros2 topic echo /assist/request      # task: seat_setting / clear_all, source: voice
+ros2 topic echo /voice/gate_log      # 실행/거부 이유
+```
+
+마이크를 쓰려면 저장소 루트에 voice_dev 가상환경 `.venv`, `OPENAI_API_KEY`, 마이크·Vosk 모델 경로(`voice_dev/config/voice_config.yaml`)가 필요합니다. 자세한 내용은 `docs/VOICE_README.md` 를 보세요. `intent_node` 안의 `voice_command_node` 는 `enabled: false` 그대로 둡니다(마이크는 `voice_dev_bridge` 하나만).
