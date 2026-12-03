@@ -14,14 +14,17 @@ rl_table_test(RL 실물 시험 노드)를 그대로 상속한다 — 인식·집
 손동작 쪽(ho_final 실행기)과 같은 토픽 이름을 쓰는 것들은 launch(rl_stack.launch.py)에서 /rl/... 로 옮겨 띄운다.
 """
 import json
+import queue
+import threading
 import time
 
 import rclpy
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.parameter import Parameter
 from std_msgs.msg import String
 
 from assist_arm.execution import skills
-from assist_arm.execution.rl_table_test import RLTableTest
+from assist_arm.execution.rl_table_test import SPEEDS, RLTableTest
 from assist_arm.execution.robot_io import SafetyAbort, TaskCancelled, TaskFailed
 from assist_arm.execution.table_planner import DONE
 from assist_arm_msgs.msg import TaskRequest
@@ -116,6 +119,39 @@ class RLService(RLTableTest):
         self.home()
         return status, ''
 
+    def run(self):
+        """rl_table_test.run 과 같되, 켜질 때 로봇을 움직이지 않는다 (홈 이동 X).
+        손동작 실행기가 같은 로봇으로 시작 자세·시작 스캔을 하므로 둘이 동시에 움직이면 안 됨.
+        로봇은 지휘자가 /rl/request 를 보낼 때만 움직인다."""
+        speed = SPEEDS.get(str(self.g('speed')), SPEEDS['normal'])
+        if speed:
+            self.set_parameters([Parameter(k, value=float(v)) for k, v in speed.items()])
+        if not self._connect():
+            return
+        if self.g('seed'):
+            self.seed()
+        self.get_logger().info('[RL] 지휘자 요청 기다리는 중 (/rl/request: seat_setting / clear_all / move_dish)')
+        self._publish(0, '', 'ready')
+        while rclpy.ok():
+            try:
+                cmd = self.commands.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            self.busy, self.cancel_flag = True, False
+            try:
+                self.do(cmd)
+            except ValueError as e:
+                self.get_logger().warn(f'[RL] {e}')
+            except SafetyAbort:
+                self.get_logger().error('[RL] 정지 신호(/safety/stop). 해제 뒤 다시 요청')
+            except TaskCancelled:
+                self.get_logger().warn('[RL] 취소했어요')
+            except TaskFailed as e:
+                self.get_logger().error(f'[RL] 실패: {e}')
+                self.show_inventory()
+            finally:
+                self.busy = False
+
     def _go_home_quietly(self):
         try:
             if self.holding:
@@ -130,7 +166,6 @@ def main(args=None):
     node = RLService()
     ex = MultiThreadedExecutor(num_threads=4)
     ex.add_node(node)
-    import threading
 
     def spin():
         try:
