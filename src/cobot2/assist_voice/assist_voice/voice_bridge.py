@@ -40,6 +40,13 @@ def _patch_stt(logger):
         if rms < MIN_RMS:
             logger.info(f'[음성] 소리가 작아요 (rms {rms:.0f} < {MIN_RMS:.0f}) → 무시. 마이크 가까이서 다시')
             return ''
+        try:                                                # 들은 소리 저장 (인식 이상할 때 들어 보기)
+            import os, time
+            d = os.path.expanduser('~/data/integ_1130/logs/voice')
+            os.makedirs(d, exist_ok=True)
+            wav.write(os.path.join(d, time.strftime('%H%M%S') + '.wav'), self.samplerate, audio)
+        except Exception:  # noqa: BLE001
+            pass
         with tempfile.NamedTemporaryFile(suffix='.wav') as f:
             wav.write(f.name, self.samplerate, audio)
             with open(f.name, 'rb') as fh:
