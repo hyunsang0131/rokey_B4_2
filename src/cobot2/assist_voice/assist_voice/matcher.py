@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 _STRIP = re.compile(r"[\s.,!?~·…\"'“”‘’()\[\]{}:;\-]+")
 RESERVED = {'tasks', 'long_actions', 'negation_words', 'stop_words', 'confirm_yes', 'confirm_no',
-            'max_people', 'setup_count_verbs', 'safety_words', 'max_seats', 'seat_tasks'}
+            'max_people', 'setup_count_verbs', 'safety_words', 'max_seats', 'seat_tasks', 'default_seat'}
 DEFAULT_TASKS = {'table_full_setup': 'seat_setting', 'table_full_clear': 'clear_all'}
 
 # 인원 (상엽 님 번호 상차림과 같게: N명 → 자리 1..N)

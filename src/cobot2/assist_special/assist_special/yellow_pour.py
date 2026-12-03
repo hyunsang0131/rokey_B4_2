@@ -52,11 +52,28 @@ SEAT_OBJ_RADIUS = {'rice_bowl': 55.0, 'soup_bowl': 70.0, 'plate': 114.0, 'bowl':
                    'spoon': 40.0, 'fork': 40.0, 'bottle': 32.0, 'tissue': 60.0}
 
 
+def rl_set_seats(py):
+    """RL 이 세팅한 자리 번호들 (seats 파일 presets) → '1,2' 같은 키. 파일 없으면 'none'"""
+    import os
+    import yaml
+    try:
+        with open(os.path.expanduser(py.get('rl_seats_file', '~/data/assist_arm_rl/seats.yaml'))) as f:
+            nums = sorted(int(n) for n in (yaml.safe_load(f) or {}).get('presets') or [])
+        return ','.join(map(str, nums)) or 'none'
+    except (OSError, ValueError, TypeError):
+        return 'none'
+
+
 def seat_serve_spot(tm, seat, py, r_cup, ori):
-    """12-03 음성 "N번 자리에 물 놔줘": 그 자리 컵 후보(serve_seat_spots) 중 식탁 위 다른 식기(world DB)와 안 겹치고
-    팔이 닿는 첫 자리 | None"""
-    spots = py.get('serve_seat_spots', {}) or {}
-    cands = spots.get(seat, spots.get(str(seat))) or []
+    """12-03 음성 "N번 자리에 물 놔줘": RL 이 세팅한 자리 조합에 맞춰 미리 계산한 컵 자리(serve_seat_table, RL 코드로
+    식기·가운데 접시를 피함) 중 식탁 위 다른 식기(world DB)와 안 겹치고 팔이 닿는 첫 자리 | None"""
+    key = rl_set_seats(py)
+    table = (py.get('serve_seat_table', {}) or {}).get(key) or {}
+    cands = table.get(seat, table.get(str(seat)))
+    if cands is None:                                   # 표에 없는 조합이면 예전 후보
+        spots = py.get('serve_seat_spots', {}) or {}
+        cands = spots.get(seat, spots.get(str(seat))) or []
+    tm.get_logger().info(f'[pour] 세팅된 자리 {key} → {seat}번 자리 컵 후보 {cands}')
     objs = []
     world = getattr(tm, 'world', None)
     if world is not None:

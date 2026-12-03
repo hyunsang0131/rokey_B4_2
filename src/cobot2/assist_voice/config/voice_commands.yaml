@@ -17,6 +17,7 @@ tasks:
 # 자리 번호를 받는 명령 (RL 배치도 seat_presets 와 같은 번호: 1 = −y 선반 쪽, 2 = +y 쪽, 3 = 맞은편)
 seat_tasks: [pour_water]
 max_seats: 3
+default_seat: 3        # 12-03: 물에 자리 번호를 안 말하면 이 자리로 (0 = "몇 번 자리?" 묻기)
 
 # ---- 테이블 세팅 인원 (상엽 님 번호 상차림: 1명 → 1번, 2명 → 1·2번, 3명 → 1·2·3번)
 # voice_gate 는 seat_setting {people_count, target_seats} 만 보낸다. 자리·식기 좌표는 실행기가

@@ -77,6 +77,7 @@ class VoiceGate(Node):
         self.max_people = int(cfg.get('max_people') or 3)
         self.max_seats = int(cfg.get('max_seats') or 3)
         self.seat_tasks = set(cfg.get('seat_tasks') or [])
+        self.default_seat = int(cfg.get('default_seat') or 0)
         self.safety_words = [w.lower() for w in cfg.get('safety_words') or []]
         self.state = None                  # 실행기 상태 머리 단어 (None = 아직 모름)
         self.selecting = False             # 검지 콕 선택 대기 중 (/assist/select_state)
@@ -287,7 +288,7 @@ class VoiceGate(Node):
             if item['args'] is None:
                 return
         elif r.task in self.seat_tasks:
-            n = parse_seat(text)
+            n = parse_seat(text) or self.default_seat
             if not n:
                 item['deadline'] = now + self.g('confirm_timeout_sec')
                 self.ask_seat = item
