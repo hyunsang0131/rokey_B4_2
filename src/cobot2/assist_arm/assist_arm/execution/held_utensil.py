@@ -41,6 +41,24 @@ def profile(points_tool, head_dir, bin_mm=BIN_MM, lateral_mm=LATERAL_MM, min_pts
     return out
 
 
+def axial_grip(points_tool, head_dir, side, length, lateral_mm=LATERAL_MM, end_q=99.0, min_pts=40):
+    """12-03 실물: 그릇 안에 기운 수저를 집으면 '머리에서 잡은 거리' 계산값과 실제가 달라 선반에 놓을 때 수저 전체가
+    축 방향(−y)으로 밀렸다. 쥔 수저 윗면 점(공구 좌표)에서 보이는 쪽 끝까지 축 거리로 실제 값을 구한다.
+    head: 머리 끝 s 가 곧 잡은 점 → 머리 거리. handle: 손잡이 끝 s(−) 로 길이 − |s|. → mm 또는 None (점 부족·모름)."""
+    p = np.asarray(points_tool, float).reshape(-1, 3)
+    d = np.asarray(head_dir, float)
+    s = p[:, :2] @ d
+    lat = np.abs(p[:, 0] * d[1] - p[:, 1] * d[0])
+    s = s[lat <= lateral_mm]
+    if len(s) < min_pts or side not in ('head', 'handle'):
+        return None
+    if side == 'head':
+        return float(np.percentile(s, end_q))
+    if not length:
+        return None
+    return float(length) + float(np.percentile(s, 100.0 - end_q))
+
+
 def visible_side(prof):
     """보이는 쪽: s 중앙값이 + 면 머리, − 면 손잡이 끝."""
     if not prof:

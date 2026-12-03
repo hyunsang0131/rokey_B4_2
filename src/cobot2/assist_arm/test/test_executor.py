@@ -1533,3 +1533,23 @@ def test_single_force_spike_is_not_landing_12_03(monkeypatch):
 
 def test_soup_bowl_hold_tilt_is_8_deg_12_03():
     assert CURRENT['items']['soup_bowl']['rim']['hold_tilt_deg'] == 8.0
+
+
+def test_measured_grip_distance_updates_place_plan_12_03():
+    io = _grip_io(True)
+    plan = {'t': 71.0}
+    RobotIO._apply_axial_grip(io, 'spoon', plan, {'t_meas': 64.0, 'side': 'head'})
+    assert plan['t'] == 64.0 and plan['t_plan'] == 71.0
+    plan = {'t': 71.0}
+    RobotIO._apply_axial_grip(io, 'spoon', plan, {'t_meas': 110.0, 'side': 'head'})   # 25 mm 넘게 다름 → 안 씀
+    assert plan['t'] == 71.0
+    RobotIO._apply_axial_grip(io, 'spoon', plan, {'t_meas': 72.0, 'side': 'head'})    # 2 mm 안 → 그대로
+    assert plan['t'] == 71.0
+
+
+def test_shelf_place_uses_measured_grip_distance_12_03():
+    """머리 끝을 수저 구역 변에 맞출 때 잰 거리로 잡은 점을 둔다 → 머리 끝이 변에 온다."""
+    from assist_arm.execution import utensil_grasp as ug
+    held = {'handle_in_tool': [0.0, -1.0, 0.0], 't': 64.0, 'length': 137.0}
+    plan = ug.plan_place(held, [190.0, -563.0], lambda xy: -10.8, CURRENT, head_edge_y=-490.0)
+    assert plan['tip'][1] == pytest.approx(-490.0 - 64.0)

@@ -1608,8 +1608,11 @@ class RobotIO:
             return None
         pts = np.asarray(flat, float).reshape(-1, 3)
         tool = (self.T_g2c @ np.c_[pts, np.ones(len(pts))].T)[:3].T
-        prof = hu.profile(tool, hu.head_dir_in_tool(self.held_utensil['handle_in_tool']))
-        return {'profile': prof, 'side': hu.visible_side(prof), 'n_points': len(pts)}
+        hd = hu.head_dir_in_tool(self.held_utensil['handle_in_tool'])
+        prof = hu.profile(tool, hd)
+        side = hu.visible_side(prof)
+        return {'profile': prof, 'side': side, 'n_points': len(pts),
+                't_meas': hu.axial_grip(tool, hd, side, self.held_utensil.get('length'))}
 
     def update_held_from_camera(self, item, plan):
         """쥔 수저를 기준과 비교해 놓을 높이(bottom_above_tip)·손 안 기울기를 고친다. 기준이 없으면 계획값 그대로."""
@@ -1622,6 +1625,7 @@ class RobotIO:
             return None
         if m is None:
             return None
+        self._apply_axial_grip(item, plan, m)
         if m['side'] is None:                          # 12-01: 점은 있는데 손잡이·머리 어느 쪽 구간도 안 잡힘
             self.get_logger().info(f"쥔 수저 재기 {item}: 점 {m['n_points']}개, 수저 축 구간 {len(m['profile'])}개 → "
                                    f"보이는 쪽을 못 정해 계획 높이로 놓음")
@@ -1637,6 +1641,24 @@ class RobotIO:
         m.update(fit=fit, applied=ok, note=note)
         self.get_logger().info(f"쥔 수저 재기 {item}:{m['side']}: {'반영 ' if ok else '안 씀 '}{note}")
         return m
+
+    def _apply_axial_grip(self, item, plan, m):
+        """12-03: 잰 '머리에서 잡은 거리'(t_meas)가 계획값과 axial_min_mm 넘게 다르면 놓을 때 쓰는 plan['t'] 를 바꾼다
+        (axial_max_mm 넘게 다르면 잘못 잰 것으로 보고 안 씀). 설정 utensil_3d.held_axial."""
+        cfg = ((self.layout.get('utensil_3d') or {}).get('held_axial') or {})
+        t_meas, t_plan = m.get('t_meas'), plan.get('t')
+        if not cfg.get('enabled', True) or t_meas is None or t_plan is None:
+            return
+        diff = float(t_meas) - float(t_plan)
+        if abs(diff) > float(cfg.get('max_mm', 25.0)):
+            self.get_logger().info(f"쥔 {item} 잡은 거리: 잰 값 {t_meas:.0f} mm 가 계획 {t_plan:.0f} mm 와 {diff:+.0f} mm "
+                                   f"달라 안 씀 ({m['side']} 쪽)")
+            return
+        if abs(diff) < float(cfg.get('min_mm', 2.0)):
+            return
+        plan['t_plan'] = float(t_plan)
+        plan['t'] = float(t_meas)
+        self.get_logger().info(f"쥔 {item} 잡은 거리: 머리에서 {t_plan:.0f} → {t_meas:.0f} mm ({diff:+.0f}, {m['side']} 쪽 끝 기준)")
 
     def save_held_ref(self, item, m, bottom_above_tip):
         """바닥에 평평하게 누운 수저를 집은 직후의 측정을 기준으로 저장."""

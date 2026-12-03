@@ -66,3 +66,21 @@ def test_tilt_far_from_plan_is_not_used_12_01():
     assert not ok and '6.8° 달라' in note and plan['bottom_above_tip'] == 4.0
     ok, _ = hu.check_tilt({'rel_pitch': 11.1}, {'a': -2.2, 'b': math.tan(math.radians(10.9)), 'n': 14, 'rms': 0.34}, 'handle')
     assert ok
+
+
+def test_axial_grip_from_visible_end_12_03():
+    """12-03 실물: 그릇 안 기운 숟가락(27°)을 집어 선반에 놓으니 축 방향(−y)으로 밀림 — 계획한 '머리에서 71 mm'와
+    실제 잡은 거리가 달랐다. 쥔 수저 윗면 점에서 보이는 쪽 끝까지 축 거리로 실제 값을 잰다."""
+    import numpy as np
+    import pytest
+    from assist_arm.execution import held_utensil as hu
+    rng = np.random.default_rng(1)
+    hd = np.array([0.0, 1.0])                                   # 머리 = 공구 +y
+    s = np.linspace(5.0, 64.0, 300)                             # 실제로는 머리에서 64 mm 를 쥠 (보이는 머리 쪽)
+    pts = np.c_[rng.normal(0, 3, s.size), s, np.full(s.size, 60.0)]
+    assert hu.axial_grip(pts, hd, 'head', 137.0) == pytest.approx(64.0, abs=1.0)
+    s2 = np.linspace(-73.0, -5.0, 300)                          # 손잡이 쪽이 보임: 끝이 −73 → 머리에서 137 − 73 = 64
+    pts2 = np.c_[rng.normal(0, 3, s2.size), s2, np.full(s2.size, 60.0)]
+    assert hu.axial_grip(pts2, hd, 'handle', 137.0) == pytest.approx(64.0, abs=1.0)
+    assert hu.axial_grip(pts2[:10], hd, 'handle', 137.0) is None   # 점 부족
+    assert hu.axial_grip(pts2, hd, 'handle', None) is None           # 길이 모르면 손잡이 쪽으로는 못 잼
