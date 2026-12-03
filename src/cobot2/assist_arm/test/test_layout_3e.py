@@ -48,7 +48,8 @@ def test_rim_pick_and_place_preserve_the_item_center():
     assert list(shift) == [0.0, 0.0]
     r = Rotation.from_euler('ZYZ', moves[4][3:], degrees=True)
     tip = np.asarray(moves[4][:3]) + r.apply([0.0, 0.0, 72.0])
-    assert tip == pytest.approx([400, 115, 2.2])                 # 식탁 −2.8 (11-29 네오프렌) + 22 − 17
+    # 12-03: 기울기 보정 식기는 쥔 쪽을 받침 쪽으로 돌려 놓음 → (400, 0) 에서 받침 쪽 115 mm
+    assert tip == pytest.approx([285, 0, 2.2])                   # 식탁 −2.8 (11-29 네오프렌) + 22 − 17
     assert np.degrees(np.arccos(-r.apply([0, 0, 1])[2])) == pytest.approx(15.1, abs=0.05)
     table_offset, _ = io.rim_pose([400, 0], LAYOUT['items']['plate']['rim'])
     assert list(table_offset) == [-114.0, 0]   # 11-29 접시 지름 실측 228
@@ -194,3 +195,28 @@ def test_place_rotates_hold_when_joint_limit_is_hit_12_02():
     assert io.planner._ik_reach(tgt[:2], tgt[2]) and io.planner._ik_reach(tgt[:2], tgt[2] + lift)
     assert np.hypot(*tgt[:2]) > np.hypot(*straight)              # 손이 로봇에서 더 멀어짐
     assert io.planner.place_reachable('soup_bowl', [490.0, 195.0], False, temp2)
+
+
+def test_tilt_compensated_plate_is_held_on_base_side_when_placed_12_03():
+    """12-03 실물: 3인 세팅에서 선반에서 +y 테두리를 쥔 접시를 가운데에 수평 보정(손목 15°)해 놓으니 그리퍼 몸통이
+    쥔 쪽으로 기울어 자리 2 그릇에 닿음. 기울기 보정하는 식기는 쥔 쪽을 로봇 받침 쪽으로 돌려 놓는다."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+    io = RobotIO()
+    io.layout = LAYOUT
+    io.table_z = LAYOUT['table_z_mm']
+    io.get_logger = lambda: type('L', (), {'info': lambda *_: None})()
+    rim = LAYOUT['items']['plate']['rim']
+    offset, ori = io.rim_pose([490.0, -477.0], rim)            # 선반 더미 C: +y 테두리
+    assert offset[1] > 0
+    io.holding, io.held_rim = 'plate', (offset, ori)
+    center = np.array([450.0, 20.0])
+    io.place_neighbors = [{'xy': [400.0, 265.0 - 70.0], 'radius': 55.0}]   # 자리 2 쪽 그릇
+    tgt, _ = io.place_pose('plate', center)
+    r = Rotation.from_euler('ZYZ', tgt[3:], degrees=True)
+    tip = np.asarray(tgt[:3]) + r.apply([0.0, 0.0, 72.0])
+    grip = tip[:2] - center
+    toward_base = -center / np.linalg.norm(center)
+    assert grip @ toward_base == pytest.approx(np.linalg.norm(grip), rel=1e-3)   # 쥔 점이 받침 쪽
+    lean = np.asarray(tgt[:2]) - tip[:2]                          # TCP 가 손끝보다 기운 방향 = 받침 쪽
+    assert lean @ toward_base > 0

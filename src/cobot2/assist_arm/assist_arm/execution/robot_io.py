@@ -866,6 +866,20 @@ class RobotIO:
                 if not all(planner._ik_reach(pose[:2], zz) for zz in (pose[2], pose[2] + lift)):   # TCP 높이 기준
                     return '관절 한계 (도달 모델)'
             return self._pose_reach(pose, lift)
+        tilted = (float((rim or {}).get('hold_tilt_deg', 0.0)) > 0.0 and self.layout.get('hold_tilt_compensation', True)
+                  and float(np.linalg.norm(xy)) > 1e-6)
+        if tilted:
+            # 12-03 실물: 3인 세팅에서 선반에서 +y 테두리를 쥔 접시를 가운데에 수평 보정(손목 15°)해 놓으니 그리퍼 몸통이
+            # 쥔 쪽(바깥)으로 기울어 자리 2 그릇에 닿음 (간격 검사는 손끝만 봄). 기울기 보정하는 식기는 쥔 쪽을 로봇
+            # 받침 쪽(그 자리에서 받침 방향)으로 돌려 놓는다 → 몸통이 빈 받침 쪽으로 기움. 안 되면 아래 예전 방식
+            d = -xy / float(np.linalg.norm(xy))
+            want = d * float(np.linalg.norm(offset))
+            phi = float(np.degrees(np.arctan2(offset[0] * want[1] - offset[1] * want[0], float(offset @ want))))
+            ori_b = [orientation[0], orientation[1], float(orientation[2]) - phi]   # ZYZ [0,180,c]: 베이스 yaw = −c
+            if gap(want) >= 0.0 and not reach(want, ori_b):
+                if abs(phi) > 1.0 and hasattr(self, 'get_logger'):
+                    self.get_logger().info(f'{item} 놓기: 손목 기울기 보정 → 쥔 쪽을 받침 쪽으로 {phi:+.0f}° 돌림')
+                return want, ori_b
         if gap(offset) >= 0.0 and not reach(offset, orientation):
             return offset, orientation
         before_gap = gap(offset)
