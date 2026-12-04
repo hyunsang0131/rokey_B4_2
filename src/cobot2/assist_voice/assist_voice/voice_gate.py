@@ -46,6 +46,9 @@ from assist_arm_msgs.msg import Gesture, TaskRequest
 from assist_voice.matcher import CommandMatcher, parse_people, parse_seat
 
 SPOKEN = {'table_full_setup': '테이블 전체 세팅', 'table_full_clear': '전체 치우기', 'water': '물 따르기'}
+# 12-04: "2명 세팅해줘"·"물 따라줘"·"전체 치워줘" 를 받아 /assist/request 로 보낼 때 하는 대답.
+#   voice.py TTS 는 정해진 문장만 말하므로 voice_bridge 가 이 문장도 말하게 허용한다 (tts_extra)
+ACK_TEXT = '네, 알겠습니다. 확인하였습니다.'
 
 
 
@@ -68,6 +71,7 @@ class VoiceGate(Node):
         p('default_people', 0)             # 세팅 인원을 말하지 않았을 때 (0 = "몇 명 준비할까요?" 묻기)
         p('stt_topic', '/voice/stt_text')
         p('text_in_topic', '/voice/text_in')
+        p('ack_text', ACK_TEXT)            # 12-04: 음성 명령을 실행기로 보낼 때 대답 (TTS). 빈 문자열 = 대답 안 함
         g = self.g
         path = g('commands_file') or os.path.join(get_package_share_directory('assist_voice'),
                                                   'config', 'voice_commands.yaml')
@@ -355,6 +359,8 @@ class VoiceGate(Node):
         self.req_pub.publish(m)
         self.log('emit', item['text'], item['origin'], command=item['cmd'], task=item['task'],
                  args=item['args'], confidence=item['conf'])
+        if self.g('ack_text'):
+            self.say(self.g('ack_text'))
 
 
 def main(args=None):

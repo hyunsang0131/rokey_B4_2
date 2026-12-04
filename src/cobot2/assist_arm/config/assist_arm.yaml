@@ -1,7 +1,9 @@
 # assist_arm 전체 파라미터. launch 파일들이 이 파일을 읽는다. 경로의 ~ 는 노드 안에서 확장됨.
 webcam_publisher:
   ros__parameters:
-    device: 0                 # 웹캠 번호 (v4l2-ctl --list-devices). 테이블+사용자 손이 보이게 고정 설치
+    # 웹캠 번호 또는 경로 (v4l2-ctl --list-devices). 테이블+사용자 손이 보이게 고정 설치
+    #   12-04: 이 노트북은 RealSense 가 /dev/video0 → 0 으로는 안 열림. USB 로지텍 C270 이름 고정 경로 (다시 꽂아도 같음)
+    device: /dev/v4l/by-id/usb-046d_C270_HD_WEBCAM_200901010001-video-index0
     width: 640
     height: 480
     fps: 30.0

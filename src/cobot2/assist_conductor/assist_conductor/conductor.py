@@ -198,8 +198,9 @@ class Conductor(Node):
         finally:
             self.camera('gesture')
             self.rl_busy = False
-        if self.phase == R.MEAL and self.g('resume_after_rl'):
+        if self.phase in (R.MEAL, R.DONE) and self.g('resume_after_rl'):
             # RL 이 로봇을 옮겼으므로 손동작 실행기는 홈 → 손 관찰 자세로 다시 (at_observe 갱신, RealSense 손동작 다시 켜짐)
+            # 12-04: 다 치운 뒤(DONE)도 — 닦기(wipe_table)를 받으므로 스캔 뒤와 같은 손 관찰 자세에서 기다림
             self.ho_busy = True
             self.gesture_pub.publish(TaskRequest(task='resume', args='{}', source='conductor', raw='after_rl'))
         if self.phase == R.DONE:

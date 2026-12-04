@@ -13,6 +13,7 @@ setup(
         ('share/' + package_name, ['package.xml', 'README.md']),
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
+        (os.path.join('share', package_name, 'tts'), glob('resource/tts/*.wav')),   # 12-04: 대답 음성 (Edge TTS 로 미리 만든 wav)
     ],
     install_requires=['setuptools'],
     zip_safe=True,

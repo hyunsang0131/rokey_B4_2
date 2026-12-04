@@ -12,13 +12,18 @@ from assist_arm.common.heartbeat import attach_heartbeat
 class WebcamPublisher(Node):
     def __init__(self):
         super().__init__('webcam_publisher')
-        self.declare_parameter('device', 0)          # /dev/videoN 의 N 또는 경로 문자열
+        # /dev/videoN 의 N 또는 경로 문자열. 12-04: 경로(/dev/v4l/by-id/...)도 받게 dynamic_typing
+        #   (RealSense 가 /dev/video0~5 를 먼저 잡아 0 번이 웹캠이 아니게 됨 → USB 웹캠 이름 고정 경로로)
+        from rcl_interfaces.msg import ParameterDescriptor
+        self.declare_parameter('device', 0, ParameterDescriptor(dynamic_typing=True))
         self.declare_parameter('width', 640)
         self.declare_parameter('height', 480)
         self.declare_parameter('fps', 30.0)
         self.declare_parameter('topic', '/webcam/image_raw')
         self.declare_parameter('flip', True)          # 거울 모드(사용자가 보기 편하게)
         dev = self.get_parameter('device').value
+        if isinstance(dev, str) and dev.strip().isdigit():
+            dev = int(dev)
         self.cap = cv2.VideoCapture(dev)
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.get_parameter('width').value)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.get_parameter('height').value)

@@ -110,10 +110,23 @@ def install_tasks(override_pour=True, override_wipe_table=False):
     from assist_special.move_look import make_move_dish
     t['move_dish'] = make_move_dish(_ORIGINAL['move_dish'])   # 12-02 형님: point1·point2 바로 위에서 보고 옮기기
     t['clear_all'] = _final_clear(_ORIGINAL['clear_all'])   # V 전체 정리 = 마지막 마무리 (12-01 형님)
+    t['resume'] = resume_after_stop                     # 12-04: 정지 해제 → 홈 거쳐 손 관찰 자세로 대기 (임시 자리 놓기 없음)
     if _env_flag('SPECIAL_SEAT_CONFIRM_ONLY', True):    # 12-01: 세팅 RL 결과 전 → 세 손가락은 자리 확인만 (안 움직임)
         t['seat_setting'] = seat_confirm_only
         team_skills.NO_HOME.add('seat_setting')         # 확인만 하므로 끝나도 그 자리(손 관찰 자세) 유지
     return t
+
+
+def resume_after_stop(tm, args):
+    """12-04 사용자 요청: 비상 정지 해제("자비스" → "네?" → "계속해줘", 또는 resume.sh) 뒤 복귀.
+    팀 resume 은 들고 있는 물건을 임시 자리에 내려놓지만(recover_holding), 시연에서는 매직블록을 다 쓰고 내려놓은 뒤
+    정지하므로 그 동작은 뺀다. 끝나면 run 루프의 go_rest() 가 홈 → 손 관찰 자세로 (식탁 다시 보기 없이) → OBSERVING 대기"""
+    if not getattr(tm, '_resume_from_stop', False):
+        return _ORIGINAL['resume'](tm, args)       # RL 작업 뒤 conductor resume 등은 예전 그대로 (식탁 다시 보기 포함)
+    tm._resume_from_stop = False
+    if getattr(tm, 'holding', None):
+        tm.get_logger().warn(f'정지 해제 복귀: {tm.holding} 를 든 채로 관찰 자세로 감 (임시 자리 놓기 안 함)')
+    tm._resume_light = True
 
 
 def _final_clear(fn):
@@ -357,6 +370,24 @@ def build_node():
                 self._act(f'1축만 돌려 홈 쪽으로 ({qj[0]:.0f}° → {home[0]:.0f}°)')
                 self.movej([home[0], hi[1], hi[2], 0.0, hi[4], qj[5]], float(c.get('safe_home_j_vel', 30.0)))
             return super().home()
+
+        def observe_table(self):
+            """12-04: 다른 실행기(RL 치우기)가 로봇을 옮기면 at_observe=True 가 그대로 남아, 닦기(wipe)가 손 관찰
+            자세(hand_view_j)로 안 가고 그 자리(홈)에서 MediaPipe 로 손을 봄 → 실제 관절이 table_view_j 와 다르면
+            홈을 거쳐(go_rest 와 같은 길) 다시 손 관찰 자세로 간다."""
+            if self.at_observe and self.dr is not None and not self.g('dry_run'):
+                try:
+                    qj = [float(v) for v in self.dr.get_current_posj()]
+                    off = max(abs(a - float(b)) for a, b in zip(qj, self.wp['table_view_j']))
+                except Exception as e:  # noqa: BLE001
+                    off = None
+                    self.get_logger().warn(f'관찰 자세 확인: 현재 관절 못 읽음 → 다시 감 ({e})')
+                if off is None or off > 2.0:
+                    if off is not None:
+                        self.get_logger().info(f'관찰 자세 아님 (관절 차 {off:.1f}°, 다른 실행기가 옮김) → 홈 거쳐 손 관찰 자세로')
+                    self.at_observe = False
+                    self.home()
+            return super().observe_table()
 
         def _pub_observing(self):
             """12-01: 닦기 시작 전 손 비키기 기다릴 때는(로봇 정지) RealSense 손 감시를 켬 (/assist/observing)
@@ -869,7 +900,11 @@ def build_node():
             #   방금 식탁을 본 경우(rest_rescan_sec 안)는 식탁 다시 보기를 건너뛰고 바로 손 관찰 자세로
             recent = time.monotonic() - getattr(self, '_last_table_look', -1e9) < float(sc.get('rest_rescan_sec', 60.0))
             starting = self.g('scan_on_start') and not getattr(self, '_start_scan_done', False)
-            if not sc.get('rest_rescan', False):
+            light = getattr(self, '_resume_light', False)
+            self._resume_light = False
+            if light:
+                self.get_logger().info('정지 해제 복귀: 식탁 다시 보기 없이 손 관찰 자세로')
+            elif not sc.get('rest_rescan', False):
                 pass                                 # 12-01 형님: 작업 뒤 식탁 다시 보기(얼룩 찾기 포함) 아예 안 함
             elif recent or starting:
                 self.get_logger().info('식탁 다시 보기 생략 (' + ('시작 스캔 전' if starting else '방금 봄') + ')')
@@ -888,7 +923,25 @@ def build_node():
                 self._req_pub = self.create_publisher(TaskRequest, '/assist/request', 10)
             self._req_pub.publish(TaskRequest(task='scan_all', source='startup', args='{}'))
 
+        def state_note(self, s, extra=''):
+            self._state_head = s
+            if s == 'SAFETY_STOP':
+                self._was_stopped = True             # 비상 정지 뒤 첫 resume 은 정지 해제 복귀 (resume.sh 처럼 IDLE 뒤에 와도)
+            return super().state_note(s, extra)
+
         def on_request(self, m):
+            if m.task == 'resume' and getattr(self, '_was_stopped', False):
+                self._resume_from_stop = True       # 비상 정지 해제 복귀 (resume_after_stop: 임시 자리 놓기·식탁 다시 보기 없음)
+                self._was_stopped = False
+            elif m.task != 'cancel':
+                self._was_stopped = False
+            if (m.task == 'resume' and getattr(self, '_state_head', '') == 'SAFETY_STOP'
+                    and (self.busy or self.stop_flag) and self.request is None):
+                # 12-04 실물: "계속" → safety_monitor 가 정지 해제와 resume 을 동시에 보냄 → 실행기는 아직 정지 처리
+                #   루프 안(busy)이라 '지금 다른 일을 하고 있어요' 로 버려서 아무것도 안 함 → 받아 두고 정지 처리 끝나면 실행
+                self.get_logger().info('정지 중 resume 받음 → 정지 해제되면 관찰 자세로 복귀')
+                self.request = m
+                return
             if getattr(self, '_session_done', False) and m.task not in ('cancel',):
                 self.get_logger().info(f'마무리 뒤 요청 무시: {m.task}')
                 self.say('오늘 작업은 마무리했어요. 다시 하려면 새로 시작해 주세요')
